@@ -91,7 +91,7 @@ describe('SENSORS component', () => {
   });
 
   test('computeShipAttributes maps every SENSORS tier', () => {
-    const range = [1500, 3000, 4500, 6000, 7500];
+    const range = [15, 30, 60, 120, 250];
     const mult = [1.0, 0.85, 0.7, 0.55, 0.4];
     range.forEach((r, i) => {
       const a = computeShipAttributes([{ type: 'SENSORS', tier: i + 1 }]);
@@ -100,7 +100,7 @@ describe('SENSORS component', () => {
       assert.equal(a.sensor_tier, i + 1);
     });
     const def = computeShipAttributes();
-    assert.equal(def.sensor_range_m, 1500);
+    assert.equal(def.sensor_range_m, 15);
     assert.equal(def.sensor_tier, 1);
   });
 });

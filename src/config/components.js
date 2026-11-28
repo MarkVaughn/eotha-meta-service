@@ -94,7 +94,9 @@ const TIER_TABLE = {
   ENGINES: { max_speed_mps: [20, 40, 85, 170, 343] },
   LIFE_SUPPORT: { passenger_capacity: LIFE_SUPPORT_BERTHS_BY_TIER },
   SENSORS: {
-    sensor_range_m: [1500, 3000, 4500, 6000, 7500],
+    // The planet scan range the engine enforces by sensor tier (eotha-rtse SCAN_RANGE_BY_TIER_M). The resource sweep
+    // reaches farther, on the engine's own table, and no attribute carries it.
+    sensor_range_m: [15, 30, 60, 120, 250],
     sensor_cooldown_mult: [1.0, 0.85, 0.7, 0.55, 0.4],
     sensor_tier: [1, 2, 3, 4, 5]
   },

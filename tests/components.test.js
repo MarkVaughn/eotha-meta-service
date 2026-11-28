@@ -58,7 +58,7 @@ describe('computeShipAttributes', () => {
       energy_capacity: 1500, energy_regen_rate: 75,
       comms_range_m: 25000, max_speed_mps: 343,
       passenger_capacity: 50,
-      sensor_range_m: 7500, sensor_cooldown_mult: 0.4, sensor_tier: 5,
+      sensor_range_m: 250, sensor_cooldown_mult: 0.4, sensor_tier: 5,
       lander_capacity: 6, lander_tier: 3,
       docking_time_mult: 1, extraction_rate_mult: 1, tuning_tolerance_hz: 100,
       ion_fog_shield_resist: 0, node_interference_resist: 0, crew_capability_flags: 0, covert_exposure_mult: 1,

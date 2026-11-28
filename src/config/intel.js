@@ -38,7 +38,8 @@ export const INTEL_CATEGORIES = Object.freeze({
   INTEL_CATEGORY_MISSION_LEAD: 2,
   INTEL_CATEGORY_FACTION_RECRUITMENT: 3,
   INTEL_CATEGORY_AWAY_TEAM_SITE: 4,
-  INTEL_CATEGORY_PLAYER_SIGHTING: 5
+  INTEL_CATEGORY_PLAYER_SIGHTING: 5,
+  INTEL_CATEGORY_RESOURCE_DEPOSIT: 6
 });
 export const INTEL_CATEGORY_NAMES = Object.freeze(Object.fromEntries(Object.entries(INTEL_CATEGORIES).map(([name, value]) => [value, name])));
 // Gathering any item returns a MissionUnlockVoucher bound to the pilot and the intel id (contracts 1.14.0): the engine
@@ -52,12 +53,12 @@ export const MISSION_UNLOCK_CATEGORIES = Object.freeze([INTEL_CATEGORIES.INTEL_C
 // tier of an outfitter tip it is shown. It is not enforced yet: a tip's tier is in the engine's unsigned detail, which this
 // service never receives from a trustworthy source (the engine redacts paid items and a relayed detail is never trusted).
 const ALL = Object.values(INTEL_CATEGORIES);
-const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING } = INTEL_CATEGORIES;
+const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT } = INTEL_CATEGORIES;
 export const CLEARANCES = Object.freeze({
   INTEL_CLEARANCE_ACCESS_REFUSED: Object.freeze({ value: 1, minStanding: -1000, categories: Object.freeze([]), maxOutfitterTier: 0, banner: '[ACCESS REFUSED: HOSTILE COMBATANT]' }),
   INTEL_CLEARANCE_SYNDICATE_TAP: Object.freeze({ value: 2, minStanding: -749, categories: Object.freeze([TIP, LEAD]), maxOutfitterTier: 5, banner: '[UNREGISTERED SYNDICATE TAP]' }),
   INTEL_CLEARANCE_PROBATIONARY: Object.freeze({ value: 3, minStanding: -499, categories: Object.freeze([TIP]), maxOutfitterTier: 3, banner: '[PROBATIONARY MONITORING ACTIVE]' }),
-  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING]), maxOutfitterTier: 3, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
+  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT]), maxOutfitterTier: 3, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
   INTEL_CLEARANCE_REGISTERED_OPERATIVE: Object.freeze({ value: 5, minStanding: 150, categories: Object.freeze(ALL), maxOutfitterTier: 4, banner: '[CLEARANCE: REGISTERED OPERATIVE]' }),
   INTEL_CLEARANCE_SECURITY_LEVEL_3: Object.freeze({ value: 6, minStanding: 450, categories: Object.freeze(ALL), maxOutfitterTier: 5, banner: '[SECURITY CLEARANCE: LEVEL 3 AUTHORIZED]' }),
   INTEL_CLEARANCE_ADMIRALTY: Object.freeze({ value: 7, minStanding: 800, categories: Object.freeze(ALL), maxOutfitterTier: 5, banner: '[CLEARED: ADMIRALTY PRIVILEGED ACCESS]' })

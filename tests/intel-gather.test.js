@@ -367,6 +367,41 @@ describe('POST /game/intel/gather: vouchers for mission leads', () => {
     assert.equal(voucherVerifies(tip.voucher), true);
   });
 
+  test('sells a resource deposit at a civilian terminal, named by number or enum name, with a voucher the pool lists again', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = dockedReceipt(pilot);
+    const signed = resigned(receipt, 7, { category: CATEGORY.DEPOSIT, detail: { resourceDeposit: { nodeName: forgedOf(7) } } });
+    const res = await gather(pilot, receipt, 7, 250, { item: { ...signed, category: 'INTEL_CATEGORY_RESOURCE_DEPOSIT' } });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.ok(!res.body.includes(forgedOf(7)));
+    const { item, voucher } = json(res);
+    assert.equal(item.category, 'INTEL_CATEGORY_RESOURCE_DEPOSIT');
+    assert.equal(voucher.category, CATEGORY.DEPOSIT);
+    assert.equal(voucher.intel_id, signed.intelId);
+    assert.equal(voucher.mission_id, '');
+    assert.equal(voucherVerifies(voucher), true);
+
+    // The client presents the voucher again after each reconnect, so the terminal hands back the same one.
+    const pool = json(await call(pilot, 'GET', poolUrl(receipt)));
+    assert.deepEqual(pool.unlocks.map((unlock) => [unlock.category, unlock.voucher]), [[CATEGORY.DEPOSIT, voucher]]);
+
+    const again = json(await gather(pilot, receipt, 7, 250, { item: signed }));
+    assert.equal(again.result, 'GATHER_INTEL_ITEM_RESULT_ALREADY_GATHERED');
+    assert.deepEqual(again.voucher, voucher);
+    assert.equal(await credits(pilot), 750);
+  });
+
+  test('does not show a resource deposit to an Unfriendly pilot, whose terminal reads only tips', async () => {
+    const pilot = await richPilot(1000);
+    await setStanding(pilot, 'alpha', -200);
+    const receipt = dockedReceipt(pilot, { controllingFactionId: 'alpha' });
+    const res = await gather(pilot, receipt, 7, 313, { item: resigned(receipt, 7, { category: CATEGORY.DEPOSIT }) });
+    assert.equal(res.statusCode, 404);
+    assert.equal(json(res).code, 'unknown_intel_item');
+    assert.equal(await credits(pilot), 1000);
+    assert.equal(await budgetRow(pilot), null);
+  });
+
   test('gives a voucher for free to a pilot who paid for an item before every gather left an unlock', async () => {
     const pilot = await richPilot(1000);
     const receipt = dockedReceipt(pilot);

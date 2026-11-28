@@ -28,7 +28,7 @@ export function canonicalVoucherPayload(voucher) {
   const station = Buffer.from(voucher.stationEntityId.replaceAll('-', ''), 'hex');
   if (station.length !== 16) throw new Error('stationEntityId must be a 16-byte UUID.');
   if (voucher.nonce.length !== 16) throw new Error('nonce must be 16 bytes.');
-  if (!VOUCHER_CATEGORIES.includes(voucher.category)) throw new Error('category must be one of the five intel categories.');
+  if (!VOUCHER_CATEGORIES.includes(voucher.category)) throw new Error('category must be one of the intel categories.');
   return Buffer.concat([
     MISSION_VOUCHER_DOMAIN,
     lenPrefixed(voucher.issuerKeyId),
