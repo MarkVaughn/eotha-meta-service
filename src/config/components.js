@@ -94,9 +94,9 @@ const TIER_TABLE = {
   ENGINES: { max_speed_mps: [20, 40, 85, 170, 343] },
   LIFE_SUPPORT: { passenger_capacity: LIFE_SUPPORT_BERTHS_BY_TIER },
   SENSORS: {
-    // The engine reaches by sensor_tier alone (planet scans: eotha-rtse SCAN_RANGE_BY_TIER_M). sensor_range_m is a
-    // displayed base value that modifiers still scale and the engine does not use. The resource sweep reaches farther,
-    // on the engine's own table, and no attribute carries it.
+    // sensor_range_m is the effective planet scan range: this table at the final (health-capped) sensor_tier, times the
+    // quality, captain trait and science crew bonuses. Health only caps the tier. The resource sweep reaches farther on
+    // the engine's own table, scaled by sensor_range_m over this table's value; no attribute carries it.
     sensor_range_m: [15, 30, 60, 120, 250],
     sensor_cooldown_mult: [1.0, 0.85, 0.7, 0.55, 0.4],
     sensor_tier: [1, 2, 3, 4, 5]
@@ -172,7 +172,8 @@ export function freeBerths(attributes) {
  * components. Missing components (and invalid tiers) default to Tier 1, except a LANDER, which defaults to none (Tier 0). A component's `quality` (default BASIC)
  * scales the performance attributes it sets by the grade's effectiveness (src/config/outfitting.js), and its
  * `healthPct` (default 100) scales the attributes it sets (HEALTH_SCALED_ATTRIBUTES), both before captain traits
- * and crew are folded in. Below 50% health its advanced mechanics are off: SENSORS drops to sensor_tier 1 and
+ * and crew are folded in. Below 50% health its advanced mechanics are off: SENSORS drops to sensor_tier 1 (and
+ * sensor_range_m to that tier's base, still scaled by quality) and
  * the reserved outfitting capability bits it owns clear (crew capability bits are not gated by damage). `passengersAboard` is the
  * ship's persisted manifest count; it is clamped to the life support's passenger_capacity.
  * `traits` are the effect ids in force: the captain's unlocked trait ids, the active Legacy Doctrines'
@@ -215,7 +216,10 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     }
   }
   // Tier-driven mechanics of a component below 50% health are off until it is repaired.
-  if (!advancedMechanicsActive(healthPct.SENSORS)) attributes.sensor_tier = Math.min(attributes.sensor_tier, 1);
+  if (!advancedMechanicsActive(healthPct.SENSORS)) {
+    attributes.sensor_tier = MIN_TIER;
+    attributes.sensor_range_m = TIER_TABLE.SENSORS.sensor_range_m[MIN_TIER - 1] * QUALITY_EFFECTIVENESS[quality.SENSORS];
+  }
   Object.assign(attributes, BASE_ATTRIBUTES);
   applyShipEffects(attributes, [...traitShipEffects(traits), ...innateShipEffects(traits), ...crewShipEffects(activeCrew)]);
   Object.assign(attributes, crewResists(activeCrew), crewCustomsMults(activeCrew, traits), { crew_capability_flags: gateOutfittingCapabilities(crewCapabilityFlags(activeCrew), healthPct) });
