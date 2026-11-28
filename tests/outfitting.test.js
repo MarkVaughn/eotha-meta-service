@@ -264,10 +264,30 @@ describe('computeShipAttributes: advanced mechanics switch off below 50% health'
     assert.equal(computeShipAttributes([{ type: 'SENSORS', tier: 3 }]).sensor_tier, 3);
   });
 
+  test('the sensor range follows the capped tier and does not also wear with health', () => {
+    assert.equal(sensors(0).sensor_range_m, 15);
+    assert.equal(sensors(49).sensor_range_m, 15);
+    assert.equal(sensors(50).sensor_range_m, 60);
+    assert.equal(sensors(51).sensor_range_m, 60);
+    assert.equal(sensors(100).sensor_range_m, 60);
+  });
+
+  test('quality, captain trait and science crew bonuses scale the range of the capped tier', () => {
+    const range = (healthPct) => computeShipAttributes(
+      [{ type: 'SENSORS', tier: 3, quality: 'ARTISAN', healthPct }], 0, ['S2_PULSE_CYCLING'],
+      [{ crewClass: 'SCIENCE', rank: 'NOVICE', morale: 100 }]
+    ).sensor_range_m;
+    const bare = (healthPct) => computeShipAttributes([{ type: 'SENSORS', tier: 3, healthPct }]).sensor_range_m;
+    const bonus = range(100) / bare(100);
+    assert.ok(bonus > 1.18 * 1.2, `science crew adds to quality and trait: ${bonus}`);
+    assert.ok(Math.abs(range(49) / bare(49) - bonus) < 1e-6);
+    assert.equal(range(80), range(100));
+  });
+
   test('baseline stats keep scaling linearly with health, across the threshold', () => {
-    assert.ok(Math.abs(sensors(49).sensor_range_m - 60 * 0.49) < 1e-9);
-    assert.ok(Math.abs(sensors(50).sensor_range_m - 60 * 0.5) < 1e-9);
-    assert.ok(Math.abs(sensors(51).sensor_range_m - 60 * 0.51) < 1e-9);
+    const radar = (healthPct) => computeShipAttributes([{ type: 'RADAR', tier: 3, healthPct }]).radar_range_m;
+    assert.ok(Math.abs(radar(49) - 1800 * 0.49) < 1e-9);
+    assert.ok(Math.abs(radar(51) - 1800 * 0.51) < 1e-9);
   });
 
   test("another component's damage does not cap the sensor tier", () => {

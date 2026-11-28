@@ -65,8 +65,7 @@ export const HEALTH_SCALED_ATTRIBUTES = Object.freeze({
   WEAPONS: ['weapon_dps', 'weapon_range_m'],
   ENERGY: ['energy_capacity', 'energy_regen_rate'],
   COMMS: ['comms_range_m'],
-  ENGINES: ['max_speed_mps'],
-  SENSORS: ['sensor_range_m']
+  ENGINES: ['max_speed_mps']
 });
 
 /** The fraction (0 to 1) of its value a component of `healthPct` delivers; a missing or invalid one is whole. */
