@@ -132,7 +132,7 @@ describe('captain config', () => {
     assert.equal(all.passengers_aboard, 3); // clamped to the raised capacity
     assert.equal(all.radar_range_m, 600);
     assert.equal(all.identification_range_m, 180);
-    assert.equal(all.sensor_range_m, 1800);
+    assert.equal(all.sensor_range_m, 18); // 15 x 1.2
     assert.equal(all.sensor_cooldown_mult, 0.85);
     assert.equal(all.tuning_tolerance_hz, 125);
     assert.equal(all.extraction_rate_mult, 1.1);

@@ -223,7 +223,7 @@ describe('computeShipAttributes: quality effectiveness', () => {
     near(at('WEAPONS', 2, 'CHEAP').weapon_dps, 25 * 0.85);
     near(at('ENERGY', 2, 'ARTISAN').energy_capacity, 200 * 1.18);
     near(at('COMMS', 2, 'ARTISAN').comms_range_m, 2500 * 1.18);
-    near(at('SENSORS', 3, 'ARTISAN').sensor_range_m, 4500 * 1.18);
+    near(at('SENSORS', 3, 'ARTISAN').sensor_range_m, 60 * 1.18);
     near(at('SENSORS', 3, 'ARTISAN').sensor_cooldown_mult, 0.7 / 1.18); // a cooldown is better lower
     near(at('SENSORS', 3, 'CHEAP').sensor_cooldown_mult, 0.7 / 0.85);
     near(at('STEALTH', 3, 'ARTISAN').stealth_rating, 0.4 * 1.18);
@@ -265,9 +265,9 @@ describe('computeShipAttributes: advanced mechanics switch off below 50% health'
   });
 
   test('baseline stats keep scaling linearly with health, across the threshold', () => {
-    assert.ok(Math.abs(sensors(49).sensor_range_m - 4500 * 0.49) < 1e-9);
-    assert.ok(Math.abs(sensors(50).sensor_range_m - 4500 * 0.5) < 1e-9);
-    assert.ok(Math.abs(sensors(51).sensor_range_m - 4500 * 0.51) < 1e-9);
+    assert.ok(Math.abs(sensors(49).sensor_range_m - 60 * 0.49) < 1e-9);
+    assert.ok(Math.abs(sensors(50).sensor_range_m - 60 * 0.5) < 1e-9);
+    assert.ok(Math.abs(sensors(51).sensor_range_m - 60 * 0.51) < 1e-9);
   });
 
   test("another component's damage does not cap the sensor tier", () => {
