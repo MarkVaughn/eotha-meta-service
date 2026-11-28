@@ -40,7 +40,7 @@ export const QUALITY_ATTRIBUTE_CEILINGS = Object.freeze({ max_speed_mps: 343, st
 // --- The 50% health rule --------------------------------------------------------------------------------
 
 // Below this healthPct a component's advanced (tier-driven) mechanics switch off until it is repaired to
-// it again; baseline stats keep scaling linearly with health.
+// it again; HEALTH_SCALED_ATTRIBUTES (src/config/customs.js) lists what also wears linearly with health.
 export const ADVANCED_MECHANICS_MIN_HEALTH_PCT = 50;
 export const advancedMechanicsActive = (healthPct) => !Number.isFinite(healthPct) || healthPct >= ADVANCED_MECHANICS_MIN_HEALTH_PCT;
 
