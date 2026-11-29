@@ -203,12 +203,8 @@ npx prisma migrate deploy
 
 - **Database already up to date with the current `schema.prisma`** (the usual case: `db push` has been run on every release). Mark **all** migrations as applied and do not run `migrate deploy` over them:
   ```bash
-  for m in 20261027000000_baseline \
-           20261028000000_customs_seizure \
-           20261029000000_mining_permits \
-           20261029010000_mining_permit_redemptions \
-           20261030000000_penalty_delivery_authority; do
-    npx prisma migrate resolve --applied "$m"
+  for dir in prisma/migrations/*/; do
+    npx prisma migrate resolve --applied "$(basename "$dir")"
   done
   npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code   # expect no difference
   ```
