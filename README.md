@@ -39,7 +39,7 @@ eotha-meta-service/
 │   │   ├── auth.js             # Device-id length constants and the account starting credits
 │   │   ├── captain.js          # Captain leveling curve, XP table, trait catalog and prerequisites
 │   │   ├── crew.js             # Crew constants, class and rank tables, signing bonuses, wage shares, quirk catalog Q01-Q20
-│   │   ├── cargo.js            # Cargo lease rules (lot limit)
+│   │   ├── cargo.js            # Cargo lease rules (lot limit), base ore prices and liquid storage
 │   │   ├── dev.js              # Development-login starting credits
 │   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew
 │   │   ├── env.js              # Environment validation via Zod
