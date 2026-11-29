@@ -34,6 +34,11 @@ export async function lockActiveShip(tx, user) {
     },
     include: { components: true }
   });
+  // Every ship carries a harvester, free. One fitted out before there were harvesters gets its tier 1 row here (as the
+  // harvester_component migration does), so it counts against the hull budget like any other component.
+  if (!ship.components.some((c) => c.type === 'HARVESTER')) {
+    ship.components.push(await tx.shipComponentRecord.create({ data: { spaceshipId: ship.id, type: 'HARVESTER', tier: MIN_TIER } }));
+  }
   const captain = await ensureCaptain(tx, playerId, user.callsign);
   return { ...ship, captain, traits: effectIdsFor(captain, await activeDoctrineIdsOf(tx, playerId)), crew: await activeCrewOf(tx, ship.id), factions: await factionsClaim(tx, playerId) };
 }

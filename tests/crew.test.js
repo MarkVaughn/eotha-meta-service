@@ -148,12 +148,12 @@ describe('computeShipAttributes with crew', () => {
   });
 
   test('Engineer overdrive never adds general hull budget', () => {
-    assert.equal(hullBudget(1), 6);
-    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'NOVICE')]), 6);
-    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'ADEPT')]), 6);
-    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'MASTER')]), 6);
-    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN'], [crew('ENGINEER', 'MASTER')]), 7);
-    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'MASTER', { morale: 30 })]), 6); // Disgruntled: no jury-rig
+    assert.equal(hullBudget(1), 7);
+    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'NOVICE')]), 7);
+    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'ADEPT')]), 7);
+    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'MASTER')]), 7);
+    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN'], [crew('ENGINEER', 'MASTER')]), 8);
+    assert.equal(hullBudget(1, [], [crew('ENGINEER', 'MASTER', { morale: 30 })]), 7); // Disgruntled: no jury-rig
   });
 });
 

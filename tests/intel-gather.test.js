@@ -391,6 +391,26 @@ describe('POST /game/intel/gather: vouchers for mission leads', () => {
     assert.equal(await credits(pilot), 750);
   });
 
+  test('gathers a drifting body at a civilian terminal, with a voucher for category 7, and not at a tips-only one', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = dockedReceipt(pilot);
+    const signed = resigned(receipt, 7, { category: CATEGORY.DRIFTING, detail: { driftingBody: { bodyName: forgedOf(7) } } });
+    const res = await gather(pilot, receipt, 7, 250, { item: { ...signed, category: 'INTEL_CATEGORY_DRIFTING_BODY' } });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.ok(!res.body.includes(forgedOf(7)));
+    const { item, voucher } = json(res);
+    assert.equal(item.category, 'INTEL_CATEGORY_DRIFTING_BODY');
+    assert.equal(voucher.category, CATEGORY.DRIFTING);
+    assert.equal(voucherVerifies(voucher), true);
+
+    const unfriendly = await richPilot(1000);
+    await setStanding(unfriendly, 'alpha', -200);
+    const theirs = dockedReceipt(unfriendly, { controllingFactionId: 'alpha' });
+    const hidden = await gather(unfriendly, theirs, 7, 313, { item: resigned(theirs, 7, { category: CATEGORY.DRIFTING }) });
+    assert.equal(hidden.statusCode, 404);
+    assert.equal(await credits(unfriendly), 1000);
+  });
+
   test('does not show a resource deposit to an Unfriendly pilot, whose terminal reads only tips', async () => {
     const pilot = await richPilot(1000);
     await setStanding(pilot, 'alpha', -200);

@@ -148,9 +148,9 @@ describe('captain config', () => {
   });
 
   test('the Fleet Quartermaster capstone adds a hull budget point', () => {
-    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN']), 7);
-    assert.equal(hullBudget(5, ['H6_FLEET_CAPTAIN']), 37);
-    assert.equal(hullBudget(1, ['H1_TRIM_THRUSTERS']), 6);
+    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN']), 8);
+    assert.equal(hullBudget(5, ['H6_FLEET_CAPTAIN']), 38);
+    assert.equal(hullBudget(1, ['H1_TRIM_THRUSTERS']), 7);
   });
 });
 
@@ -314,7 +314,7 @@ describe('captain over HTTP', () => {
     const pilot = await captainWith(LEVEL_XP[5], HELMSMAN.slice(0, 4));
     await setCredits(pilot, 10_000);
     const radar = () => call(pilot, 'POST', '/ship/upgrade', { componentType: 'RADAR', targetTier: 2, dockedReceipt: dockedReceipt(pilot) });
-    assert.equal((await radar()).statusCode, 400); // 7 points over the Tier 1 budget of 6
+    assert.equal((await radar()).statusCode, 400); // 8 points over the Tier 1 budget of 7
     assert.equal((await unlockDocked(pilot, 'H6_FLEET_CAPTAIN')).statusCode, 200);
     assert.equal((await radar()).statusCode, 200);
   });
