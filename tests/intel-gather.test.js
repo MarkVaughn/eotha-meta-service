@@ -5,6 +5,7 @@ import { VOUCHER_KEY_ID, addCrew, app, call, closeApp, credits, dockedReceipt, j
 import {
   CATEGORY, HOUR_MS, currentHour, forgedOf, gatherBody, intelIdOf, poolItem, poolUrl, setStanding, signedIntelItem, voucherVerifies
 } from './intel-helpers.js';
+import { stationServices } from '../src/lib/outfitting-station.js';
 
 after(closeApp);
 
@@ -410,6 +411,25 @@ describe('POST /game/intel/gather: vouchers for mission leads', () => {
     assert.equal(hidden.statusCode, 404);
     assert.equal(await credits(unfriendly), 1000);
   });
+
+  for (const [band, standing, lowSec] of [['Probationary', -200, false], ['Syndicate Tap', -600, true]]) {
+    for (const [terms, patch] of [['ambient', { isFreeAmbient: true, baseCostCredits: 0 }], ['zero-priced', { baseCostCredits: 0 }]]) {
+      test(`gives a ${band} pilot the voucher of a free ${terms} drifting body call-out`, async (t) => {
+        t.mock.method(stationServices, 'isLowSecDock', () => lowSec);
+        const pilot = await richPilot(1000);
+        await setStanding(pilot, 'alpha', standing);
+        const receipt = dockedReceipt(pilot, { controllingFactionId: 'alpha' });
+        const res = await gather(pilot, receipt, 0, 0, { item: resigned(receipt, 0, { category: CATEGORY.DRIFTING, ...patch }) });
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(json(res).voucher.category, CATEGORY.DRIFTING);
+        assert.equal(voucherVerifies(json(res).voucher), true);
+        assert.equal(await credits(pilot), 1000);
+
+        const deposit = await gather(pilot, receipt, 1, 0, { item: resigned(receipt, 1, { category: CATEGORY.DEPOSIT }) });
+        assert.equal(deposit.statusCode, 404);
+      });
+    }
+  }
 
   test('does not show a resource deposit to an Unfriendly pilot, whose terminal reads only tips', async () => {
     const pilot = await richPilot(1000);

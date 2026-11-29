@@ -50,7 +50,7 @@ export const VOUCHER_CATEGORIES = Object.freeze(Object.values(INTEL_CATEGORIES))
 export const MISSION_UNLOCK_CATEGORIES = Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_MISSION_LEAD, INTEL_CATEGORIES.INTEL_CATEGORY_FACTION_RECRUITMENT]);
 
 // The standing bands of `IntelClearance` and what each terminal shows (report 2.3). `categories` are the kinds of intel
-// the band may read at all; gathering a kind a band cannot read is refused. `maxOutfitterTier` is the highest component
+// the band may read at all; gathering a kind a band cannot read is refused, except a free drifting body call-out. `maxOutfitterTier` is the highest component
 // tier of an outfitter tip it is shown. It is not enforced yet: a tip's tier is in the engine's unsigned detail, which this
 // service never receives from a trustworthy source (the engine redacts paid items and a relayed detail is never trusted).
 const ALL = Object.values(INTEL_CATEGORIES);
