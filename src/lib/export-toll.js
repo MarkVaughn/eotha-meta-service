@@ -1,4 +1,4 @@
-import { DEFAULT_ORE_BASE_PRICE, ORE_BASE_PRICES } from '../config/cargo.js';
+import { basePriceOf } from '../config/cargo.js';
 import { CUSTOMS_STATUS, exportTollBp, isClearableStatus } from '../config/regulation.js';
 import { provenanceOf } from './cargo.js';
 
@@ -6,7 +6,7 @@ import { provenanceOf } from './cargo.js';
 // fraction `numerator / VALUE_DENOMINATOR` credits: units_milli / 1000 * price * purity_bp / 10 000 * (5 + grade) / 5.
 const VALUE_DENOMINATOR = 1000n * 10_000n * 5n;
 const lotValueNumerator = (lot) =>
-  BigInt(lot.units_milli) * BigInt(ORE_BASE_PRICES[lot.resource_type] ?? DEFAULT_ORE_BASE_PRICE)
+  BigInt(lot.units_milli) * BigInt(basePriceOf(lot.resource_type))
   * BigInt(lot.purity_bp) * BigInt(5 + lot.grade);
 
 // `numerator / denominator` rounded half up.

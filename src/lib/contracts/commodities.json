@@ -1,0 +1,9 @@
+{
+  "FERRITE": { "base_price": 10, "category": "MINED_ORE" },
+  "TITANIUM": { "base_price": 25, "category": "MINED_ORE" },
+  "IRON": { "base_price": 15, "category": "METEOROID_ORE" },
+  "NICKEL": { "base_price": 60, "category": "METEOROID_ORE" },
+  "WATER": { "base_price": 5, "category": "COMET_VOLATILE" },
+  "LIQUID_OXYGEN": { "base_price": 110, "category": "COMET_VOLATILE" },
+  "LIQUID_HYDROGEN": { "base_price": 140, "category": "COMET_VOLATILE" }
+}

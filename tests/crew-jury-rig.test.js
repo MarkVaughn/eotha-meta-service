@@ -41,7 +41,7 @@ describe('Engineer effective operation (pure attributes)', () => {
       const effective = components.map((c) => c.type === type ? { ...c, tier: 2 } : c);
       assert.deepEqual(selected, attributes(effective, engineer()));
       assert.deepEqual(components, before);
-      assert.equal(totalSubsystemPoints(components), 7);
+      assert.equal(totalSubsystemPoints(components), 8);
       if (type === 'ENGINES') assert.equal(selected.max_speed_mps, 40);
       if (type === 'ENERGY') assert.equal(selected.energy_capacity, 200);
       if (type === 'RADAR') assert.equal(selected.radar_range_m, 1000);
@@ -56,7 +56,7 @@ describe('Engineer effective operation (pure attributes)', () => {
     assert.deepEqual([adept.max_speed_mps, adept.radar_range_m], [40, 500]);
     const master = attributes(components, engineer({ juryRigComponentTypes: selected }));
     assert.deepEqual([master.max_speed_mps, master.radar_range_m], [40, 1000]);
-    for (const rank of ['NOVICE', 'ADEPT', 'MASTER']) assert.equal(hullBudget(1, [], [engineer({ rank })]), 6);
+    for (const rank of ['NOVICE', 'ADEPT', 'MASTER']) assert.equal(hullBudget(1, [], [engineer({ rank })]), 7);
   });
   test('T0 never materializes equipment, T4 becomes T5, and T5 never becomes T6', () => {
     const base = defaultComponents();
@@ -152,7 +152,7 @@ describe('POST /game/crew/jury-rig', () => {
     assert.deepEqual(app.jwt.verify(body.token).ship_attributes, body.ship_attributes);
     const after = await loadout(pilot);
     assert.deepEqual(after.components, before.components);
-    assert.equal(totalSubsystemPoints(after.components), 6);
+    assert.equal(totalSubsystemPoints(after.components), 7);
     assert.equal(await credits(pilot), 1000);
     assert.deepEqual((await row(crew.id)).juryRigComponentTypes, ['ENGINES', 'RADAR']);
     const clear = await configure(pilot, crew, []);
@@ -204,7 +204,7 @@ describe('POST /game/crew/jury-rig', () => {
     await setCredits(pilot, 10_000);
     await configure(pilot, crew, ['RADAR']);
     const upgrade = (componentType, targetTier) => call(pilot, 'POST', '/ship/upgrade', { componentType, targetTier, dockedReceipt: dockedReceipt(pilot) });
-    assert.equal((await upgrade('RADAR', 2)).statusCode, 400); // Actual stored cost would be 7 > base budget 6.
+    assert.equal((await upgrade('RADAR', 2)).statusCode, 400); // Actual stored cost would be 8 > base budget 7.
     const hull = await upgrade('HULL', 2);
     assert.equal(hull.statusCode, 200, hull.body);
     assert.equal(json(hull).cost, 750);

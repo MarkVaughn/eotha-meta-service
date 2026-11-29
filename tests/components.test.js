@@ -44,6 +44,8 @@ describe('computeShipAttributes', () => {
     assert.equal(a.max_speed_mps, 20);
     assert.equal(a.passenger_capacity, 3);
     assert.equal(a.crew_aboard, 0);
+    assert.equal(a.harvester_tier, 1);
+    assert.equal(a.cargo_tier, 1);
     assert.deepEqual(computeShipAttributes(), a);
   });
 
@@ -60,6 +62,7 @@ describe('computeShipAttributes', () => {
       passenger_capacity: 50,
       sensor_range_m: 250, sensor_cooldown_mult: 0.4, sensor_tier: 5,
       lander_capacity: 6, lander_tier: 3,
+      cargo_tier: 5, harvester_tier: 5,
       docking_time_mult: 1, extraction_rate_mult: 1, tuning_tolerance_hz: 100,
       ion_fog_shield_resist: 0, node_interference_resist: 0, crew_capability_flags: 0, covert_exposure_mult: 1,
       customs_evasion_mult: 1, bribe_cost_mult: 1,
@@ -98,7 +101,7 @@ describe('computeShipAttributes', () => {
     const zeroedAttrsByType = {
       SHIELDS: ['max_shield_hp', 'shield_regen_rate'],
       WEAPONS: ['weapon_dps', 'weapon_range_m'],
-      CARGO: ['cargo_capacity_m3'],
+      CARGO: ['cargo_capacity_m3', 'cargo_tier'],
       STEALTH: ['stealth_rating'],
       COMMS: ['comms_range_m'],
       LANDER: ['lander_capacity', 'lander_tier']
@@ -205,23 +208,23 @@ describe('computeShipAttributes', () => {
 
 describe('hullBudget', () => {
   test('maps hull tiers 1-5 to their subsystem point budgets', () => {
-    assert.equal(hullBudget(1), 6);
-    assert.equal(hullBudget(2), 10);
-    assert.equal(hullBudget(3), 18);
-    assert.equal(hullBudget(4), 27);
-    assert.equal(hullBudget(5), 36);
+    assert.equal(hullBudget(1), 7);
+    assert.equal(hullBudget(2), 11);
+    assert.equal(hullBudget(3), 19);
+    assert.equal(hullBudget(4), 28);
+    assert.equal(hullBudget(5), 37);
   });
 
   test('sums non-hull component tiers for totalSubsystemPoints', () => {
-    assert.equal(totalSubsystemPoints(defaultComponents()), 6);
+    assert.equal(totalSubsystemPoints(defaultComponents()), 7);
     assert.equal(totalSubsystemPoints([{ type: 'HULL', tier: 5 }, { type: 'RADAR', tier: 3 }]), 3);
   });
 
   test('counts lander tier points against the hull budget', () => {
     const withLander = (tier) => [...defaultComponents().filter((c) => c.type !== 'LANDER'), { type: 'LANDER', tier }];
-    assert.equal(totalSubsystemPoints(defaultComponents()), 6);
-    assert.equal(totalSubsystemPoints(withLander(1)), 7);
-    assert.equal(totalSubsystemPoints(withLander(3)), 9);
+    assert.equal(totalSubsystemPoints(defaultComponents()), 7);
+    assert.equal(totalSubsystemPoints(withLander(1)), 8);
+    assert.equal(totalSubsystemPoints(withLander(3)), 10);
     // The default Tier 1 loadout fills the Tier 1 hull, so even a Tier 1 lander exceeds it; a Tier 2 hull fits a Tier 3 one.
     assert.ok(totalSubsystemPoints(withLander(1)) > hullBudget(1));
     assert.ok(totalSubsystemPoints(withLander(3)) <= hullBudget(2));
@@ -298,7 +301,7 @@ describe('ship components over HTTP', () => {
     assert.equal(signed.lander_tier, 2);
     assert.equal(tierOf(await loadout(pilot), 'LANDER'), 2);
 
-    // Tier 3 is the last tier: 6 + 3 = 9 of the Tier 2 hull's 10 points, for 6000 credits.
+    // Tier 3 is the last tier: 7 + 3 = 10 of the Tier 2 hull's 11 points, for 6000 credits.
     const top = await upgrade(pilot, 'LANDER', 3);
     assert.equal(top.statusCode, 200);
     assert.equal(json(top).cost, 6000);
@@ -328,12 +331,12 @@ describe('ship components over HTTP', () => {
     await loadout(pilot); // the default ship is created lazily
     const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id } });
     await app.prisma.shipComponentRecord.deleteMany({ where: { spaceshipId: ship.id, type: 'LANDER' } });
-    // A Tier 2 hull (the lowest that may fit a lander) with its 10 budget points already spent.
+    // A Tier 2 hull (the lowest that may fit a lander) with its 11 budget points already spent.
     await app.prisma.shipComponentRecord.update({ where: { spaceshipId_type: { spaceshipId: ship.id, type: 'HULL' } }, data: { tier: 2 } });
     await app.prisma.shipComponentRecord.update({ where: { spaceshipId_type: { spaceshipId: ship.id, type: 'RADAR' } }, data: { tier: 5 } });
     const res = await upgrade(pilot, 'LANDER', 1);
     assert.equal(res.statusCode, 400);
-    assert.match(json(res).error, /exceeds Hull Tier 2 budget of 10 points \(requested: 11\)/);
+    assert.match(json(res).error, /exceeds Hull Tier 2 budget of 11 points \(requested: 12\)/);
   });
 
   test('hull_tier 1 to 5 appears in the token, and upgrade reissues carry the new tier', async () => {
@@ -485,8 +488,8 @@ describe('ship components over HTTP', () => {
     assert.equal(await app.prisma.spaceship.count({ where: { playerId: pilot.id } }), 1);
 
     const lo = json(results[0]);
-    assert.equal(lo.components.length, 12);
-    const tierOneTypes = ['HULL', 'RADAR', 'ENGINES', 'ENERGY', 'LIFE_SUPPORT', 'SENSORS', 'CARGO'];
+    assert.equal(lo.components.length, 13);
+    const tierOneTypes = ['HULL', 'RADAR', 'ENGINES', 'ENERGY', 'LIFE_SUPPORT', 'SENSORS', 'CARGO', 'HARVESTER'];
     for (const c of lo.components) assert.equal(c.tier, tierOneTypes.includes(c.type) ? 1 : 0, `${c.type} default tier`);
     assert.equal(lo.ship_attributes.max_hull_hp, 100);
   });
@@ -572,11 +575,11 @@ describe('ship components over HTTP', () => {
     const pilot = await newPilot('Budget');
     await setCredits(pilot, 100_000);
 
-    // Default loadout uses exactly the Hull Tier 1 budget (6 points); any further
+    // Default loadout uses exactly the Hull Tier 1 budget (7 points); any further
     // subsystem upgrade without first raising the hull tier must be rejected.
     const overBudget = await upgrade(pilot, 'RADAR', 2);
     assert.equal(overBudget.statusCode, 400);
-    assert.match(json(overBudget).error, /Hull Tier 1 budget of 6 points/);
+    assert.match(json(overBudget).error, /Hull Tier 1 budget of 7 points/);
 
     // Essential components cannot be unequipped.
     const essentialToZero = await upgrade(pilot, 'LIFE_SUPPORT', 0);

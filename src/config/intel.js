@@ -12,8 +12,10 @@ export const MAX_INTEL_BUDGET = 6;
 // are not wired yet: their catalog text (src/config/captain.js, src/config/crew.js) describes other effects.
 export const COMMS_OFFICER_BUDGET_BONUS = Object.freeze({ NOVICE: 0, ADEPT: 1, MASTER: 2 });
 
-// A pool is 8 to 12 items (so a slot is 0 to 11), exactly 2 of them free ambient items (OQ-5), at one of these list prices.
-// This service sees one relayed item at a time, never the pool, so it checks the slot and the price, not the counts.
+// A pool is 8 to 12 regular items (so a slot is 0 to 11), 2 of them free ambient items (OQ-5), at one of these list prices.
+// The engine appends a free drifting body call-out after the regular items, so in a full pool it, and nothing else, takes
+// slot POOL_MAX_ITEMS. This service sees one relayed item at a time, never the pool, so it checks the slot and the price,
+// not the counts.
 export const POOL_MAX_ITEMS = 12;
 export const BASE_COSTS_CREDITS = Object.freeze([0, 100, 250, 500]);
 
@@ -39,7 +41,8 @@ export const INTEL_CATEGORIES = Object.freeze({
   INTEL_CATEGORY_FACTION_RECRUITMENT: 3,
   INTEL_CATEGORY_AWAY_TEAM_SITE: 4,
   INTEL_CATEGORY_PLAYER_SIGHTING: 5,
-  INTEL_CATEGORY_RESOURCE_DEPOSIT: 6
+  INTEL_CATEGORY_RESOURCE_DEPOSIT: 6,
+  INTEL_CATEGORY_DRIFTING_BODY: 7
 });
 export const INTEL_CATEGORY_NAMES = Object.freeze(Object.fromEntries(Object.entries(INTEL_CATEGORIES).map(([name, value]) => [value, name])));
 // Gathering any item returns a MissionUnlockVoucher bound to the pilot and the intel id (contracts 1.14.0): the engine
@@ -49,16 +52,16 @@ export const VOUCHER_CATEGORIES = Object.freeze(Object.values(INTEL_CATEGORIES))
 export const MISSION_UNLOCK_CATEGORIES = Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_MISSION_LEAD, INTEL_CATEGORIES.INTEL_CATEGORY_FACTION_RECRUITMENT]);
 
 // The standing bands of `IntelClearance` and what each terminal shows (report 2.3). `categories` are the kinds of intel
-// the band may read at all; gathering a kind a band cannot read is refused. `maxOutfitterTier` is the highest component
+// the band may read at all; gathering a kind a band cannot read is refused, except a free drifting body call-out. `maxOutfitterTier` is the highest component
 // tier of an outfitter tip it is shown. It is not enforced yet: a tip's tier is in the engine's unsigned detail, which this
 // service never receives from a trustworthy source (the engine redacts paid items and a relayed detail is never trusted).
 const ALL = Object.values(INTEL_CATEGORIES);
-const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT } = INTEL_CATEGORIES;
+const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT, INTEL_CATEGORY_DRIFTING_BODY: DRIFTING } = INTEL_CATEGORIES;
 export const CLEARANCES = Object.freeze({
   INTEL_CLEARANCE_ACCESS_REFUSED: Object.freeze({ value: 1, minStanding: -1000, categories: Object.freeze([]), maxOutfitterTier: 0, banner: '[ACCESS REFUSED: HOSTILE COMBATANT]' }),
   INTEL_CLEARANCE_SYNDICATE_TAP: Object.freeze({ value: 2, minStanding: -749, categories: Object.freeze([TIP, LEAD]), maxOutfitterTier: 5, banner: '[UNREGISTERED SYNDICATE TAP]' }),
   INTEL_CLEARANCE_PROBATIONARY: Object.freeze({ value: 3, minStanding: -499, categories: Object.freeze([TIP]), maxOutfitterTier: 3, banner: '[PROBATIONARY MONITORING ACTIVE]' }),
-  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT]), maxOutfitterTier: 3, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
+  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT, DRIFTING]), maxOutfitterTier: 3, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
   INTEL_CLEARANCE_REGISTERED_OPERATIVE: Object.freeze({ value: 5, minStanding: 150, categories: Object.freeze(ALL), maxOutfitterTier: 4, banner: '[CLEARANCE: REGISTERED OPERATIVE]' }),
   INTEL_CLEARANCE_SECURITY_LEVEL_3: Object.freeze({ value: 6, minStanding: 450, categories: Object.freeze(ALL), maxOutfitterTier: 5, banner: '[SECURITY CLEARANCE: LEVEL 3 AUTHORIZED]' }),
   INTEL_CLEARANCE_ADMIRALTY: Object.freeze({ value: 7, minStanding: 800, categories: Object.freeze(ALL), maxOutfitterTier: 5, banner: '[CLEARED: ADMIRALTY PRIVILEGED ACCESS]' })

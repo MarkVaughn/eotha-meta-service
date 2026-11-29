@@ -13,12 +13,12 @@ import {
 import { LIFE_SUPPORT_BERTHS_BY_TIER, crewCapabilityFlags, engineerJuryRigTypes, innateJuryRigTypes, crewResists, crewShipEffects, innateShipEffects } from './crew.js';
 
 export const COMPONENT_TYPES = [
-  'HULL', 'RADAR', 'CARGO', 'STEALTH', 'SHIELDS', 'WEAPONS', 'ENERGY', 'COMMS', 'ENGINES', 'LIFE_SUPPORT', 'SENSORS', 'LANDER'
+  'HULL', 'RADAR', 'CARGO', 'STEALTH', 'SHIELDS', 'WEAPONS', 'ENERGY', 'COMMS', 'ENGINES', 'LIFE_SUPPORT', 'SENSORS', 'LANDER', 'HARVESTER'
 ];
 
 // Essential components have a minimum tier of 1 (cannot be unequipped); optional
 // components may be set to Tier 0 (unequipped, costing 0 hull budget points).
-export const ESSENTIAL_COMPONENTS = ['HULL', 'ENGINES', 'ENERGY', 'RADAR', 'LIFE_SUPPORT', 'SENSORS'];
+export const ESSENTIAL_COMPONENTS = ['HULL', 'ENGINES', 'ENERGY', 'RADAR', 'LIFE_SUPPORT', 'SENSORS', 'HARVESTER'];
 export const OPTIONAL_COMPONENTS = ['SHIELDS', 'WEAPONS', 'CARGO', 'STEALTH', 'COMMS', 'LANDER'];
 
 export const MIN_TIER = 1;
@@ -77,7 +77,8 @@ const TIER_TABLE = {
     radar_range_m: [500, 1000, 1800, 2500, 4000],
     identification_range_m: [150, 350, 700, 1100, 2000]
   },
-  CARGO: { cargo_capacity_m3: [20.0, 40.0, 80.0, 160.0, 320.0] },
+  // cargo_tier 2 and up has liquid storage tanks (eotha-contracts ShipAttributes field 34).
+  CARGO: { cargo_capacity_m3: [20.0, 40.0, 80.0, 160.0, 320.0], cargo_tier: [1, 2, 3, 4, 5] },
   STEALTH: {
     stealth_rating: [0.0, 0.2, 0.4, 0.6, 0.8],
     signature_dissipation_rate: [1.0, 1.25, 1.5, 1.8, 2.2]
@@ -106,7 +107,10 @@ const TIER_TABLE = {
   LANDER: {
     lander_capacity: [2, 4, 6],
     lander_tier: [1, 2, 3]
-  }
+  },
+  // The extraction harvester every ship carries (eotha-contracts ShipAttributes field 33); tier 2 and up distils a
+  // comet's cryogenic liquids. It sets no extraction rate or tuning window.
+  HARVESTER: { harvester_tier: [1, 2, 3, 4, 5] }
 };
 
 export function isValidTier(tier) {
@@ -115,7 +119,7 @@ export function isValidTier(tier) {
 
 export function defaultComponents() {
   const defaultTiers = {
-    HULL: 1, ENGINES: 1, ENERGY: 1, RADAR: 1, LIFE_SUPPORT: 1, SENSORS: 1, CARGO: 1,
+    HULL: 1, ENGINES: 1, ENERGY: 1, RADAR: 1, LIFE_SUPPORT: 1, SENSORS: 1, CARGO: 1, HARVESTER: 1,
     SHIELDS: 0, WEAPONS: 0, STEALTH: 0, COMMS: 0, LANDER: 0
   };
   return COMPONENT_TYPES.map((type) => ({ type, tier: defaultTiers[type], quality: DEFAULT_QUALITY, healthPct: 100 }));
@@ -123,8 +127,8 @@ export function defaultComponents() {
 
 // Hull tier caps the combined tier points of all other installed subsystems.
 // Explicit table (not derived from the component count) so adding a component cannot
-// silently change balance; Tier 1 fits the default loadout (6 Tier 1 subsystems).
-const HULL_BUDGETS = [6, 10, 18, 27, 36];
+// silently change balance; Tier 1 fits the default loadout (7 Tier 1 subsystems).
+const HULL_BUDGETS = [7, 11, 19, 28, 37];
 
 // Only hull tier and captain traits set the installed subsystem budget. Engineer overdrive is
 // effective operation of selected components, not extra points or persisted upgrades.

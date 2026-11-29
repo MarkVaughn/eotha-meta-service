@@ -28,8 +28,8 @@ export const devPassengersEnabled = (nodeEnv = env.NODE_ENV) => nodeEnv !== 'pro
 // standing is written as listed. There is no Delta faction: the three great factions are alpha, beta and
 // gamma, so "Delta" is taken to be gamma, the third.
 //
-// Outfitting: every component type is set, each at BASIC quality and full health. A T4 hull budgets 27
-// subsystem points and the 11 others at T2 take 22; a T5 hull budgets 36 and the 11 at T3 take 33. The
+// Outfitting: every component type is set, each at BASIC quality and full health. A T4 hull budgets 28
+// subsystem points and the 12 others at T2 take 24; a T5 hull budgets 37 and the 12 at T3 take 36. The
 // lander (at most T3) needs a hull of T2 or above, which both have.
 const DEV_SEED_BAD = -300;
 const DEV_SEED_GOOD = 450;

@@ -105,8 +105,8 @@ export async function newPilot(prefix = 'Pilot', { keepStartingCredits = false }
   return { id, email, callsign, token, headers: { authorization: `Bearer ${token}` } };
 }
 
-/** ComponentType enum numbers (eotha-contracts ship.proto) the engine catalogs: HULL (1) through SENSORS (11). */
-export const CATALOGED_COMPONENT_TYPES = Object.freeze(Array.from({ length: 11 }, (_, i) => i + 1));
+/** ComponentType enum numbers (eotha-contracts ship.proto) the engine catalogs: HULL (1) through SENSORS (11), and HARVESTER (13). */
+export const CATALOGED_COMPONENT_TYPES = Object.freeze([...Array.from({ length: 11 }, (_, i) => i + 1), 13]);
 /** A catalog stocking every cataloged component type up to tier 5. */
 const FULL_STOCK = CATALOGED_COMPONENT_TYPES.map((componentType) => ({ componentType, maxTier: 5 }));
 /** The QualityGrade bitmask of CHEAP (1), BASIC (2) and ARTISAN (3): bits 1 to 3. */

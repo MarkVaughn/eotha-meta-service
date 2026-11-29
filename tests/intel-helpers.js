@@ -8,7 +8,7 @@ import { app, rtseKey, voucherPublicKey } from './helpers.js';
 export const HOUR_MS = 3_600_000;
 export const currentHour = () => Math.floor(Date.now() / HOUR_MS);
 
-const CATEGORY = { TIP: 1, LEAD: 2, RECRUIT: 3, SITE: 4, SIGHTING: 5, DEPOSIT: 6 };
+const CATEGORY = { TIP: 1, LEAD: 2, RECRUIT: 3, SITE: 4, SIGHTING: 5, DEPOSIT: 6, DRIFTING: 7 };
 export { CATEGORY };
 
 const str = (value) => {
@@ -49,6 +49,8 @@ function detailFor(category, slot, missionId) {
       return { awayTeamSite: { siteId: randomUUID(), planetId: randomUUID(), planetName: secret, systemH3: '88283082a9fffff', siteNodeH3: '8c283082a9001ff', biome: 2, hazardRating: 3, encounterArchetype: 'PRECURSOR_VAULT', recommendedLeadClass: 'SCIENCE', expectedLoot: ['XENOLITH_ISOTOPES'] } };
     case CATEGORY.DEPOSIT:
       return { resourceDeposit: { nodeEntityId: randomUUID(), nodeName: secret, systemH3: '88283082a9fffff', distanceHexes: 2, resourceType: 'TITANIUM', grade: 3, purityPct: 78.5 } };
+    case CATEGORY.DRIFTING:
+      return { driftingBody: { bodyEntityId: randomUUID(), bodyName: secret, systemH3: '88283082a9fffff' } };
     default:
       return { playerSighting: { sightingId: randomUUID(), shipName: secret, captainName: 'Vance', hullClass: 'OBSERVABLE_HULL_CLASS_MEDIUM', weaponBracket: 'OBSERVABLE_WEAPON_BRACKET_STRONG_MILITARY', shieldBracket: 'OBSERVABLE_SHIELD_BRACKET_HEAVY_MILITARY', minutesSinceDeparture: 35, conductNote: secret } };
   }

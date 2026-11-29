@@ -5,6 +5,7 @@ import { VOUCHER_KEY_ID, addCrew, app, call, closeApp, credits, dockedReceipt, j
 import {
   CATEGORY, HOUR_MS, currentHour, forgedOf, gatherBody, intelIdOf, poolItem, poolUrl, setStanding, signedIntelItem, voucherVerifies
 } from './intel-helpers.js';
+import { stationServices } from '../src/lib/outfitting-station.js';
 
 after(closeApp);
 
@@ -389,6 +390,72 @@ describe('POST /game/intel/gather: vouchers for mission leads', () => {
     assert.equal(again.result, 'GATHER_INTEL_ITEM_RESULT_ALREADY_GATHERED');
     assert.deepEqual(again.voucher, voucher);
     assert.equal(await credits(pilot), 750);
+  });
+
+  test('gathers a drifting body at a civilian terminal, with a voucher for category 7, and not at a tips-only one', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = dockedReceipt(pilot);
+    const signed = resigned(receipt, 7, { category: CATEGORY.DRIFTING, detail: { driftingBody: { bodyName: forgedOf(7) } } });
+    const res = await gather(pilot, receipt, 7, 250, { item: { ...signed, category: 'INTEL_CATEGORY_DRIFTING_BODY' } });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.ok(!res.body.includes(forgedOf(7)));
+    const { item, voucher } = json(res);
+    assert.equal(item.category, 'INTEL_CATEGORY_DRIFTING_BODY');
+    assert.equal(voucher.category, CATEGORY.DRIFTING);
+    assert.equal(voucherVerifies(voucher), true);
+
+    const unfriendly = await richPilot(1000);
+    await setStanding(unfriendly, 'alpha', -200);
+    const theirs = dockedReceipt(unfriendly, { controllingFactionId: 'alpha' });
+    const hidden = await gather(unfriendly, theirs, 7, 313, { item: resigned(theirs, 7, { category: CATEGORY.DRIFTING }) });
+    assert.equal(hidden.statusCode, 404);
+    assert.equal(await credits(unfriendly), 1000);
+  });
+
+  for (const [band, standing, lowSec] of [['Probationary', -200, false], ['Syndicate Tap', -600, true]]) {
+    for (const [terms, patch] of [['ambient', { isFreeAmbient: true, baseCostCredits: 0 }], ['zero-priced', { baseCostCredits: 0 }]]) {
+      test(`gives a ${band} pilot the voucher of a free ${terms} drifting body call-out`, async (t) => {
+        t.mock.method(stationServices, 'isLowSecDock', () => lowSec);
+        const pilot = await richPilot(1000);
+        await setStanding(pilot, 'alpha', standing);
+        const receipt = dockedReceipt(pilot, { controllingFactionId: 'alpha' });
+        const res = await gather(pilot, receipt, 0, 0, { item: resigned(receipt, 0, { category: CATEGORY.DRIFTING, ...patch }) });
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(json(res).voucher.category, CATEGORY.DRIFTING);
+        assert.equal(voucherVerifies(json(res).voucher), true);
+        assert.equal(await credits(pilot), 1000);
+
+        const deposit = await gather(pilot, receipt, 1, 0, { item: resigned(receipt, 1, { category: CATEGORY.DEPOSIT }) });
+        assert.equal(deposit.statusCode, 404);
+      });
+    }
+  }
+
+  test('takes slot 12 only for the free drifting body call-out appended to a full pool', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = dockedReceipt(pilot);
+    const appended = (patch) => signedIntelItem({
+      stationEntityId: receipt.dockedEntityId, systemH3: receipt.systemH3, slotIndex: 12,
+      category: CATEGORY.DRIFTING, isFreeAmbient: true, baseCostCredits: 0, ...patch
+    });
+    const refused = [
+      [appended({ category: CATEGORY.TIP }), 0],
+      [appended({ isFreeAmbient: false, baseCostCredits: 100 }), 100],
+      [appended({ slotIndex: 13 }), 0]
+    ];
+    for (const [item, price] of refused) {
+      const res = await gather(pilot, receipt, 0, price, { item });
+      assert.equal(res.statusCode, 403, res.body);
+      assert.equal(json(res).code, 'intel_item_invalid');
+    }
+    assert.equal(await budgetRow(pilot), null);
+
+    const res = await gather(pilot, receipt, 0, 0, { item: appended({}) });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).item.slot_index, 12);
+    assert.equal(json(res).voucher.category, CATEGORY.DRIFTING);
+    assert.equal(voucherVerifies(json(res).voucher), true);
+    assert.equal(await credits(pilot), 1000);
   });
 
   test('does not show a resource deposit to an Unfriendly pilot, whose terminal reads only tips', async () => {

@@ -5,6 +5,7 @@ import {
   CLEARANCE_BANDS,
   COMMS_OFFICER_BUDGET_BONUS,
   FLYING_COLORS_CLEARANCE_STANDING,
+  INTEL_CATEGORIES,
   INTEL_CATEGORY_NAMES,
   INTEL_HOUR_MS,
   MAX_INTEL_BUDGET,
@@ -55,9 +56,11 @@ export function costOf(item, clearance) {
     : item.baseCostCredits;
 }
 
-// Whether the pilot's clearance reads `item`'s category at all. The tier an outfitter tip is shown at (see
+// Whether the pilot's clearance reads `item`: its category, or any free drifting body call-out. The tier an outfitter tip is shown at (see
 // CLEARANCES[...].maxOutfitterTier) is not checked: it is in the engine's unsigned detail, which a relayed item cannot vouch for.
-export const visibleAt = (item, clearance) => CLEARANCES[clearance].categories.includes(item.category);
+export const visibleAt = (item, clearance) =>
+  CLEARANCES[clearance].categories.includes(item.category)
+  || (item.category === INTEL_CATEGORIES.INTEL_CATEGORY_DRIFTING_BODY && costOf(item, clearance) === 0);
 
 // Whether the pilot's `standings` meet the item's own requirement; an item with no gating faction is open to any.
 export const meetsRequirement = (item, standings) =>

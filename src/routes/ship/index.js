@@ -10,6 +10,7 @@ import {
   hullBudget,
   totalSubsystemPoints
 } from '../../config/components.js';
+import { LIQUID_RESOURCE_TYPES, LIQUID_STORAGE_MIN_CARGO_TIER } from '../../config/cargo.js';
 import { repairCost } from '../../config/customs.js';
 import {
   DEFAULT_QUALITY,
@@ -23,6 +24,7 @@ import {
   standingBand
 } from '../../config/outfitting.js';
 import { devPassengersEnabled } from '../../config/dev.js';
+import { currentLease } from '../../lib/cargo.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
@@ -215,6 +217,15 @@ export default async function shipRoutes(fastify, opts) {
 
       const row = ship.components.find((c) => c.type === componentType);
       const fromTier = row?.tier ?? (ESSENTIAL_COMPONENTS.includes(componentType) ? MIN_TIER : 0);
+      // A hold with liquids in it keeps its tanks: CARGO is never refitted below them while any is aboard.
+      if (componentType === 'CARGO' && fromTier >= LIQUID_STORAGE_MIN_CARGO_TIER && targetTier < LIQUID_STORAGE_MIN_CARGO_TIER) {
+        const lots = (await currentLease(tx, playerId))?.lots ?? [];
+        if (lots.some((lot) => LIQUID_RESOURCE_TYPES.includes(lot.resource_type) && lot.units_milli > 0)) {
+          return fail(400, 'Cannot downgrade cargo hold below Tier 2 while liquid commodities (Water, LOX, LH2) are aboard. Jettison or sell liquids first.', {
+            code: 'refusal_cargo_liquids_aboard'
+          });
+        }
+      }
       if (targetTier < fromTier || (fromTier === 0 && targetTier === 0)) return fail(400, `${componentType} is already at tier ${fromTier}.`);
       // A fitted part can be replaced by a better grade (a regrade, at its own tier or on the way up) but never
       // by a worse one: there is no buy-back, so a cheaper grade would only be a discount on the tier. The one
