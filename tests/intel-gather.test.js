@@ -431,6 +431,33 @@ describe('POST /game/intel/gather: vouchers for mission leads', () => {
     }
   }
 
+  test('takes slot 12 only for the free drifting body call-out appended to a full pool', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = dockedReceipt(pilot);
+    const appended = (patch) => signedIntelItem({
+      stationEntityId: receipt.dockedEntityId, systemH3: receipt.systemH3, slotIndex: 12,
+      category: CATEGORY.DRIFTING, isFreeAmbient: true, baseCostCredits: 0, ...patch
+    });
+    const refused = [
+      [appended({ category: CATEGORY.TIP }), 0],
+      [appended({ isFreeAmbient: false, baseCostCredits: 100 }), 100],
+      [appended({ slotIndex: 13 }), 0]
+    ];
+    for (const [item, price] of refused) {
+      const res = await gather(pilot, receipt, 0, price, { item });
+      assert.equal(res.statusCode, 403, res.body);
+      assert.equal(json(res).code, 'intel_item_invalid');
+    }
+    assert.equal(await budgetRow(pilot), null);
+
+    const res = await gather(pilot, receipt, 0, 0, { item: appended({}) });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).item.slot_index, 12);
+    assert.equal(json(res).voucher.category, CATEGORY.DRIFTING);
+    assert.equal(voucherVerifies(json(res).voucher), true);
+    assert.equal(await credits(pilot), 1000);
+  });
+
   test('does not show a resource deposit to an Unfriendly pilot, whose terminal reads only tips', async () => {
     const pilot = await richPilot(1000);
     await setStanding(pilot, 'alpha', -200);

@@ -2,7 +2,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { CATALOGED_COMPONENT_TYPES, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import { LIQUID_RESOURCE_TYPES, LIQUID_STORAGE_MIN_CARGO_TIER, DEFAULT_ORE_BASE_PRICE, basePriceOf } from '../src/config/cargo.js';
 import {
   COMPONENT_TYPES,
@@ -122,9 +122,14 @@ describe('meteoroids and comets over HTTP', () => {
   test('is upgraded at a dock that stocks it, counts against the budget and cannot be removed', async () => {
     const pilot = await newPilot('Harvester');
     await setCredits(pilot, 100_000);
-    const stocked = () => dockedReceipt(pilot, { outfittingStock: [{ componentType: 1, maxTier: 5 }, { componentType: 13, maxTier: 5 }] });
+    // The whole catalog as the engine signs it, the harvester stocked to the tier CARGO is.
+    const { COMPONENT_TYPE_CARGO: CARGO, COMPONENT_TYPE_HARVESTER: HARVESTER } = ComponentType;
+    const catalog = CATALOGED_COMPONENT_TYPES.map((componentType) => ({ componentType, maxTier: [CARGO, HARVESTER].includes(componentType) ? 2 : 5 }));
+    const stocked = () => dockedReceipt(pilot, { outfittingStock: catalog });
 
-    const unstocked = await upgrade(pilot, 'HARVESTER', 2, dockedReceipt(pilot, { outfittingStock: [{ componentType: 1, maxTier: 5 }] }));
+    // A dock with no harvester entry sells none, however well it stocks CARGO.
+    const without = catalog.filter((entry) => entry.componentType !== HARVESTER);
+    const unstocked = await upgrade(pilot, 'HARVESTER', 2, dockedReceipt(pilot, { outfittingStock: without }));
     assert.equal(unstocked.statusCode, 403);
     assert.equal(json(unstocked).code, 'component_not_stocked');
 
@@ -141,6 +146,10 @@ describe('meteoroids and comets over HTTP', () => {
     assert.equal(bought.statusCode, 200, bought.body);
     assert.equal(json(bought).cost, TIER_UPGRADE_COST[2]);
     assert.equal(app.jwt.verify(json(bought).token).ship_attributes.harvester_tier, 2);
+
+    const pastStock = await upgrade(pilot, 'HARVESTER', 3, stocked());
+    assert.equal(pastStock.statusCode, 403);
+    assert.equal(json(pastStock).code, 'tier_not_stocked');
   });
 
   const holdLots = async (pilot, lots) => {

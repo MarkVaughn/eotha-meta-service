@@ -166,7 +166,9 @@ export function validateRelayedItem(raw, { stationEntityId, systemH3, nowMs }, p
   if (item.stationEntityId !== stationEntityId || item.systemH3 !== systemH3) {
     throw new IntelItemError('The intel item is for another station.');
   }
-  if (item.slotIndex >= POOL_MAX_ITEMS || !BASE_COSTS_CREDITS.includes(item.baseCostCredits) || item.isFreeAmbient !== (item.baseCostCredits === 0)) {
+  const appendedCallOut = item.slotIndex === POOL_MAX_ITEMS && item.isFreeAmbient
+    && item.category === INTEL_CATEGORIES.INTEL_CATEGORY_DRIFTING_BODY;
+  if ((item.slotIndex >= POOL_MAX_ITEMS && !appendedCallOut) || !BASE_COSTS_CREDITS.includes(item.baseCostCredits) || item.isFreeAmbient !== (item.baseCostCredits === 0)) {
     throw new IntelItemError('The intel item has terms the engine does not issue.');
   }
   if (item.hourEpoch !== hourEpochOf(nowMs)) throw new IntelItemError('That pool has rotated.', 'intel_pool_expired');

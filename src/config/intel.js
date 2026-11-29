@@ -12,8 +12,10 @@ export const MAX_INTEL_BUDGET = 6;
 // are not wired yet: their catalog text (src/config/captain.js, src/config/crew.js) describes other effects.
 export const COMMS_OFFICER_BUDGET_BONUS = Object.freeze({ NOVICE: 0, ADEPT: 1, MASTER: 2 });
 
-// A pool is 8 to 12 items (so a slot is 0 to 11), exactly 2 of them free ambient items (OQ-5), at one of these list prices.
-// This service sees one relayed item at a time, never the pool, so it checks the slot and the price, not the counts.
+// A pool is 8 to 12 regular items (so a slot is 0 to 11), 2 of them free ambient items (OQ-5), at one of these list prices.
+// The engine appends a free drifting body call-out after the regular items, so in a full pool it, and nothing else, takes
+// slot POOL_MAX_ITEMS. This service sees one relayed item at a time, never the pool, so it checks the slot and the price,
+// not the counts.
 export const POOL_MAX_ITEMS = 12;
 export const BASE_COSTS_CREDITS = Object.freeze([0, 100, 250, 500]);
 
