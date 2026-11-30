@@ -347,7 +347,7 @@ model AbandonedMission {
   missionId       String
   originStationId String
   factionId       String
-  missionType     String   // PASSAGE, RESEARCH, GATHER
+  missionType     String   // PASSAGE, RESEARCH, GATHER, CHARTING
   reputationLoss  Int
   hostageMinutes  Int      @default(0)
   hostageBerths   Int      @default(0)

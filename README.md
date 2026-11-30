@@ -390,6 +390,8 @@ The engine verifies its own signature again when the pilot claims the mission, s
 
 A **gather** offer (`MISSION_TYPE_GATHER`: deliver a quantity of a rare ore to another dock) carries eight more signed fields, `resource_type`, `min_grade`, `quantity_m3`, `source_body_id`, `source_system_h3`, `source_node_h3`, `source_lat` and `source_lng`, appended to the payload for that type only; passage and research payloads are unchanged. The source coordinates are stored as text too (`exact_source`) and restored like the destination's. An offer of that type missing one of them never verifies.
 
+A **charting** offer (`MISSION_TYPE_CHARTING`: survey a body in another system and return to the origin dock) signs no extra fields. The engine checks the survey before it signs the completion claim.
+
 A completion is settled from the engine-signed `MissionCompletionClaim`. Payout is capped at 125 % of the signed base `reward_credits`, plus the signed `clandestine_bonus_credits` for a clean covert completion only. Each (player, mission) is paid once, and a completion starts a 10-minute cooldown at the origin dock (`MISSION_COOLDOWN_MS`).
 
 ### Faction missions (V2)
@@ -406,13 +408,14 @@ At most **one covert mission** may be held across all base types; the existing c
 
 The pilot's **standing** with each faction is a `PlayerReputation` row (one per player and faction), an integer clamped to [-1000, 1000]; no row is neutral (0). A mission's reputation goes to its signed `faction_id`, or to `independent` when the offer has none. Every change is made in the transaction that settles or abandons the mission, under the player's lock, so it commits or rolls back with it. Standings with `alpha`, `beta` and `gamma` are also capped (see [Factions](#factions-1)).
 
-**Late completion.** A claim completed after `deadline_ms` is not refused. The engine decays its pay and reputation by mission type and signs the result in the offer's claim layout (unchanged `EOTHA_MISSION_CLAIM_V1` for V1 and `EOTHA_MISSION_CLAIM_V2` for V2 passage and research claims, `EOTHA_MISSION_CLAIM_V3` for gather claims of either), and this service pays the signed `reward_credits` and applies the signed `reputation_change`, which may be negative. It accepts a claim up to the hard cutoff `deadline_ms + min(3 x duration_limit_ms, 24 h)` (`lateCutoffMs` in `src/config/missions.js`) and refuses one beyond it with `400 mission_expired`. A claim never gains more reputation than its offer (`400` otherwise). `CompletedMission` records the faction and the signed `reputationChange`.
+**Late completion.** A claim completed after `deadline_ms` is not refused. The engine decays its pay and reputation by mission type and signs the result in the offer's claim layout (unchanged `EOTHA_MISSION_CLAIM_V1` for V1 and `EOTHA_MISSION_CLAIM_V2` for V2 passage, research and charting claims, `EOTHA_MISSION_CLAIM_V3` for gather claims of either), and this service pays the signed `reward_credits` and applies the signed `reputation_change`, which may be negative. It accepts a claim up to the hard cutoff `deadline_ms + min(3 x duration_limit_ms, 24 h)` (`lateCutoffMs` in `src/config/missions.js`) and refuses one beyond it with `400 mission_expired`. A claim never gains more reputation than its offer (`400` otherwise). `CompletedMission` records the faction and the signed `reputationChange`.
 
 **Abandon.** Abandoning pays nothing, costs reputation with the sponsoring faction and starts a cooldown at the mission's origin (`ABANDON_TERMS`). It is allowed while docked, from the port screen, as well as in flight:
 
 | Type | Where | Reputation | Origin cooldown |
 |---|---|---|---|
 | Research | Docked or in flight | -8 | 15 min |
+| Charting | Docked or in flight | -8 | 15 min |
 | Gather | Docked or in flight; the ore stays in the hold | -10 | 20 min |
 | Passage | Docked at its origin (`dockedReceipt` at `origin_station_id` in `origin_system_h3`): the passengers step back off | -2 | 5 min |
 | Passage | In flight or docked elsewhere: the passengers stay aboard as hostages | 0 at the abandon; the disembark charges it (see Hostages) | none |
@@ -459,8 +462,9 @@ A pilot holds several missions at once, up to a limit per type in `MISSION_LIMIT
 | `MISSION_TYPE_PASSAGE` | 1 |
 | `MISSION_TYPE_RESEARCH` | 3 |
 | `MISSION_TYPE_GATHER` | 1 |
+| `MISSION_TYPE_CHARTING` | 1 |
 
-The types are independent, so one passage, three research and one gather mission can be held together. With one passage at a time, that passage owns its passengers; a held survey adds its one surveyor. `accept` counts the held missions of the offer's type under the player's lock, so concurrent accepts cannot pass the limit. Each held mission is a `PlayerMission` row, unique per (player, mission); its type is the signed offer's `type`. Complete and abandon address one mission by id. The per-origin cooldown is shared by all types.
+The types are independent, so one passage, three research, one gather and one charting mission can be held together. With one passage at a time, that passage owns its passengers; a held survey adds its one surveyor. `accept` counts the held missions of the offer's type under the player's lock, so concurrent accepts cannot pass the limit. Each held mission is a `PlayerMission` row, unique per (player, mission); its type is the signed offer's `type`. Complete and abandon address one mission by id. The per-origin cooldown is shared by all types.
 
 A database created while a pilot could hold only one mission (`PlayerMission.playerId` unique) needs one step before `db push`, which would otherwise refuse to add the (player, mission) unique index without `--accept-data-loss`:
 ```bash
@@ -585,6 +589,7 @@ Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits, named 
 |---|---|
 | `POST /game/missions/complete`, passage | `100 + 40 x distance_hexes + 10 x required_berths` |
 | research | `120 + 50 x distance_hexes` |
+| charting | `120 + 50 x distance_hexes` |
 | gather | `150 + 60 x route`, the route (origin to source to destination) read from the signed `duration_limit_ms` (`route x 5 min + 5 min`) |
 | any mission paid above its offer (the engine's speed bonus) | the above `x 1.25`, rounded down |
 | `POST /game/charts/register-planet` | `35`, the first time the planet is registered |
@@ -631,7 +636,7 @@ Morale bands are Inspired (`85..100`, x1.15), Nominal (`50..84`, x1), Disgruntle
 
 **Engineer Jury-Rig Grid (final phase-3 rule).** Overdrive is effective operation, never a persisted upgrade or general hull subsystem budget. An Engineer's `juryRig` roster entry reports `selectedComponentTypes`, rank `slots` (Novice 0, Adept 1, Master 2), and `active`. Configure unique selections while verifiably docked using `/game/crew/jury-rig`; only **ENGINES, ENERGY, RADAR, SHIELDS** qualify. HULL, LIFE_SUPPORT, CARGO and all other categories are excluded. Selected installed T1..T4 components derive signed attributes at `min(storedTier + 1, 5)`; T0 means no component exists and is refused with `COMPONENT_NOT_INSTALLED`, while new T5 selections are refused as pointless. A later normal paid upgrade to T5 remains capped at T5, never T6. Stored tiers, health, upgrade prices and hull subsystem accounting remain unchanged. The default empty selection preserves existing ships' behavior. Effective morale below 50 (the stored morale, shifted by [Flying Colors](#crew-loyalty-factions-stage-f6)) or standby immediately disables overdrive but retains the Engineer's selection; reactivation/recovery restores it. Departure removes that Engineer's effects with **no loadout block, component removal, refund or persisted downgrade**, including legacy over-budget loadouts. Existing outstanding-mission dismiss/standby refusals remain in place.
 
-Every unique mission completion, ore sale and chart sale evaluates utilization for active crew. Paid utilized crew gain 4 morale (up to 100, not the rested cap), reset their idle streak, and on missions earn the Captain's XP as Seniority XP (with quirk XP multipliers). Unused crew lose 6 morale per settlement after two grace settlements; Lazy and Ambitious adjust the grace/decay. Predicates are in `src/config/crew-morale.js`: Pilot distance >=1 hex; Navigator >=2 hexes/covert mission/system chart; Science research/chart; Engineer gather/ore/at least 80% subsystem use; Chef passengers/at least two active crew; Doctor passengers/covert; Gunner armed gather/ore; Quartermaster gather/ore; Comms Officer covert mission; Diplomat passage or a mission with a nonzero reputation change; Smuggler covert or `gamma` mission. Security, nebula and enforcement clauses cannot be evaluated without signed world data. Standby crew receive wages but no utilization or Seniority XP.
+Every unique mission completion, ore sale and chart sale evaluates utilization for active crew. Paid utilized crew gain 4 morale (up to 100, not the rested cap), reset their idle streak, and on missions earn the Captain's XP as Seniority XP (with quirk XP multipliers). Unused crew lose 6 morale per settlement after two grace settlements; Lazy and Ambitious adjust the grace/decay. Predicates are in `src/config/crew-morale.js`: Pilot distance >=1 hex; Navigator >=2 hexes/covert mission/system chart; Science research or charting mission/chart sale; Engineer gather/ore/at least 80% subsystem use; Chef passengers/at least two active crew; Doctor passengers/covert; Gunner armed gather/ore; Quartermaster gather/ore; Comms Officer covert mission; Diplomat passage or a mission with a nonzero reputation change; Smuggler covert or `gamma` mission. Security, nebula and enforcement clauses cannot be evaluated without signed world data. Standby crew receive wages but no utilization or Seniority XP.
 
 **Faction quirks (milestone 5A).** Four faction and core quirks now act on morale, Seniority XP, reputation and shore leave. A crew member's `homeFactionId` is a faction key or `independent`; a mission is *for* the faction named by its offer's `faction_id` (`independent` when it names none), and a covert mission is *against* the faction named by its `opposed_faction_id`. The governing faction of a dock is the `controllingFactionId` of its signed docked receipt (`''` is an independent system, the home space of `independent` crew). The mission completion response lists the quirk's effect as `quirkEffects` on the member's `crew_morale` entry.
 

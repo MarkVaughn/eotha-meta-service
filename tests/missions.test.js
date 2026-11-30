@@ -139,7 +139,7 @@ async function acceptOk(pilot, offer = signedOffer(pilot)) {
 }
 
 // Written out rather than imported, so a cap removed or changed in the table fails these tests.
-const LIMITS = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1 };
+const LIMITS = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1 };
 const NO_MISSIONS = { missions: [], limits: LIMITS, active: null, standings: {} };
 
 const activeMission = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).active;
@@ -538,6 +538,82 @@ describe('engine-signed missions', () => {
       assert.equal(results.filter((r) => r.statusCode === 200).length, 1, results.map((r) => r.body).join('\n'));
       assert.deepEqual(results.filter((r) => r.statusCode !== 200).map((r) => json(r).code), ['mission_limit_reached', 'mission_limit_reached']);
       assert.equal((await activeIds(pilot)).length, 3);
+    });
+  });
+
+  describe('charting', () => {
+    // As the engine builds one: no berths, and a round trip back to the dock that offered it.
+    const charting = (pilot) => {
+      const origin = randomUUID();
+      return signedOffer(pilot, {
+        type: 'MISSION_TYPE_CHARTING',
+        title: 'Cartography Expedition: SYS-3082A9 II',
+        origin_station_id: origin,
+        destination_station_id: origin,
+        required_berths: 0,
+        reward_credits: 3000
+      });
+    };
+
+    test('the offer verifies, and its signed type cannot be changed', () => {
+      const offer = charting('pilot-1');
+      assert.equal(verifyMissionOffer(offer, app.claimKey.key), true);
+      assert.equal(verifyMissionOffer({ ...offer, type: 'MISSION_TYPE_RESEARCH' }, app.claimKey.key), false);
+    });
+
+    test('is accepted, boards no one, and only one is held at a time', async () => {
+      const pilot = await newPilot();
+      const offer = charting(pilot);
+      const active = await acceptOk(pilot, offer);
+      assert.deepEqual(active.offer, offer);
+      assert.equal(await aboard(pilot), 0);
+
+      const second = await accept(pilot, charting(pilot));
+      assert.equal(second.statusCode, 409);
+      assert.deepEqual(
+        (({ error, ...rest }) => rest)(json(second)),
+        { code: 'mission_limit_reached', type: 'MISSION_TYPE_CHARTING', limit: 1 }
+      );
+      // The other types' limits are their own.
+      await acceptOk(pilot, research(pilot));
+    });
+
+    test('abandoning costs 8 reputation and cools the origin down for 15 minutes', async () => {
+      const pilot = await newPilot();
+      const offer = charting(pilot);
+      await acceptOk(pilot, offer);
+
+      const res = await abandon(pilot, offer.mission_id);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED');
+      assert.equal(json(res).reputation_change, -8);
+      assert.deepEqual(json(res).standings, { 'faction-high': -8 });
+      assert.equal(await activeMission(pilot), null);
+      assert.deepEqual((await abandonRows(pilot)).map((row) => [row.missionType, row.reputationLoss]), [['CHARTING', -8]]);
+      const { remaining_ms } = await cooldown(pilot, offer.origin_station_id);
+      assert.ok(remaining_ms > 14 * 60_000 && remaining_ms <= 15 * 60_000, String(remaining_ms));
+    });
+
+    test('settles with the pay, 120 + 50 per hex Captain XP, and uses the Science officer', async () => {
+      const pilot = await newPilot();
+      // Q08 moves no morale numbers.
+      const science = await addCrew(pilot, { crewClass: 'SCIENCE', quirkId: 'Q08' });
+      const offer = charting(pilot);
+      const active = await acceptOk(pilot, offer);
+      // Set after the accept, which consumes shore leave: idle, and past its grace, if not used.
+      await app.prisma.crewMember.update({ where: { id: science.id }, data: { morale: 70, unutilizedStreak: 2 } });
+
+      // Paid at the offer, so no speed bonus.
+      const res = await complete(pilot, signedClaim(pilot, active, { rewardCredits: offer.reward_credits }));
+      assert.equal(res.statusCode, 200, res.body);
+      const body = json(res);
+      assert.equal(body.payout, 3000);
+      assert.equal(body.reputation_change, 5);
+      assert.equal(body.xpGained, 220); // 120 + 50 x 2
+      assert.equal(body.crew_morale[0].utilized, true);
+      const member = await app.prisma.crewMember.findUnique({ where: { id: science.id } });
+      assert.deepEqual([member.morale, member.unutilizedStreak, member.seniorityXp], [74, 0, 220]);
+      assert.equal(await activeMission(pilot), null);
     });
   });
 

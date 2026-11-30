@@ -4,7 +4,7 @@ import { UUID_PATTERN } from '../config/patterns.js';
 export const MISSION_OFFER_DOMAIN = Buffer.from('EOTHA_MISSION_OFFER_V1', 'utf8'); // 22 bytes
 
 // `MissionType` numbers (eotha-contracts `rtse/v1/mission.proto`); the payload signs the number.
-export const MISSION_TYPES = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 2, MISSION_TYPE_GATHER: 3 };
+export const MISSION_TYPES = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 2, MISSION_TYPE_GATHER: 3, MISSION_TYPE_CHARTING: 4 };
 export const MISSION_VISIBILITIES = {
   MISSION_VISIBILITY_UNSPECIFIED: 0, MISSION_VISIBILITY_OVERT: 1, MISSION_VISIBILITY_COVERT: 2
 };
@@ -118,7 +118,7 @@ export function canonicalMissionOfferPayload(offer) {
     lenPrefixed(offer.faction_id),
     u64(offer.expires_at_ms)
   ];
-  // Only GATHER appends the suffix, so passage and research payloads are unchanged.
+  // Only GATHER appends the suffix, so the other types' payloads are unchanged.
   const gather = offer.type === 'MISSION_TYPE_GATHER'
     ? [
         lenPrefixed(offer.resource_type),
