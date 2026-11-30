@@ -483,8 +483,8 @@ model CustomsSeizure {
   @@index([playerId, missionId])
 }
 
-// Immutable signed enforcement projection for one committed authority revision. It lets a
-// commit-before-ack retry return the exact projection that the first application committed.
+// Immutable signed enforcement projection as committed with one authority revision. A duplicate delivery
+// does not replay it: it signs a fresh view at that revision (src/lib/penalty-settlement.js).
 model AuthorityProjection {
   id                String   @id @default(uuid()) @db.Uuid
   playerId          String   @db.Uuid
