@@ -47,8 +47,9 @@ const envSchema = z.object({
   RTSE_INTERNAL_URL: optionalString(z.string().url().refine((value) => /^https?:$/.test(new URL(value).protocol), 'must be an http or https URL')),
   // Identifies the public key RTSE has provisioned to verify signed enforcement projections.
   ENFORCEMENT_ISSUER_KEY_ID: z.string().min(1).default('eotha-meta-service-v1'),
-  // This service's own Ed25519 key (PEM file) for MissionUnlockVoucher signatures, and the id the engine knows its public
-  // half by. Never the login or claim key; unset, no intel can be gathered.
+  // This service's own Ed25519 key (PEM file) for the records the engine verifies, each under its own signing domain:
+  // MissionUnlockVoucher and AwayCrewManifest. The id is the one the engine knows its public half by. Never the login or
+  // claim key; unset, no intel can be gathered and no crew manifest signed.
   INTEL_VOUCHER_PRIVATE_KEY_FILE: optionalString(z.string().min(1)),
   INTEL_VOUCHER_KEY_ID: z.string().min(1).default('eotha-meta-service-voucher-v1'),
   // Credits every registered account starts with: a new email or Google account at creation, a guest once when it links one.

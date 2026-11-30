@@ -1,9 +1,9 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, json, newPilot, rtseKey, setCredits } from './helpers.js';
-import { canonicalAwayTeamClaimPayload } from '../src/lib/expedition.js';
-import { EXPEDITION_TRAUMA_DURATION_MS } from '../src/config/expedition.js';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { addCrew, app, call, closeApp, credits, json, newPilot, setCredits } from './helpers.js';
+import { MIN, SYSTEM, anchorClaim, anchorTeam, artifact, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
+import { EXPEDITION_MAX_CREW, EXPEDITION_TRAUMA_DURATION_MS } from '../src/config/expedition.js';
 import { CARGO_MAX_LOTS } from '../src/config/cargo.js';
 import { MAX_REWARD_CREDITS } from '../src/config/missions.js';
 import { MAX_TOTAL_WAGE_BP, MIN_CREW_WAGE_BP } from '../src/config/crew.js';
@@ -11,72 +11,11 @@ import { MAX_TOTAL_WAGE_BP, MIN_CREW_WAGE_BP } from '../src/config/crew.js';
 before(async () => { await app.ready(); });
 after(closeApp);
 
-const MIN = 60_000;
-const SYSTEM = '8828308281fffff';
-const SITE = '8c283082e1801ff';
-
-const crewRow = (member) => app.prisma.crewMember.findUnique({ where: { id: member.id } });
-const records = (pilot) => app.prisma.expeditionRecord.findMany({ where: { playerId: pilot.id } });
 const captainRow = (pilot) => app.prisma.captain.findUnique({ where: { playerId: pilot.id } });
 const ledger = (pilot) => app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: 'EXPEDITION_SETTLED' } });
 const standing = async (pilot, factionId) =>
   (await app.prisma.playerReputation.findUnique({ where: { playerId_factionId: { playerId: pilot.id, factionId } } }))?.standing ?? 0;
 const hold = async (pilot) => (await app.prisma.cargoLease.findFirst({ where: { playerId: pilot.id }, orderBy: { generation: 'desc' } }));
-const settle = (pilot, claim) => call(pilot, 'POST', '/game/expeditions/settle', { claim });
-
-const artifact = {
-  resourceType: 'PRECURSOR_ARTIFACT',
-  unitsMilli: 3000,
-  grade: 4,
-  purityBp: 9500,
-  originSystemH3: SYSTEM,
-  originFactionId: 'beta',
-  customsStatus: 'DOMESTIC_OR_FREE'
-};
-
-// An AwayTeamClaim signed as the engine signs it (the bytes are the verifier's, which tests/expedition-claim.test.js
-// checks against the eotha-contracts fixed vectors). `overrides` replace any field before signing; pass `signer` to
-// sign with another key, or `signature` to keep a stale one.
-function signedClaim(pilot, crew, overrides = {}, signer = rtseKey) {
-  const claim = {
-    pilotId: pilot.id,
-    systemH3: SYSTEM,
-    planetId: 'planet-4a',
-    siteNodeH3: SITE,
-    missionId: '',
-    outcomeTier: 3,
-    rewardCredits: 8500,
-    captainXp: 250,
-    sponsorReputationDelta: 0,
-    rivalReputationDelta: 0,
-    crewStates: crew.map((member) => ({ crewId: member.id, moraleDelta: 0, seniorityXpEarned: 0 })),
-    recoveredLots: [],
-    completedAtMs: Date.now() - 1000,
-    nonce: randomBytes(16).toString('base64'),
-    ...overrides
-  };
-  const normal = {
-    ...claim,
-    crewStates: claim.crewStates.map((state) => ({ sufferedTrauma: false, traumaType: '', ...state })),
-    recoveredLots: claim.recoveredLots
-  };
-  return { ...claim, signature: overrides.signature ?? sign(null, canonicalAwayTeamClaimPayload(normal), signer).toString('base64') };
-}
-
-// The plan's anchor slice: an Adept Science (8 %) and a Novice Engineer (5 %), one traumatized.
-async function anchorTeam(pilot, { moraleScience = 80, moraleEngineer = 75 } = {}) {
-  const science = await addCrew(pilot, { crewClass: 'SCIENCE', rank: 'ADEPT', wageShareBp: 800, morale: moraleScience, seniorityXp: 10 });
-  const engineer = await addCrew(pilot, { crewClass: 'ENGINEER', rank: 'NOVICE', wageShareBp: 500, morale: moraleEngineer });
-  return { science, engineer };
-}
-const anchorClaim = (pilot, { science, engineer }, overrides = {}, signer = rtseKey) => signedClaim(pilot, [], {
-  crewStates: [
-    { crewId: science.id, moraleDelta: 8, seniorityXpEarned: 45 },
-    { crewId: engineer.id, moraleDelta: -25, seniorityXpEarned: 20, sufferedTrauma: true, traumaType: 'RADIATION_BURNS' }
-  ],
-  recoveredLots: [artifact],
-  ...overrides
-}, signer);
 
 describe('POST /game/expeditions/settle', () => {
   test('credits the gross less the away team wage share and applies captain XP, crew XP, morale, trauma and cargo', async () => {
@@ -401,5 +340,239 @@ describe('POST /game/expeditions/settle', () => {
     assert.equal(res.xp_awarded, 0);
     assert.equal((await crewRow(member)).morale, 70);
     assert.equal(await hold(p), null);
+  });
+});
+
+// Graded outcomes (eotha-contracts 1.22.0) change no field of the claim: the engine scales the totals with the roll, the
+// crew's experience and their luck, and signs them where the fixed rewards used to be.
+describe('graded outcomes settle through the same claim', () => {
+  test('a failed expedition that salvaged credits on a near miss is paid, less the wage share', async () => {
+    const p = await newPilot('Salvage');
+    const team = await anchorTeam(p);
+    const res = await settle(p, anchorClaim(p, team, { outcomeTier: 4, rewardCredits: 2125, captainXp: 0, recoveredLots: [] }));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = json(res);
+    assert.equal(body.outcome_tier, 4);
+    assert.equal(body.gross_credits, 2125); // 25 % of the 8500 the choice would have paid
+    assert.equal(body.crew_share_credits, 276); // floor(8 %) + floor(5 %) of 2125
+    assert.equal(body.net_credits, 1849);
+    assert.equal(await credits(p), 1849);
+    assert.equal(body.xp_awarded, 0);
+    assert.equal(body.recorded, true);
+    const [record] = await records(p);
+    assert.equal(record.outcomeTier, 4);
+    assert.equal(record.grossCredits, 2125);
+    // The failure still costs the crew what the engine signed.
+    assert.equal((await crewRow(team.engineer)).traumaType, 'RADIATION_BURNS');
+  });
+
+  test('a critical success pays the scaled credits and XP and stows the larger, purer haul at its grade', async () => {
+    const p = await newPilot('Critical');
+    const team = await anchorTeam(p);
+    const xpBefore = (await captainRow(p)).xp;
+    const haul = { ...artifact, unitsMilli: 3600, purityBp: 10_000 }; // +20 % volume, purity raised to the cap, grade unchanged
+    const res = await settle(p, anchorClaim(p, team, {
+      outcomeTier: 1,
+      rewardCredits: 20_478,
+      captainXp: 546,
+      crewStates: [{ crewId: team.science.id, moraleDelta: 12, seniorityXpEarned: 90 }, { crewId: team.engineer.id, moraleDelta: 6, seniorityXpEarned: 40 }],
+      recoveredLots: [haul]
+    }));
+    assert.equal(res.statusCode, 200, res.body);
+    const body = json(res);
+    assert.equal(body.gross_credits, 20_478);
+    assert.equal(body.crew_share_credits, 1638 + 1023); // floor(8 %) + floor(5 %)
+    assert.equal(body.net_credits, 20_478 - 2661);
+    assert.equal(body.xp_awarded, 546);
+    assert.equal((await captainRow(p)).xp, xpBefore + 546);
+    assert.deepEqual(body.lots, [{
+      resource_type: 'PRECURSOR_ARTIFACT', units_milli: 3600, grade: 4, purity_bp: 10_000,
+      origin_system_h3: SYSTEM, origin_faction_id: 'beta', customs_status: 'DOMESTIC_OR_FREE'
+    }]);
+    assert.equal((await crewRow(team.science)).seniorityXp, 100);
+    assert.equal((await crewRow(team.engineer)).traumaUntil, null);
+  });
+
+  test('a graded total up to the credit cap settles', async () => {
+    const p = await newPilot('Ceiling');
+    const res = await settle(p, signedClaim(p, [await addCrew(p, { crewClass: 'SCIENCE', wageShareBp: 1000 })], {
+      rewardCredits: MAX_REWARD_CREDITS, captainXp: 0
+    }));
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).gross_credits, MAX_REWARD_CREDITS);
+    assert.equal(await credits(p), json(res).net_credits);
+  });
+});
+
+describe('which claims are recorded as an expedition result', () => {
+  const lastNonceHex = async (pilot) => {
+    const res = await crewManifest(pilot);
+    assert.equal(res.statusCode, 200, res.body);
+    return Buffer.from(json(res).manifest.last_claim_nonce, 'base64').toString('hex');
+  };
+  // Far enough back that a crew manifest may follow the result at once.
+  const ended = () => ({ completedAtMs: Date.now() - 2 * MIN });
+
+  test('an authentic claim that can never be settled is recorded once and applies nothing', async () => {
+    const p = await newPilot('ForGood');
+    const team = await anchorTeam(p);
+    const cases = [
+      [{ rewardCredits: MAX_REWARD_CREDITS + 1 }, /rewardCredits/],
+      [{ outcomeTier: 0 }, /outcomeTier/],
+      [{ recoveredLots: [{ ...artifact, grade: 6 }] }, /grade/],
+      [{ crewStates: Array.from({ length: EXPEDITION_MAX_CREW + 1 }, () => ({ crewId: randomUUID() })) }, /crewStates/]
+    ];
+    for (const [overrides, problem] of cases) {
+      const claim = anchorClaim(p, team, { ...ended(), ...overrides });
+      const res = await settle(p, claim);
+      assert.equal(res.statusCode, 409, res.body);
+      const body = json(res);
+      assert.equal(body.code, 'away_team_claim_unsettleable');
+      assert.match(body.problem, problem);
+      assert.equal(body.recorded, true);
+      assert.equal(body.replayed, false);
+      assert.equal(await lastNonceHex(p), nonceHexOf(claim));
+
+      // A repeat is answered with the first refusal and records nothing more.
+      const again = json(await settle(p, claim));
+      assert.equal(again.code, 'away_team_claim_unsettleable');
+      assert.equal(again.replayed, true);
+      assert.equal(again.recorded_at, body.recorded_at);
+    }
+    const stored = await refusals(p);
+    assert.equal(stored.length, cases.length);
+    assert.ok(stored.every((row) => row.problem.length > 0));
+    assert.equal((await records(p)).length, 0);
+    assert.equal(await credits(p), 0);
+    assert.equal((await captainRow(p)).xp, 0);
+    assert.equal(await hold(p), null);
+    const engineer = await crewRow(team.engineer);
+    assert.equal(engineer.morale, 75);
+    assert.equal(engineer.traumaUntil, null);
+  });
+
+  test('a copy of a real claim that is forged, tampered or respelled records nothing, and the real claim still settles', async () => {
+    const p = await newPilot('HeldBack');
+    const other = await newPilot('Stranger');
+    const team = await anchorTeam(p);
+    const real = anchorClaim(p, team, ended());
+    const copies = [
+      // The client keeps the real claim and submits a corrupted copy, hoping its nonce is recorded without its trauma.
+      [{ ...real, signature: Buffer.alloc(64, 1).toString('base64') }, 403],
+      [anchorClaim(p, team, { nonce: real.nonce, completedAtMs: real.completedAtMs }, generateKeyPairSync('ed25519').privateKey), 403],
+      // A signed field pushed out of bounds after signing is a tampered claim, not an authentic one refused for good.
+      [{ ...real, rewardCredits: MAX_REWARD_CREDITS + 1 }, 403],
+      [{ ...real, outcomeTier: 9 }, 400],
+      [{ ...real, crewStates: [] }, 400],
+      // A value the signed layout would round is not the value the engine signed.
+      [{ ...real, rewardCredits: 8500.5 }, 400],
+      [{ ...real, crewStates: real.crewStates.map((state) => ({ ...state, sufferedTrauma: 'yes' })) }, 400]
+    ];
+    for (const [copy, status] of copies) {
+      const res = await settle(p, copy);
+      assert.equal(res.statusCode, status, res.body);
+      assert.notEqual(json(res).code, 'away_team_claim_unsettleable');
+    }
+    // Another pilot relaying it changes nothing for either pilot.
+    assert.equal((await settle(other, real)).statusCode, 403);
+    assert.equal((await refusals(p)).length, 0);
+    assert.equal((await refusals(other)).length, 0);
+    assert.equal((await records(p)).length, 0);
+    assert.equal(await lastNonceHex(p), '');
+    assert.equal((await crewRow(team.engineer)).traumaUntil, null);
+
+    // Fields the engine does not sign decide nothing: junk in them neither refuses the claim nor records it as refused.
+    const decorated = {
+      ...real,
+      crewStates: real.crewStates.map((state) => ({ ...state, classId: 'X'.repeat(500), rankId: 'LEGEND' })),
+      note: 'not part of the claim'
+    };
+    const res = await settle(p, decorated);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).recorded, true);
+    assert.equal((await crewRow(team.engineer)).traumaType, 'RADIATION_BURNS');
+    assert.equal((await refusals(p)).length, 0);
+    assert.equal(await lastNonceHex(p), nonceHexOf(real));
+  });
+
+  test('a refusal that is transient or that the client can induce records nothing and leaves the claim redeemable', async () => {
+    const p = await newPilot('Induced');
+    const team = await anchorTeam(p);
+    const claim = anchorClaim(p, team, ended());
+    const refusedAs = async (code, status = 409) => {
+      const res = await settle(p, claim);
+      assert.equal(res.statusCode, status, res.body);
+      assert.equal(json(res).code, code);
+      assert.equal(json(res).recorded, false);
+      assert.equal((await records(p)).length, 0);
+      assert.equal((await refusals(p)).length, 0);
+      assert.equal(await lastNonceHex(p), '');
+    };
+
+    // The hurt engineer is stood down before the claim is relayed: the trauma is not shed that way.
+    const ship = await app.prisma.spaceship.findFirst({ where: { playerId: p.id, active: true } });
+    await app.prisma.crewMember.update({ where: { id: team.engineer.id }, data: { status: 'STANDBY', spaceshipId: null } });
+    await refusedAs('away_team_crew_not_aboard');
+    await app.prisma.crewMember.update({ where: { id: team.engineer.id }, data: { status: 'ACTIVE', spaceshipId: ship.id } });
+
+    await app.prisma.crewMember.update({ where: { id: team.science.id }, data: { traumaUntil: new Date(Date.now() + 10 * MIN), traumaType: 'CONCUSSION' } });
+    await refusedAs('away_team_crew_traumatized');
+    await app.prisma.crewMember.update({ where: { id: team.science.id }, data: { traumaUntil: null, traumaType: null } });
+
+    const lease = json(await call(p, 'POST', '/game/cargo/lease')).cargo.lease_id;
+    const full = Array.from({ length: CARGO_MAX_LOTS }, () => ({ resource_type: 'FERRITE', units_milli: 1000, grade: 1, purity_bp: 0 }));
+    await app.prisma.cargoLease.update({ where: { id: lease }, data: { lots: full } });
+    await refusedAs('cargo_hold_full');
+    await app.prisma.cargoLease.update({ where: { id: lease }, data: { lots: [] } });
+
+    await setCredits(p, MAX_REWARD_CREDITS);
+    await refusedAs('credit_overflow');
+    await setCredits(p, 0);
+
+    // A claim dated ahead of this clock may only be early.
+    const early = await settle(p, anchorClaim(p, team, { completedAtMs: Date.now() + 10 * MIN }));
+    assert.equal(early.statusCode, 400);
+    assert.equal(json(early).code, 'away_team_claim_from_future');
+    assert.equal(json(early).recorded, false);
+    // Even one that could never be settled anyway: its end time is not one to record.
+    const earlyAndBad = await settle(p, anchorClaim(p, team, { completedAtMs: Date.now() + 10 * MIN, outcomeTier: 0 }));
+    assert.equal(earlyAndBad.statusCode, 400);
+    assert.equal(json(earlyAndBad).code, 'away_team_claim_from_future');
+    assert.equal((await refusals(p)).length, 0);
+
+    // With every obstacle gone the same claim settles, trauma included.
+    const res = await settle(p, claim);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await crewRow(team.engineer)).traumaType, 'RADIATION_BURNS');
+    assert.equal(await lastNonceHex(p), nonceHexOf(claim));
+  });
+
+  test('a nonce recorded as refused for good is consumed: it is never settled later', async () => {
+    const p = await newPilot('Consumed');
+    const team = await anchorTeam(p);
+    const claim = anchorClaim(p, team, ended());
+    await app.prisma.expeditionRefusal.create({
+      data: { playerId: p.id, nonceHex: nonceHexOf(claim), completedAt: new Date(claim.completedAtMs), problem: 'rewardCredits is above the credit cap' }
+    });
+    const res = await settle(p, claim);
+    assert.equal(res.statusCode, 409, res.body);
+    const body = json(res);
+    assert.equal(body.code, 'away_team_claim_unsettleable');
+    assert.equal(body.replayed, true);
+    assert.equal(body.recorded, true);
+    assert.equal(await credits(p), 0);
+    assert.equal((await records(p)).length, 0);
+    assert.equal((await crewRow(team.engineer)).traumaUntil, null);
+  });
+
+  test('a settled claim and its replay both say the result is recorded', async () => {
+    const p = await newPilot('Recorded');
+    const team = await anchorTeam(p);
+    const claim = anchorClaim(p, team, ended());
+    assert.equal(json(await settle(p, claim)).recorded, true);
+    const replay = json(await settle(p, claim));
+    assert.equal(replay.code, 'away_team_claim_replayed');
+    assert.equal(replay.recorded, true);
+    assert.equal(replay.replayed, true);
   });
 });

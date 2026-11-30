@@ -116,6 +116,17 @@ export const MIN_CREW_LOYALTY = 0;
 export const MAX_CREW_LOYALTY = 100;
 export const NEUTRAL_CREW_LOYALTY = 50;
 
+// Luck (graded expeditions, eotha-contracts 1.22.0 `AwayCrewManifestMember.luck`). Every candidate and crew member
+// carries an integer base luck in [MIN_CREW_LUCK, MAX_CREW_LUCK]: AVERAGE_CREW_LUCK is average, and rows that predate
+// luck hold it. A candidate's is rolled within CREW_LUCK_DEVIATION of the average (src/lib/crew-generator.js), so
+// members sit close to it. Luck belongs to the member, never to the ship. A few quirks move it a little (the `luck`
+// of a quirk below): the stored value and the one the manifest signs are the base, and the engine applies the quirk's
+// points from the member's quirk id during an expedition, as it does every other quirk effect on a check.
+export const MIN_CREW_LUCK = 1;
+export const MAX_CREW_LUCK = 100;
+export const AVERAGE_CREW_LUCK = 50;
+export const CREW_LUCK_DEVIATION = 8;
+
 // The inclusive range each loyalty facet of a candidate is rolled in, by the faction governing the
 // station that offers them (`''` or `independent` is a Free Port). Aegis, Freehold and Syndicate
 // stations lean their recruits towards themselves and away from their rival.
@@ -277,7 +288,9 @@ export const CREW_CLASS_IDS = Object.freeze(Object.keys(CREW_CLASSES));
 // mission was for its home faction), `covertAcceptPenalty`
 // (BY_THE_BOOK: lost on accepting a covert contract) and, for HOME_BOUND, the shore-leave terms in and
 // out of its home faction's space: `homeStationGain`, `homeOutpostGain`, `homeRestedCap`,
-// `awayStationGain`, `awayOutpostGain` and `awayFatigueMult` (on the flight time that tires it). The rest
+// `awayStationGain`, `awayOutpostGain` and `awayFatigueMult` (on the flight time that tires it). `luck` is the
+// points the quirk moves its member's luck by on a planetary expedition (see effectiveLuck): the engine applies
+// it from the quirk id, so these four values are the ones it must use. The rest
 // (retirement) acts in a later phase; the customs terms are folded in by src/config/customs.js.
 const quirk = (id, key, name, category, weight, summary, effects = {}) =>
   Object.freeze({ id, key, name, category, weight, summary, ...effects });
@@ -290,15 +303,16 @@ export const QUIRKS = Object.freeze(Object.fromEntries([
   quirk('Q03', 'QUICK_STUDY', 'Quick Study', 'POSITIVE', 40,
     '+15% seniority XP and -15% promotion fee', { xpMult: 1.15, feeMult: 0.85 }),
   quirk('Q04', 'COOL_HEADED', 'Cool-Headed', 'POSITIVE', 40,
-    '+3% class modifiers and -5% customs catch chance', { stat: [{ delta: 0.03 }] }),
+    '+3% class modifiers and -5% customs catch chance; +2 luck on expeditions', { stat: [{ delta: 0.03 }], luck: 2 }),
   quirk('Q05', 'MERCENARY_MINDED', 'Mercenary', 'NEGATIVE', 50,
     '+0.5% wage share and +15% signing bonus', { wageBp: 50, signingMult: 1.15 }),
   quirk('Q06', 'GROUCHY', 'Grouchy', 'NEGATIVE', 50,
     'Starts at 70 morale; shore leave restores 2 less', { startMorale: -5, shoreLeaveDelta: -2 }),
   quirk('Q07', 'RUSTY', 'Rusty', 'NEGATIVE', 40,
-    '-15% seniority XP and +15% promotion fee', { xpMult: 0.85, feeMult: 1.15 }),
+    '-15% seniority XP and +15% promotion fee; -2 luck on expeditions', { xpMult: 0.85, feeMult: 1.15, luck: -2 }),
   quirk('Q08', 'NERVOUS_TELL', 'Nervous Tell', 'NEGATIVE', 40,
-    '+6% customs inspection chance with contraband or operatives aboard; +5% leak risk when Disgruntled'),
+    '+6% customs inspection chance with contraband or operatives aboard; +5% leak risk when Disgruntled; -3 luck on expeditions',
+    { luck: -3 }),
   quirk('Q09', 'EAGER', 'Eager', 'CORE', 65,
     '+10% class modifiers, but none at all when Disgruntled (morale below 50)',
     { stat: [{ delta: 0.1 }], zeroWhenDisgruntled: true }),
@@ -312,7 +326,8 @@ export const QUIRKS = Object.freeze(Object.fromEntries([
     '-1.0% wage share and -30% signing bonus; 10% chance to leave at undocking while morale is below 85',
     { wageBp: -100, signingMult: 0.7 }),
   quirk('Q13', 'CHARMING', 'Charming', 'CORE', 55,
-    '+6% client mission payouts and -8% customs inspection chance; +1.5% wage share', { wageBp: 150 }),
+    '+6% client mission payouts and -8% customs inspection chance; +1.5% wage share; +3 luck on expeditions',
+    { wageBp: 150, luck: 3 }),
   quirk('Q14', 'SPARTAN', 'Spartan', 'CORE', 45,
     '+50% shore-leave endurance and +10 morale at outposts; +0.5% wage share and -10% passage payouts with VIPs aboard',
     { wageBp: 50, enduranceMult: 1.5, outpostGain: 10 }),
@@ -354,6 +369,19 @@ export const loyaltyTo = (member, factionId) => (LOYALTY_COLUMNS[factionId] ? me
 
 /** What the client shows of a crew member's loyalty: `{ alpha, beta, gamma }`, exact integers. */
 export const loyaltyView = (member) => Object.fromEntries(CREW_LOYALTY_FACTIONS.map((factionId) => [factionId, loyaltyTo(member, factionId)]));
+
+/** `member`'s base luck: average for a row without one. This is the value the AwayCrewManifest signs. */
+export const baseLuck = (member) => member?.luck ?? AVERAGE_CREW_LUCK;
+
+/** The points `quirkId` moves its member's luck by on an expedition: 0 for most quirks. */
+export const quirkLuck = (quirkId) => QUIRKS[quirkId]?.luck ?? 0;
+
+/**
+ * The luck `member` has on an expedition: its base luck moved by its quirk's points, held to
+ * MIN_CREW_LUCK..MAX_CREW_LUCK. Shown to the player; the engine works the same sum out from the manifest's
+ * base luck and quirk id.
+ */
+export const effectiveLuck = (member) => Math.min(MAX_CREW_LUCK, Math.max(MIN_CREW_LUCK, baseLuck(member) + quirkLuck(member?.quirkId)));
 
 /**
  * The morale a member's effective morale is shifted by while its pilot flies `colorsFactionId`'s colors:
@@ -451,7 +479,8 @@ export function quirkView(quirkId) {
       wageShareBp: q.wageBp ?? 0,
       signingBonusPct: Math.round(((q.signingMult ?? 1) - 1) * 100),
       startingMorale: q.startMorale ?? 0,
-      classModifier: Math.round((q.stat ?? []).reduce((sum, term) => sum + term.delta, 0) * 100) / 100
+      classModifier: Math.round((q.stat ?? []).reduce((sum, term) => sum + term.delta, 0) * 100) / 100,
+      luck: q.luck ?? 0
     }
   };
 }

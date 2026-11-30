@@ -60,8 +60,9 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // would load a stale hold); only POST /game/cargo/lease adds one, through `extraClaims`.
 // The optional covert `active_mission` is reconstructed from the DB on every reissue, never
 // copied from the caller, so an old token cannot restore abandoned/completed mission tracking.
+// `ship_id` (shipIdClaim) is read the same way, so a token minted before the pilot had a ship gains it.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}) {
-  const { iat, iss, cargo, active_mission, ...claims } = request.user;
+  const { iat, iss, cargo, active_mission, ship_id, ...claims } = request.user;
   const mission = await activeMissionClaim(fastify.prisma, request.user.sub);
   const authority = await fastify.prisma.player.findUnique({
     where: { id: request.user.sub },
@@ -70,6 +71,16 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
   return fastify.signWithExpiry({
     ...claims, ship_attributes: shipAttributes, factions, ...extraClaims,
     authority_revision: Number(authority?.authorityRevision ?? 0),
+    ...(await shipIdClaim(fastify.prisma, request.user.sub)),
     ...(mission && { active_mission: mission })
   });
+}
+
+// `db` is the Prisma client or an open transaction. The `ship_id` claim of a session token: the id of the pilot's
+// active ship (the `ShipLoadout.ship_id` GET /ship/loadout answers with), which the engine holds an AwayCrewManifest's
+// `ship_id` against. Empty, so the token carries no such claim, for a pilot whose ship row does not exist yet: it is
+// created the first time the ship is locked, and every token reissued after that carries it.
+export async function shipIdClaim(db, playerId) {
+  const ship = await db.spaceship.findFirst({ where: { playerId, active: true }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+  return ship ? { ship_id: ship.id } : {};
 }

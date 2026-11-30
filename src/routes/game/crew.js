@@ -266,6 +266,7 @@ export default async function crewRoutes(fastify) {
           loyaltyAlpha: candidate.loyalty.alpha,
           loyaltyBeta: candidate.loyalty.beta,
           loyaltyGamma: candidate.loyalty.gamma,
+          luck: candidate.luck,
           hiredAtStationId: stationId,
           sourceCandidateId: candidate.candidateId
         }

@@ -12,7 +12,7 @@ import {
 } from '../config/expedition.js';
 import { CARGO_MAX_LOTS } from '../config/cargo.js';
 import { H3_PATTERN } from '../config/patterns.js';
-import { lotsPayload } from './cargo.js';
+import { CARGO_LOT_RESOURCE_TYPE_MAX_LENGTH, ORIGIN_FACTION_IDS, lotsPayload } from './cargo.js';
 
 export const AWAY_TEAM_CLAIM_DOMAIN = Buffer.from('EOTHA_AWAY_TEAM_CLAIM_V1', 'utf8'); // 24 bytes
 
@@ -54,8 +54,10 @@ function base64Bytes(value, length) {
   return bytes.length === length && bytes.toString('base64') === value ? bytes : null;
 }
 
-// The value of an integer field: a JS integer, or for a uint64 the decimal string proto-JSON writes. Null otherwise.
+// The value of an integer field: a JS integer, the decimal string proto-JSON writes for a uint64, or the BigInt a
+// normalized claim holds its `completedAtMs` as. Null otherwise.
 function integer(value) {
+  if (typeof value === 'bigint') return value;
   if (typeof value === 'number') return Number.isSafeInteger(value) ? BigInt(value) : null;
   if (typeof value === 'string' && /^-?\d+$/.test(value)) return BigInt(value);
   return null;
@@ -124,19 +126,20 @@ function crewStateProblem(member) {
 
 function lotProblem(lot) {
   if (!lot || typeof lot !== 'object') return 'a recovered lot is not an object';
-  if (!isString(lot.resourceType, { min: 1, max: EXPEDITION_MAX_LABEL_LENGTH })) return 'resourceType is empty or too long';
+  if (!isString(lot.resourceType, { min: 1, max: CARGO_LOT_RESOURCE_TYPE_MAX_LENGTH })) return 'resourceType is empty or too long';
   if (!inRange(lot.unitsMilli, 1, U32_MAX)) return 'unitsMilli is out of bounds';
   if (!Number.isInteger(lot.grade) || !EXPEDITION_LOT_GRADES.includes(lot.grade)) return 'grade is out of bounds';
   if (!inRange(lot.purityBp, 0, EXPEDITION_MAX_PURITY_BP)) return 'purityBp is out of bounds';
   const origin = lot.originSystemH3 ?? '';
   if (typeof origin !== 'string' || (origin !== '' && !H3.test(origin))) return 'originSystemH3 is not a system cell';
-  if (!isString(lot.originFactionId ?? '', { max: EXPEDITION_MAX_LABEL_LENGTH })) return 'originFactionId is too long';
+  if (!ORIGIN_FACTION_IDS.includes(lot.originFactionId ?? '')) return 'originFactionId is not a faction';
   if (!isString(lot.customsStatus ?? '', { max: EXPEDITION_MAX_LABEL_LENGTH })) return 'customsStatus is too long';
   return null;
 }
 
 // Why `claim` is not one an engine could have signed, or null when every field is in bounds. Checks shape only:
-// which pilot, planet or crew exist is for the settle route, and the signature is `verifyAwayTeamClaim`'s.
+// which pilot, planet or crew exist is for the settle route, and the signature is `verifyAwayTeamClaim`'s. A recovered
+// lot is held to the bounds of a stored cargo lot (`cargoLotSchema`).
 export function awayTeamClaimProblem(claim) {
   if (!claim || typeof claim !== 'object') return 'the claim is not an object';
   if (!isString(claim.pilotId, { min: 1 })) return 'pilotId is empty or too long';
@@ -182,6 +185,86 @@ export function verifyAwayTeamClaim(claim, publicKey) {
     const payload = canonicalAwayTeamClaimPayload(claim);
     if (!payload.subarray(0, AWAY_TEAM_CLAIM_DOMAIN.length).equals(AWAY_TEAM_CLAIM_DOMAIN)) return false;
     return verify(null, payload, publicKey, base64Bytes(claim.signature, SIGNATURE_BYTES));
+  } catch {
+    return false;
+  }
+}
+
+const MALFORMED = Symbol('malformed');
+const malformed = () => {
+  throw MALFORMED;
+};
+const signedString = (value) => (value === undefined ? '' : typeof value === 'string' ? value : malformed());
+const signedInteger = (value, min, max) => {
+  if (value === undefined) return 0n;
+  const n = integer(value);
+  return n !== null && n >= BigInt(min) && n <= BigInt(max) ? n : malformed();
+};
+const signedNumber = (value, min, max) => Number(signedInteger(value, min, max));
+const signedBool = (value) => (value === undefined ? false : typeof value === 'boolean' ? value : malformed());
+const signedList = (value) => (value === undefined ? [] : Array.isArray(value) ? value : malformed());
+const signedObject = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : malformed());
+
+/**
+ * The signed fields of `raw` (any JSON value: the camelCase proto-JSON of an AwayTeamClaim, as relayed) read strictly
+ * into the one shape the signed layout has, or null when a signed field does not have exactly the JSON type and
+ * integer width the layout gives it. An absent field reads as its proto default; `completedAtMs` becomes a BigInt.
+ * Only the layout is checked here, never the bounds (`awayTeamClaimProblem`), and what the layout does not sign (a
+ * crew state's `classId` and `rankId`, any other key) is dropped. So the result is a function of the bytes the
+ * signature covers: once `awayTeamClaimIsAuthentic` holds, every value in it is one the engine signed, and nothing a
+ * client adds to or respells in the relayed JSON can change what is decided from it.
+ */
+export function normalizeAwayTeamClaim(raw) {
+  try {
+    const claim = signedObject(raw);
+    if (!base64Bytes(claim.nonce, NONCE_BYTES) || !base64Bytes(claim.signature, SIGNATURE_BYTES)) return null;
+    return {
+      pilotId: signedString(claim.pilotId),
+      systemH3: signedString(claim.systemH3),
+      planetId: signedString(claim.planetId),
+      siteNodeH3: signedString(claim.siteNodeH3),
+      missionId: signedString(claim.missionId),
+      outcomeTier: signedNumber(claim.outcomeTier, 0, U32_MAX),
+      rewardCredits: signedNumber(claim.rewardCredits, 0, U32_MAX),
+      captainXp: signedNumber(claim.captainXp, 0, U32_MAX),
+      sponsorReputationDelta: signedNumber(claim.sponsorReputationDelta, I32_MIN, I32_MAX),
+      rivalReputationDelta: signedNumber(claim.rivalReputationDelta, I32_MIN, I32_MAX),
+      crewStates: signedList(claim.crewStates).map(signedObject).map((member) => ({
+        crewId: signedString(member.crewId),
+        moraleDelta: signedNumber(member.moraleDelta, I32_MIN, I32_MAX),
+        seniorityXpEarned: signedNumber(member.seniorityXpEarned, 0, U32_MAX),
+        sufferedTrauma: signedBool(member.sufferedTrauma),
+        traumaType: signedString(member.traumaType)
+      })),
+      recoveredLots: signedList(claim.recoveredLots).map(signedObject).map((lot) => ({
+        resourceType: signedString(lot.resourceType),
+        unitsMilli: signedNumber(lot.unitsMilli, 0, U32_MAX),
+        grade: signedNumber(lot.grade, 0, U32_MAX),
+        purityBp: signedNumber(lot.purityBp, 0, U32_MAX),
+        originSystemH3: signedString(lot.originSystemH3),
+        originFactionId: signedString(lot.originFactionId),
+        customsStatus: signedString(lot.customsStatus)
+      })),
+      completedAtMs: signedInteger(claim.completedAtMs, 0, U64_MAX),
+      nonce: claim.nonce,
+      signature: claim.signature
+    };
+  } catch (err) {
+    if (err === MALFORMED) return null;
+    throw err;
+  }
+}
+
+/**
+ * Whether the RTSE signed `claim` (a `normalizeAwayTeamClaim` result, or null): a valid Ed25519 signature by
+ * `publicKey` over its EOTHA_AWAY_TEAM_CLAIM_V1 payload. This is authenticity alone, whatever the fields hold: a claim
+ * the engine signed with a field out of bounds is authentic and still cannot be settled (`awayTeamClaimProblem`).
+ * Never throws.
+ */
+export function awayTeamClaimIsAuthentic(claim, publicKey) {
+  if (!publicKey || !claim) return false;
+  try {
+    return verify(null, canonicalAwayTeamClaimPayload(claim), publicKey, base64Bytes(claim.signature, SIGNATURE_BYTES));
   } catch {
     return false;
   }

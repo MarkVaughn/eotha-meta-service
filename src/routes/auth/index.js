@@ -57,6 +57,8 @@ export default async function authRoutes(fastify, opts) {
       callsign: player.callsign,
       home_h3: player.harbor?.h3Index || "881f1d4887fffff",
       ship_attributes: shipAttributes,
+      // The ship an AwayCrewManifest is bound to; absent until the pilot's ship row exists (see shipIdClaim).
+      ...(ship && { ship_id: ship.id }),
       factions: await factionsClaim(prisma, player.id),
       authority_revision: Number(player.authorityRevision ?? 0)
     };

@@ -53,6 +53,7 @@ model Player {
   miningViolations MiningViolation[]
   undockRecords UndockRecord[]
   expeditions  ExpeditionRecord[]
+  expeditionRefusals ExpeditionRefusal[]
   intelBudgets PlayerIntelBudget[]
   missionUnlocks PlayerMissionUnlock[]
   authorityProjections AuthorityProjection[]
@@ -186,6 +187,9 @@ model CrewMember {
   loyaltyAlpha         Int        @default(50)
   loyaltyBeta          Int        @default(50)
   loyaltyGamma         Int        @default(50)
+  // Base luck, 1 (unluckiest) to 100 (luckiest), rolled close to 50 when the candidate is offered (src/lib/crew-generator.js)
+  // and signed into the AwayCrewManifest as it is. 50 is average; a quirk's luck is never stored here.
+  luck                 Int        @default(50)
   hiredAtStationId     String
   sourceCandidateId    String?
   hiredAt              DateTime   @default(now())
@@ -711,7 +715,25 @@ model ExpeditionRecord {
   createdAt            DateTime @default(now())
 
   @@index([playerId, createdAt])
+  @@index([playerId, completedAt])
   @@index([systemH3, planetId])
+}
+
+// An authentic AwayTeamClaim (signed by the engine, for this pilot) that can never be settled: a field is outside the
+// bounds this service holds a claim to (`problem` names the first). Nothing of it is applied, but it is recorded once
+// per nonce, so it counts as an expedition result of the pilot's (the last one, by `completedAt`, is what the
+// AwayCrewManifest states) and its nonce is consumed: it is never settled later. A refusal that is transient or that
+// the client can induce (crew not aboard, a full hold, a balance at the cap) is not recorded here.
+model ExpeditionRefusal {
+  id          String   @id @default(uuid()) @db.Uuid
+  playerId    String   @db.Uuid
+  player      Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  nonceHex    String   @unique
+  problem     String
+  completedAt DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([playerId, completedAt])
 }
 
 // Station Intel (src/routes/game/intel.js). One row per (pilot, clock hour): `hourEpoch` is floor(unix ms / 3_600_000)
