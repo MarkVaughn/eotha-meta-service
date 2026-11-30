@@ -1,6 +1,9 @@
 import { EnforcementProjection } from './contracts/penalty.js';
 
 const toWireUint64 = (value) => BigInt(value ?? 0).toString();
+// The engine compares not-before with a token's `iat`, which is whole seconds, so a token signed later
+// in the settlement's second must not read as older. The authority revision still fences older tokens.
+const floorToSecondMs = (value) => (BigInt(value ?? 0) / 1000n) * 1000n;
 
 /**
  * Builds the complete, sorted meta-owned enforcement view. Station lockouts are stored by station
@@ -23,7 +26,7 @@ export async function buildEnforcementProjection(db, playerId, { nowMs = Date.no
     version: 1,
     pilotId: playerId,
     authorityRevision: toWireUint64(revision ?? player.authorityRevision),
-    notBeforeMs: toWireUint64(player.authorityNotBeforeMs),
+    notBeforeMs: toWireUint64(floorToSecondMs(player.authorityNotBeforeMs)),
     lockouts: lockouts.map((lockout) => ({ factionId: lockout.stationId, expiresAtMs: toWireUint64(lockout.until.getTime()) })),
     customsCitations: citations.map((citation) => ({
       citationId: `mining-violation:${citation.nonce}`,
@@ -31,7 +34,7 @@ export async function buildEnforcementProjection(db, playerId, { nowMs = Date.no
       issuedAtMs: toWireUint64(citation.issuedAtMs),
       expiresAtMs: toWireUint64(citation.flaggedUntil.getTime())
     })),
-    factionEnforcement: standings.map((standing) => ({ factionId: standing.factionId, standingMilli: standing.standing })),
+    factionEnforcement: standings.map((standing) => ({ factionId: standing.factionId, standingMilli: standing.standing * 1000 })),
     flyingColorsFactionId: player.activeColorsFactionId ?? ''
   });
 }

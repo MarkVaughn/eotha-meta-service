@@ -125,6 +125,12 @@ async function deliver(delivery, headers = internalRtseHeaders) {
   return { response, ack: response.statusCode === 200 ? PenaltyDeliveryAck.decode(raw(response)) : null };
 }
 
+async function authorityOf(pilot) {
+  const response = await app.inject({ method: 'GET', url: `/internal/v1/rtse/players/${pilot.id}/authority`, headers: internalRtseHeaders });
+  assert.equal(response.statusCode, 200, response.body);
+  return EnforcementProjection.decode(raw(response));
+}
+
 describe('trusted RTSE penalty delivery', () => {
   test('settles once, returns a semantic duplicate after commit, and exposes the newer authority projection', async () => {
     const pilot = await newPilot('Delivery');
@@ -174,6 +180,50 @@ describe('trusted RTSE penalty delivery', () => {
     const rejected = await deliver(forged);
     assert.equal(rejected.ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
     assert.equal(await app.prisma.miningViolation.count({ where: { playerId: pilot.id } }), 1);
+  });
+
+  test('sends standings in milli-points, including in a duplicate of a settlement stored unscaled', async () => {
+    const pilot = await newPilot('Standing');
+    const { delivery } = miningPenalty(pilot);
+    const first = await deliver(delivery);
+    assert.equal(first.ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
+    await app.prisma.playerReputation.upsert({
+      where: { playerId_factionId: { playerId: pilot.id, factionId: 'alpha' } },
+      create: { playerId: pilot.id, factionId: 'alpha', standing: -600 },
+      update: { standing: -600 }
+    });
+    const alphaMilli = (projection) => projection.factionEnforcement.find((entry) => entry.factionId === 'alpha').standingMilli;
+
+    assert.equal(alphaMilli(await authorityOf(pilot)), -600_000);
+
+    // A payload committed before the unit fix must not reach the engine on redelivery.
+    const stale = EnforcementProjection.create({ ...first.ack.projection, factionEnforcement: [{ factionId: 'alpha', standingMilli: -600 }] });
+    await app.prisma.authorityProjection.update({
+      where: { playerId_authorityRevision: { playerId: pilot.id, authorityRevision: 1n } },
+      data: { payload: Buffer.from(EnforcementProjection.encode(stale).finish()) }
+    });
+    const duplicate = await deliver(delivery);
+    assert.equal(duplicate.ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(duplicate.ack.projection.authorityRevision, '1');
+    assert.equal(alphaMilli(duplicate.ack.projection), -600_000);
+  });
+
+  test('admits a token signed later in the same second as a settlement', async () => {
+    const pilot = await newPilot('SameSecond');
+    const { notice } = miningPenalty(pilot);
+    const relay = await call(pilot, 'POST', '/game/factions/mining-violation', { notice });
+    assert.equal(relay.statusCode, 200, relay.body);
+    const claims = app.jwt.verify(json(relay).token);
+
+    // The settlement landed 700 ms into the token's own second; stored values keep their milliseconds.
+    await app.prisma.player.update({ where: { id: pilot.id }, data: { authorityNotBeforeMs: BigInt(claims.iat * 1000 + 700) } });
+    const projection = await authorityOf(pilot);
+    assert.equal(projection.notBeforeMs, String(claims.iat * 1000));
+
+    // The engine's admission rule refuses an older revision, or an `iat` before not-before.
+    assert.ok(claims.authority_revision >= Number(projection.authorityRevision));
+    assert.ok(claims.iat * 1000 >= Number(projection.notBeforeMs));
+    assert.ok(app.jwt.verify(pilot.token).authority_revision < Number(projection.authorityRevision), 'the older token stays fenced');
   });
 
   test('reports readiness only when database, claim key, and internal workload auth are available', async () => {
