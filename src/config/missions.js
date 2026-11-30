@@ -9,13 +9,14 @@ export const MAX_REWARD_CREDITS = 2_147_483_647; // Player.credits is a 32-bit I
 export const MAX_OFFER_FUTURE_SKEW_MS = 5_000;
 
 // Most missions of each type (the offer's `type`) a pilot may hold at once. The types are
-// independent, so a pilot may hold one passage, three research and one gather mission together.
+// independent, so a pilot may hold one passage, three research, one gather and one charting mission together.
 // A held passage owns its own `required_berths` passengers; the passengers of an abandoned one stay
 // aboard as hostages until dropped (HOSTAGE_*), so a pilot may hold a passage beside them.
 export const MISSION_LIMITS = Object.freeze({
   MISSION_TYPE_PASSAGE: 1,
   MISSION_TYPE_RESEARCH: 3,
-  MISSION_TYPE_GATHER: 1
+  MISSION_TYPE_GATHER: 1,
+  MISSION_TYPE_CHARTING: 1
 });
 
 // Whether a pilot holding `offers` may take one more of `type`. A type with no limit is never taken.
@@ -38,7 +39,8 @@ export const lateCutoffMs = (deadlineMs, durationLimitMs) =>
 export const ABANDON_TERMS = Object.freeze({
   MISSION_TYPE_PASSAGE: Object.freeze({ reputation: -2, cooldownMs: 5 * 60 * 1000 }),
   MISSION_TYPE_RESEARCH: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
-  MISSION_TYPE_GATHER: Object.freeze({ reputation: -10, cooldownMs: 20 * 60 * 1000 })
+  MISSION_TYPE_GATHER: Object.freeze({ reputation: -10, cooldownMs: 20 * 60 * 1000 }),
+  MISSION_TYPE_CHARTING: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 })
 });
 
 // The hostage state of a passage abandoned away from its origin. The pilot disembarks the passengers

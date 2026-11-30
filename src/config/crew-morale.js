@@ -91,7 +91,8 @@ const UTILIZED_BY = Object.freeze({
   PILOT: (s) => isMission(s) && s.distanceHexes >= 1,
   NAVIGATOR: (s) => (isMission(s) && (s.distanceHexes >= 2 || s.covert))
     || (s.kind === SETTLEMENT.CHART_SALE && s.chart === 'SYSTEM'),
-  SCIENCE: (s) => missionTypeIs(s, 'MISSION_TYPE_RESEARCH') || s.kind === SETTLEMENT.CHART_SALE,
+  SCIENCE: (s) => missionTypeIs(s, 'MISSION_TYPE_RESEARCH') || missionTypeIs(s, 'MISSION_TYPE_CHARTING')
+    || s.kind === SETTLEMENT.CHART_SALE,
   ENGINEER: (s, ctx) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || ctx.subsystemUse >= 0.8,
   CHEF: (s, ctx) => berths(s) >= 1 || ctx.activeCrew >= 2,
   DOCTOR: (s) => berths(s) >= 1 || (isMission(s) && s.covert),

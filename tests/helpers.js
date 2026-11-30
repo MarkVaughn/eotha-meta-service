@@ -223,7 +223,7 @@ export function undockReceipt(pilot, overrides = {}, signer = rtseKey) {
   return { ...receipt, signature: overrides.signature ?? sign(null, payload, signer).toString('base64') };
 }
 
-const MISSION_TYPE_NUMBERS = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 2, MISSION_TYPE_GATHER: 3 };
+const MISSION_TYPE_NUMBERS = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 2, MISSION_TYPE_GATHER: 3, MISSION_TYPE_CHARTING: 4 };
 const OFFER_WINDOW_MS = 30 * 60_000;
 const VISIBILITY_NUMBERS = { MISSION_VISIBILITY_UNSPECIFIED: 0, MISSION_VISIBILITY_OVERT: 1, MISSION_VISIBILITY_COVERT: 2 };
 const ARCHETYPE_NUMBERS = Object.fromEntries([
