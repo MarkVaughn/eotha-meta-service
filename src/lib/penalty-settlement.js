@@ -34,11 +34,9 @@ async function recordAuthorityUpdate(tx, fastify, playerId, source, nowMs) {
   return { authorityRevision: player.authorityRevision, projection: signedProjection };
 }
 
+// A duplicate returns a fresh complete view signed at the committed revision, never the stored payload:
+// stored payloads can hold standings in the wrong unit, and backfilled pre-delivery rows have none.
 async function projectionForDuplicate(tx, fastify, playerId, authorityRevision, nowMs) {
-  const stored = await tx.authorityProjection.findUnique({ where: { playerId_authorityRevision: { playerId, authorityRevision } } });
-  if (stored) return EnforcementProjection.decode(stored.payload);
-  // Backfilled pre-delivery rows have a revision but no historical payload. They were settled before
-  // projections existed, so return a fresh complete view signed at their backfilled revision.
   return fastify.signEnforcementProjection(await buildEnforcementProjection(tx, playerId, { nowMs, revision: authorityRevision }));
 }
 
