@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import {
   app, attestationDouble, attestationHeaders, call, closeApp, dockedReceipt, GOOD_ATTESTATION, json, keysDir, linkEmail, newPilot,
-  PASSWORD, setCredits, track
+  PASSWORD, register, setCredits, track
 } from './helpers.js';
 import { ACCOUNT_STARTING_CREDITS } from '../src/config/auth.js';
 import { createPlayIntegrityVerifier } from '../src/lib/attestation/play-integrity.js';
@@ -526,21 +526,18 @@ describe('device attestation', () => {
   });
 
   test('registration is refused like login, creating no account', async () => {
-    const register = (headers) => {
+    const attempt = (headers) => {
       const suffix = randomBytes(4).toString('hex');
-      return app.inject({
-        method: 'POST', url: '/auth/register', headers,
-        payload: {
-          email: `refused-${suffix}@example.test`, password: PASSWORD, callsign: `Refused-${suffix}`,
-          latitude: 1, longitude: 2, h3Index: '8828308281fffff', deviceId: 'login-test-device-id'
-        }
-      });
+      return register({
+        email: `refused-${suffix}@example.test`, password: PASSWORD, callsign: `Refused-${suffix}`,
+        latitude: 1, longitude: 2, h3Index: '8828308281fffff', deviceId: 'login-test-device-id'
+      }, headers);
     };
     const refusedAccounts = () => app.prisma.player.count({ where: { email: { startsWith: 'refused-' } } });
-    const bare = await register({});
+    const bare = await attempt({});
     assert.equal(bare.statusCode, 403);
     assert.equal(json(bare).error, 'attestation_required');
-    const rejected = await register(withToken('emulator-token'));
+    const rejected = await attempt(withToken('emulator-token'));
     assert.equal(rejected.statusCode, 403);
     assert.equal(json(rejected).error, 'attestation_failed');
     assert.equal(await refusedAccounts(), 0);

@@ -51,7 +51,7 @@ export async function logDeparture(tx, { ship, stationId, undockedAtMs, nowMs = 
  * hour's start keeps the pool the same for the whole hour, whatever leaves the dock meanwhile.
  *
  * The rows also reach the pilot through GET /game/intel/pool, so a masked departure is masked here: no ship or captain
- * name, and tier 0 (unidentified) for hull, weapons and shields. The colors it flew stay.
+ * name. Its tiers and the colors it flew stay.
  */
 export async function sightingsForPool(db, stationId, hourEpoch) {
   const hourStartMs = hourEpoch * INTEL_HOUR_MS;
@@ -67,9 +67,9 @@ export async function sightingsForPool(db, stationId, hourEpoch) {
     sighting_id: row.id,
     ship_name: row.isStealthed ? MASKED_SHIP_NAME : row.shipName,
     captain_name: row.isStealthed ? '' : row.captainName,
-    hull_tier: row.isStealthed ? 0 : row.hullTier,
-    weapon_tier: row.isStealthed ? 0 : row.weaponTier,
-    shield_tier: row.isStealthed ? 0 : row.shieldTier,
+    hull_tier: row.hullTier,
+    weapon_tier: row.weaponTier,
+    shield_tier: row.shieldTier,
     flying_colors: row.flyingColors ?? '',
     is_stealthed: row.isStealthed,
     undocked_at_ms: row.undockedAt.getTime()

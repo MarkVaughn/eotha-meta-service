@@ -112,7 +112,7 @@ describe('station sighting log', () => {
     assert.equal((await sightingsForPool(app.prisma, station, hour)).length, 2);
   });
 
-  test('masks the names and tiers of a stealthed departure and leaves a plain one as logged', async () => {
+  test('masks only the names of a stealthed departure and leaves a plain one as logged', async () => {
     const station = freshStation();
     const hour = currentHour();
     const at = (minutes) => new Date(hour * HOUR_MS - minutes * 60_000);
@@ -126,6 +126,6 @@ describe('station sighting log', () => {
     const [plain, masked] = await sightingsForPool(app.prisma, station, hour);
     const shown = (s) => [s.ship_name, s.captain_name, s.hull_tier, s.weapon_tier, s.shield_tier, s.flying_colors, s.is_stealthed];
     assert.deepEqual(shown(plain), ['Plain', 'Cap', 3, 4, 2, 'alpha', false]);
-    assert.deepEqual(shown(masked), ['Unregistered Vessel', '', 0, 0, 0, 'alpha', true]);
+    assert.deepEqual(shown(masked), ['Unregistered Vessel', '', 3, 4, 2, 'alpha', true]);
   });
 });

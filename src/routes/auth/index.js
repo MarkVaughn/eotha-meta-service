@@ -25,8 +25,9 @@ const DEV_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 export default async function authRoutes(fastify, opts) {
   const prisma = fastify.prisma;
   const devLoginEnabled = opts.devLogin ?? env.NODE_ENV === 'development';
-  // Nothing verifies that the caller owns the address, so linking one is a development convenience only.
-  const emailLinkEnabled = opts.emailLink ?? env.NODE_ENV === 'development';
+  // Nothing verifies that the caller owns an address, so taking a new one (registering or linking) is a
+  // development convenience only. ALLOW_UNATTESTED_SIGNIN does not turn it on.
+  const unverifiedEmailEnabled = opts.unverifiedEmail ?? env.NODE_ENV === 'development';
 
   // Embed current ship attributes (Tier 1 defaults if the pilot has no ship yet), with the captain's
   // traits, the pilot's Legacy Doctrines and the crew aboard folded in, and the pilot's factions claim; a pilot without a captain gets its Level 1
@@ -84,36 +85,38 @@ export default async function authRoutes(fastify, opts) {
   const clientMeta = (request) => ({ ipAddress: request.ip, userAgent: request.headers['user-agent'] });
 
   // Endpoint 1: Register Player
-  fastify.post('/register', { schema: registerSchema, preHandler: fastify.requireAttestation }, async (request, reply) => {
-    const { email, password, callsign, latitude, longitude, h3Index } = request.body;
+  if (unverifiedEmailEnabled) {
+    fastify.post('/register', { schema: registerSchema, preHandler: fastify.requireAttestation }, async (request, reply) => {
+      const { email, password, callsign, latitude, longitude, h3Index } = request.body;
 
-    const passwordHash = await hashPassword(password);
+      const passwordHash = await hashPassword(password);
 
-    try {
-      const player = await prisma.player.create({
-        data: {
-          email,
-          passwordHash,
-          callsign,
-          credits: ACCOUNT_STARTING_CREDITS,
-          accountCreditsGrantedAt: new Date(),
-          harbor: {
-            create: {
-              latitude,
-              longitude,
-              h3Index
+      try {
+        const player = await prisma.player.create({
+          data: {
+            email,
+            passwordHash,
+            callsign,
+            credits: ACCOUNT_STARTING_CREDITS,
+            accountCreditsGrantedAt: new Date(),
+            harbor: {
+              create: {
+                latitude,
+                longitude,
+                h3Index
+              }
             }
-          }
-        },
-        include: { harbor: true }
-      });
+          },
+          include: { harbor: true }
+        });
 
-      return reply.code(201).send({ id: player.id, callsign: player.callsign });
-    } catch (err) {
-      fastify.log.error(err);
-      return reply.code(400).send({ error: 'Callsign or Email already exists.' });
-    }
-  });
+        return reply.code(201).send({ id: player.id, callsign: player.callsign });
+      } catch (err) {
+        fastify.log.error(err);
+        return reply.code(400).send({ error: 'Callsign or Email already exists.' });
+      }
+    });
+  }
 
   // Endpoint 2: Standard Cryptographic Login
   fastify.post('/login', { schema: loginSchema, preHandler: fastify.requireAttestation }, async (request, reply) => {
@@ -204,7 +207,7 @@ export default async function authRoutes(fastify, opts) {
   // Endpoint 2e: Link an email and password to the calling guest (development only until email verification
   // exists). The player id is unchanged, so nothing is lost, and guest-only restrictions (such as locked hull
   // upgrades) lift.
-  if (emailLinkEnabled) {
+  if (unverifiedEmailEnabled) {
     fastify.post('/link/email', {
       schema: linkEmailSchema,
       onRequest: fastify.authenticate

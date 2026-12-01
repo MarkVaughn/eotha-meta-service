@@ -3,7 +3,7 @@ import { test, describe, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
-  app, attestationHeaders, closeApp, dockedReceipt, json, setCredits, track
+  app, attestationHeaders, closeApp, dockedReceipt, json, register, setCredits, track
 } from './helpers.js';
 import { ACCOUNT_STARTING_CREDITS } from '../src/config/auth.js';
 import { safeReturnTo } from '../src/lib/google-signin.js';
@@ -236,12 +236,9 @@ describe('Sign in with Google: new and returning players', () => {
 
   test('a Google sign-in never attaches itself to an existing player by matching email', async () => {
     const email = `${randomUUID()}@gmail.example.test`;
-    const existing = await app.inject({
-      method: 'POST', url: '/auth/register', headers: attestationHeaders,
-      payload: {
-        email, password: 'correct-horse-battery', callsign: `Reg-${randomBytes(4).toString('hex')}`,
-        latitude: 1, longitude: 2, h3Index: '8828308281fffff', deviceId: 'login-test-device-id'
-      }
+    const existing = await register({
+      email, password: 'correct-horse-battery', callsign: `Reg-${randomBytes(4).toString('hex')}`,
+      latitude: 1, longitude: 2, h3Index: '8828308281fffff', deviceId: 'login-test-device-id'
     });
     assert.equal(existing.statusCode, 201, existing.body);
     track(json(existing).id);
