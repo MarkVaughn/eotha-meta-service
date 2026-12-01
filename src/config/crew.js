@@ -117,9 +117,10 @@ export const MAX_CREW_LOYALTY = 100;
 export const NEUTRAL_CREW_LOYALTY = 50;
 
 // Luck (graded expeditions, eotha-contracts 1.22.0 `AwayCrewManifestMember.luck`). Every candidate and crew member
-// carries an integer base luck in [1, MAX_CREW_LUCK]: AVERAGE_CREW_LUCK is average, and rows that predate
-// luck hold it. A candidate's is rolled within CREW_LUCK_DEVIATION of the average (src/lib/crew-generator.js), so
-// members sit close to it. Luck belongs to the member, never to the ship. A few quirks move it a little (the `luck`
+// carries an integer base luck in [1, MAX_CREW_LUCK]: AVERAGE_CREW_LUCK is average. A candidate's is rolled within
+// CREW_LUCK_DEVIATION of it (src/lib/crew-generator.js), so members sit close to it. Crew who predate luck were seeded
+// with the same spread by the migration that added the column; where `prisma db push` added it, they hold the average.
+// Luck belongs to the member, never to the ship. A few quirks move it a little (the `luck`
 // of a quirk below): the stored value and the one the manifest signs are the base, and the engine applies the quirk's
 // points from the member's quirk id during an expedition, as it does every other quirk effect on a check.
 export const MAX_CREW_LUCK = 100;
@@ -371,9 +372,6 @@ export const loyaltyView = (member) => Object.fromEntries(CREW_LOYALTY_FACTIONS.
 
 /** `member`'s base luck: average for a row without one. This is the value the AwayCrewManifest signs. */
 export const baseLuck = (member) => member?.luck ?? AVERAGE_CREW_LUCK;
-
-/** The points `quirkId` moves its member's luck by on an expedition: 0 for most quirks. */
-export const quirkLuck = (quirkId) => QUIRKS[quirkId]?.luck ?? 0;
 
 /**
  * The morale a member's effective morale is shifted by while its pilot flies `colorsFactionId`'s colors:

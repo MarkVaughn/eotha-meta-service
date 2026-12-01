@@ -8,7 +8,6 @@ import {
   QUIRKS,
   QUIRK_IDS,
   baseLuck,
-  quirkLuck,
   quirkView
 } from '../src/config/crew.js';
 import { candidateSeed, generateCandidate, generateCrewBoard, rollLuck } from '../src/lib/crew-generator.js';
@@ -56,19 +55,18 @@ describe('crew base luck', () => {
   });
 });
 
+const QUIRK_LUCK = { COOL_HEADED: 2, RUSTY: -2, NERVOUS_TELL: -3, CHARMING: 3 };
+const luckOf = (quirkId) => quirkView(quirkId).modifiers.luck;
+
 describe('quirk luck', () => {
   test('four quirks move luck a little, two up and two down, and say so on the board', () => {
-    const moved = Object.fromEntries(QUIRK_IDS.filter((id) => quirkLuck(id) !== 0).map((id) => [QUIRKS[id].key, quirkLuck(id)]));
-    assert.deepEqual(moved, { COOL_HEADED: 2, RUSTY: -2, NERVOUS_TELL: -3, CHARMING: 3 });
+    const moved = Object.fromEntries(QUIRK_IDS.filter((id) => luckOf(id) !== 0).map((id) => [QUIRKS[id].key, luckOf(id)]));
+    assert.deepEqual(moved, QUIRK_LUCK);
     for (const id of QUIRK_IDS) {
-      assert.ok(Math.abs(quirkLuck(id)) < CREW_LUCK_DEVIATION, id);
-      assert.equal(quirkView(id).modifiers.luck, quirkLuck(id));
-      assert.equal(/luck on expeditions/.test(QUIRKS[id].summary), quirkLuck(id) !== 0, id);
+      assert.ok(Math.abs(luckOf(id)) < CREW_LUCK_DEVIATION, id);
+      assert.equal(/luck on expeditions/.test(QUIRKS[id].summary), luckOf(id) !== 0, id);
     }
-    assert.equal(quirkLuck('Q99'), 0);
-    assert.equal(quirkLuck(undefined), 0);
   });
-
 });
 
 describe('luck on the board and the roster', () => {
@@ -76,7 +74,7 @@ describe('luck on the board and the roster', () => {
     let found;
     for (let i = 0; i < 20_000 && !found; i++) {
       const { candidates } = generateCrewBoard(stationAt(i), Date.now());
-      const candidate = candidates.find((c) => c.rank === 'NOVICE' && c.luck !== AVERAGE_CREW_LUCK && quirkLuck(c.quirkId) !== 0);
+      const candidate = candidates.find((c) => c.rank === 'NOVICE' && c.luck !== AVERAGE_CREW_LUCK && luckOf(c.quirkId) !== 0);
       if (candidate) found = { stationId: stationAt(i), candidate };
     }
     assert.ok(found, 'a station offering a Novice with a luck quirk');
@@ -86,7 +84,7 @@ describe('luck on the board and the roster', () => {
 
     const offered = json(await board(pilot, stationId)).candidates.find((c) => c.candidateId === candidate.candidateId);
     assert.equal(offered.luck, candidate.luck);
-    assert.equal(offered.quirk.modifiers.luck, quirkLuck(candidate.quirkId));
+    assert.equal(offered.quirk.modifiers.luck, QUIRK_LUCK[offered.quirk.key]);
 
     const res = await hire(pilot, stationId, candidate.candidateId);
     assert.equal(res.statusCode, 200, res.body);
