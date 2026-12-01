@@ -334,7 +334,6 @@ export default async function expeditionRoutes(fastify) {
             systemH3,
             planetId,
             siteNodeH3,
-            oncePerSite: true,
             missionId: claim.missionId || null,
             outcomeTier: claim.outcomeTier,
             grossCredits: claim.rewardCredits,

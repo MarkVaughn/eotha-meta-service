@@ -695,10 +695,7 @@ model UndockRecord {
 
 // A settled planetary expedition: one row per RTSE-signed AwayTeamClaim, applied once per nonce (`nonceHex`, the hex of
 // the claim's 16 nonce bytes), so a replay is answered with the first result. `grossCredits` is the claim's
-// reward_credits before the crew wage share; `netCredits` is what the pilot was paid after it. A site (`systemH3`,
-// `planetId`, `siteNodeH3`) is settled once per pilot: every row written under that rule has `oncePerSite` true, which
-// the unique index holds it to. It is null on rows from before the rule, which may repeat a site (Postgres lets any
-// number of NULLs through a unique index).
+// reward_credits before the crew wage share; `netCredits` is what the pilot was paid after it.
 model ExpeditionRecord {
   id                   String   @id @default(uuid()) @db.Uuid
   playerId             String   @db.Uuid
@@ -718,9 +715,7 @@ model ExpeditionRecord {
   nonceHex             String   @unique
   completedAt          DateTime
   createdAt            DateTime @default(now())
-  oncePerSite          Boolean?
 
-  @@unique([playerId, systemH3, planetId, siteNodeH3, oncePerSite], map: "ExpeditionRecord_once_per_site_key")
   @@index([playerId, createdAt])
   @@index([playerId, completedAt])
   @@index([systemH3, planetId])
