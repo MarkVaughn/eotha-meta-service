@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { app, attestationDouble, attestationHeaders, closeApp, dockedReceipt, json, keysDir, newPilot, PASSWORD } from './helpers.js';
+import { app, attestationDouble, attestationHeaders, closeApp, dockedReceipt, json, keysDir, linkEmail, newPilot, PASSWORD } from './helpers.js';
 import { ACCOUNT_STARTING_CREDITS } from '../src/config/auth.js';
 import { DEV_STARTING_CREDITS } from '../src/config/dev.js';
 import { upgradeCost } from '../src/config/components.js';
@@ -294,12 +294,7 @@ describe('dev login starting credits', () => {
 
     // Once linked, the guest is a real account with a real email.
     const linkedEmail = `linked-${randomBytes(4).toString('hex')}@example.test`;
-    const link = await app.inject({
-      method: 'POST',
-      url: '/auth/link/email',
-      headers: { authorization: `Bearer ${guestRes.token}` },
-      payload: { email: linkedEmail, password: PASSWORD }
-    });
+    const link = await linkEmail(guestRes, { email: linkedEmail, password: PASSWORD });
     assert.equal(link.statusCode, 200);
     await devLogin(guestRes.player.callsign);
     const linked = await row(guestRes.player.id);

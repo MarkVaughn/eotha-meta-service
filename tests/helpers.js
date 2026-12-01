@@ -71,13 +71,40 @@ export const attestationHeaders = {
 // Built from parts so the literal never looks like a committed credential.
 export const PASSWORD = ['correct', 'horse', 'battery', 'staple'].join('-');
 
+// Registration and email linking are routed only in development, so tests reach them on a server of their own,
+// over the same database and keys as the app.
+let devAuthApp;
+async function buildDevAuthApp() {
+  const load = async (path) => (await import(path)).default;
+  const server = (await import('fastify')).default();
+  await server.register(await load('../src/plugins/prisma.js'));
+  await server.register(await load('../src/plugins/security.js'), { keysDir });
+  await server.register(await load('../src/plugins/attestation.js'));
+  await server.register(await load('../src/plugins/identity.js'));
+  await server.register(await load('../src/routes/auth/index.js'), { prefix: '/auth', unverifiedEmail: true });
+  await server.ready();
+  server.attestation.register(attestationDouble);
+  return server;
+}
+const injectDevAuth = async (options) => (await (devAuthApp ??= buildDevAuthApp())).inject(options);
+
+/** POST /auth/register with `headers` (attested by default). */
+export const register = (payload, headers = attestationHeaders) =>
+  injectDevAuth({ method: 'POST', url: '/auth/register', headers, payload });
+
+/** POST /auth/link/email as `session` (anything with a `token`; omit it to call without one). */
+export function linkEmail(session, payload) {
+  const headers = session ? { authorization: `Bearer ${session.token}` } : {};
+  return injectDevAuth({ method: 'POST', url: '/auth/link/email', headers, payload });
+}
+
 const created = [];
 
 /** Registers a player id created outside newPilot (e.g. a guest) for cleanup by closeApp. */
 export const track = (id) => created.push(id);
 
 /**
- * Registers and logs in a fresh pilot through the public auth endpoints. A registered account starts with
+ * Registers and logs in a fresh pilot through the auth endpoints. A registered account starts with
  * ACCOUNT_STARTING_CREDITS; most tests want a blank balance to assert exact amounts against, so the
  * balance is cleared unless `keepStartingCredits` is set.
  */
@@ -85,10 +112,9 @@ export async function newPilot(prefix = 'Pilot', { keepStartingCredits = false }
   const suffix = randomBytes(5).toString('hex');
   const callsign = `${prefix}-${suffix}`;
   const email = `${callsign.toLowerCase()}@example.test`.replace(/[^a-z0-9@.+-]/g, '');
-  const reg = await app.inject({
-    method: 'POST',
-    url: '/auth/register',
-    payload: { email, password: PASSWORD, callsign, latitude: 37.7749, longitude: -122.4194, h3Index: '8828308281fffff' }
+  const reg = await register({
+    email, password: PASSWORD, callsign, latitude: 37.7749, longitude: -122.4194, h3Index: '8828308281fffff',
+    deviceId: 'login-test-device-id'
   });
   if (reg.statusCode !== 201) throw new Error(`register failed: ${reg.statusCode} ${reg.body}`);
   const { id } = json(reg);
@@ -360,5 +386,6 @@ export async function addCrew(pilot, overrides = {}) {
 /** Deletes the pilots created by newPilot (their rows cascade) and closes the app. */
 export async function closeApp() {
   await app.prisma.player.deleteMany({ where: { id: { in: created.splice(0) } } });
+  if (devAuthApp) await (await devAuthApp).close();
   await app.close();
 }

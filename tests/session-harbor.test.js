@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import {
-  app, attestationDouble, attestationHeaders, closeApp, json, keysDir, newPilot, PASSWORD, track
+  app, attestationDouble, attestationHeaders, closeApp, json, keysDir, linkEmail, newPilot, PASSWORD, track
 } from './helpers.js';
 import { DEFAULT_HARBOR, HARBOR_H3_RESOLUTION } from '../src/config/harbor.js';
 import { cellToLatLng, getResolution, latLngToCell } from 'h3-js';
@@ -95,12 +95,7 @@ describe('guest sessions', () => {
 
   test('linking an email to a guest keeps its harbor', async () => {
     const guest = await newGuest();
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/link/email',
-      headers: { authorization: `Bearer ${guest.token}` },
-      payload: { email: `link-${randomUUID()}@example.test`, password: PASSWORD }
-    });
+    const res = await linkEmail(guest, { email: `link-${randomUUID()}@example.test`, password: PASSWORD });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(app.jwt.verify(json(res).token).home_h3, DEFAULT_HARBOR.h3Index);
     assert.equal(await app.prisma.spaceHarbor.count({ where: { playerId: guest.player.id } }), 1);

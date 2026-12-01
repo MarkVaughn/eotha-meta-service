@@ -24,8 +24,17 @@ const script = `
     out[key] = { status: res.statusCode, body: res.body ? JSON.parse(res.body) : null };
     return out[key].body;
   };
-  await call('devLogin', { method: 'GET', url: '/auth/dev-login' });
-  await call('devPassengers', { method: 'POST', url: '/ship/dev/passengers', payload: { passengersAboard: 1 } });
+  if (process.env.NODE_ENV === 'production') {
+    await call('devLogin', { method: 'GET', url: '/auth/dev-login' });
+    await call('devPassengers', { method: 'POST', url: '/ship/dev/passengers', payload: { passengersAboard: 1 } });
+  }
+  const registered = await call('register', { method: 'POST', url: '/auth/register', payload: {
+    email: 'reg-' + process.env.TEST_DEVICE_ID + '@example.test', password: 'correct-horse-battery',
+    callsign: 'Reg-' + process.env.TEST_DEVICE_ID, latitude: 1, longitude: 2, h3Index: '8828308281fffff',
+    deviceId: process.env.TEST_DEVICE_ID
+  } });
+  out.registeredAccounts = await app.prisma.player.count({ where: { email: 'reg-' + process.env.TEST_DEVICE_ID + '@example.test' } });
+  if (out.register.status === 201) await app.prisma.player.delete({ where: { id: registered.id } });
   const guest = await call('guest', { method: 'POST', url: '/auth/guest', payload: { deviceId: process.env.TEST_DEVICE_ID } });
   if (out.guest.status === 200) {
     const bearer = { authorization: 'Bearer ' + guest.token };
@@ -58,9 +67,11 @@ describe('NODE_ENV=production', () => {
     assert.equal(result.devPassengers.status, 404);
     assert.equal(result.guest.status, 503);
     assert.equal(result.guest.body.error, 'attestation_unavailable');
+    assert.equal(result.register.status, 404);
+    assert.equal(result.registeredAccounts, 0);
   });
 
-  test('a demo with ALLOW_UNATTESTED_SIGNIN and Google configured starts guests, refreshes them and links them in place', () => {
+  test('a demo with ALLOW_UNATTESTED_SIGNIN and Google configured starts guests, refreshes them and links them to Google, with no registration or email link', () => {
     const result = runProduction(demo);
     assert.equal(result.devLogin.status, 404);
     assert.equal(result.guest.status, 200, JSON.stringify(result.guest));
@@ -68,8 +79,16 @@ describe('NODE_ENV=production', () => {
     assert.equal(result.refresh.status, 200);
     assert.equal(result.googleLink.status, 200, JSON.stringify(result.googleLink));
     assert.equal(new URL(result.googleLink.body.url).searchParams.get('redirect_uri'), 'https://demo.eotha.com/api/auth/callback/google');
+    assert.equal(result.linkEmail.status, 404, JSON.stringify(result.linkEmail));
+    assert.equal(result.register.status, 404, JSON.stringify(result.register));
+    assert.equal(result.registeredAccounts, 0);
+  });
+
+  test('development still registers accounts and links emails', () => {
+    const result = runProduction({ NODE_ENV: 'development' });
+    assert.equal(result.register.status, 201, JSON.stringify(result.register));
+    assert.equal(result.registeredAccounts, 1);
     assert.equal(result.linkEmail.status, 200, JSON.stringify(result.linkEmail));
-    assert.equal(result.linkEmail.body.player.anonymous, false);
   });
 
   test('refuses to start with half of the Google credentials, or Google without a public base URL', () => {
