@@ -309,7 +309,8 @@ export const clandestineBonusCredits = (crew, signedCredits, cleanBonusCredits) 
 
 // What the utilization predicates and the faction quirks read of a mission's signed offer, and of its
 // claim: `speedBonus` is whether the claim was paid above the offered reward (the engine's speed bonus,
-// as missionXp reads it), undefined when no claim is settled (an accepted contract).
+// as missionXp reads it), undefined when no claim is settled (an accepted contract) or when a mission type
+// with no speed bonus (convoy escort) was paid in full.
 export const missionSettlement = (offer, { speedBonus } = {}) => ({
   kind: SETTLEMENT.MISSION,
   type: offer.type,

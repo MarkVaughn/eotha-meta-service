@@ -4,7 +4,13 @@ import { UUID_PATTERN } from '../config/patterns.js';
 export const MISSION_OFFER_DOMAIN = Buffer.from('EOTHA_MISSION_OFFER_V1', 'utf8'); // 22 bytes
 
 // `MissionType` numbers (eotha-contracts `rtse/v1/mission.proto`); the payload signs the number.
-export const MISSION_TYPES = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 2, MISSION_TYPE_GATHER: 3, MISSION_TYPE_CHARTING: 4 };
+export const MISSION_TYPES = {
+  MISSION_TYPE_PASSAGE: 1,
+  MISSION_TYPE_RESEARCH: 2,
+  MISSION_TYPE_GATHER: 3,
+  MISSION_TYPE_CHARTING: 4,
+  MISSION_TYPE_CONVOY_ESCORT: 5
+};
 export const MISSION_VISIBILITIES = {
   MISSION_VISIBILITY_UNSPECIFIED: 0, MISSION_VISIBILITY_OVERT: 1, MISSION_VISIBILITY_COVERT: 2
 };

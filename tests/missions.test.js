@@ -20,6 +20,7 @@ import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { canonicalMissionOfferPayload, verifyMissionOffer } from '../src/lib/mission-offer.js';
 import { underMissionLimit } from '../src/config/missions.js';
+import { SETTLEMENT, isUtilized } from '../src/config/crew-morale.js';
 
 // The fixed vector from eotha-contracts `scripts/check-mission-offer-vector.js`: Ed25519 seed [7; 32],
 // the seed the RTSE verifier tests use.
@@ -139,7 +140,9 @@ async function acceptOk(pilot, offer = signedOffer(pilot)) {
 }
 
 // Written out rather than imported, so a cap removed or changed in the table fails these tests.
-const LIMITS = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1 };
+const LIMITS = {
+  MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1, MISSION_TYPE_CONVOY_ESCORT: 1
+};
 const NO_MISSIONS = { missions: [], limits: LIMITS, active: null, standings: {} };
 
 const activeMission = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).active;
@@ -614,6 +617,91 @@ describe('engine-signed missions', () => {
       const member = await app.prisma.crewMember.findUnique({ where: { id: science.id } });
       assert.deepEqual([member.morale, member.unutilizedStreak, member.seniorityXp], [74, 0, 220]);
       assert.equal(await activeMission(pilot), null);
+    });
+  });
+
+  describe('convoy escort', () => {
+    // As the engine builds one: no berths, a civilian V1 offer to a dock 1 to 3 systems away.
+    const escort = (pilot, overrides = {}) => signedOffer(pilot, {
+      type: 'MISSION_TYPE_CONVOY_ESCORT',
+      title: 'Convoy escort to SYS-3082A9 I Station',
+      required_berths: 0,
+      duration_limit_ms: 7_200_000,
+      reward_credits: 3000,
+      ...overrides
+    });
+    const paid = (rewardCredits) => ({ rewardCredits });
+
+    test('the offer verifies under type number 5, and its signed type cannot be changed', () => {
+      const offer = escort('pilot-1');
+      assert.equal(verifyMissionOffer(offer, app.claimKey.key), true);
+      // u32le(type) follows lp(mission_id): 22 domain + lp("pilot-1") + u64 + lp(36-byte id).
+      assert.equal(canonicalMissionOfferPayload(offer).readUInt32LE(22 + 11 + 8 + 40), 5);
+      assert.equal(verifyMissionOffer({ ...offer, type: 'MISSION_TYPE_CHARTING' }, app.claimKey.key), false);
+    });
+
+    test('is accepted, boards no one, and only one is held at a time', async () => {
+      const pilot = await newPilot();
+      const offer = escort(pilot);
+      const active = await acceptOk(pilot, offer);
+      assert.deepEqual(active.offer, offer);
+      assert.equal(await aboard(pilot), 0);
+
+      const second = await accept(pilot, escort(pilot));
+      assert.equal(second.statusCode, 409);
+      assert.deepEqual(
+        (({ error, ...rest }) => rest)(json(second)),
+        { code: 'mission_limit_reached', type: 'MISSION_TYPE_CONVOY_ESCORT', limit: 1 }
+      );
+      // The other types' limits are their own.
+      await acceptOk(pilot, research(pilot));
+    });
+
+    test('abandoning costs 8 reputation and cools the origin down for 15 minutes', async () => {
+      const pilot = await newPilot();
+      const offer = escort(pilot);
+      await acceptOk(pilot, offer);
+
+      const res = await abandon(pilot, offer.mission_id);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED');
+      assert.equal(json(res).reputation_change, -8);
+      assert.deepEqual((await abandonRows(pilot)).map((row) => [row.missionType, row.reputationLoss]), [['CONVOY_ESCORT', -8]]);
+      const { remaining_ms } = await cooldown(pilot, offer.origin_station_id);
+      assert.ok(remaining_ms > 14 * 60_000 && remaining_ms <= 15 * 60_000, String(remaining_ms));
+    });
+
+    test('pays at most the offered reward, as there is no speed bonus', async () => {
+      const pilot = await newPilot();
+      const offer = escort(pilot);
+      const active = await acceptOk(pilot, offer);
+
+      const over = await complete(pilot, signedClaim(pilot, active, paid(offer.reward_credits + 1)));
+      assert.equal(over.statusCode, 400, over.body);
+      assert.equal((await activeIds(pilot)).length, 1);
+
+      const res = await complete(pilot, signedClaim(pilot, active, paid(offer.reward_credits)));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).payout, 3000);
+      assert.equal(json(res).xpGained, 270); // 150 + 60 x 2
+      assert.equal(await activeMission(pilot), null);
+    });
+
+    test('a Perfectionist minds a late escort only, and an armed Gunner is utilized', async () => {
+      for (const [reward, morale] of [[3000, 74], [2000, 66]]) {
+        const pilot = await newPilot();
+        // Q15 is the Perfectionist; a Pilot is utilized by any mission of a hex or more.
+        const perfectionist = await addCrew(pilot, { crewClass: 'PILOT', quirkId: 'Q15' });
+        const offer = escort(pilot);
+        const active = await acceptOk(pilot, offer);
+        await app.prisma.crewMember.update({ where: { id: perfectionist.id }, data: { morale: 70 } });
+        const res = await complete(pilot, signedClaim(pilot, active, paid(reward)));
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal((await app.prisma.crewMember.findUnique({ where: { id: perfectionist.id } })).morale, morale, String(reward));
+      }
+      const settlement = { kind: SETTLEMENT.MISSION, type: 'MISSION_TYPE_CONVOY_ESCORT', distanceHexes: 1 };
+      assert.equal(isUtilized('GUNNER', settlement, { weaponsTier: 1 }), true);
+      assert.equal(isUtilized('GUNNER', settlement, { weaponsTier: 0 }), false);
     });
   });
 
