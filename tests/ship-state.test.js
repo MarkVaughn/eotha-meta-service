@@ -14,6 +14,7 @@ import {
 } from '../src/lib/contracts/ship-state.js';
 import { SHIP_RESUME_DOMAIN, encodeResumeState, receiptOf, signResumeState } from '../src/lib/ship-state.js';
 import { verifyUndockReceipt } from '../src/lib/undock-receipt.js';
+import { flakyDeparture } from '../src/lib/crew-docking.js';
 import { UNDOCK_RECEIPT_TTL_MS } from '../src/config/docking.js';
 
 before(async () => { await app.ready(); });
@@ -195,6 +196,25 @@ describe('POST /internal/v1/rtse/ship-state and session admission', () => {
     assert.equal(json(relay).replayed, true);
     assert.equal(await departures(pilot), 1);
   });
+
+  for (const [name, ageMs, late] of [['a late', UNDOCK_RECEIPT_TTL_MS + 60_000, true], ['a fresh', 2_000, false]]) {
+    test(`${name} reported receipt ${late ? 'skips' : 'applies'} the FLAKY roll and the sighting`, async () => {
+      const pilot = await newPilot('Roll');
+      const station = randomUUID();
+      const undockedAtMs = Date.now() - ageMs;
+      let id;
+      do { id = randomUUID(); } while (!flakyDeparture({ id, quirkId: 'Q12', morale: 70 }, station, undockedAtMs));
+      await addCrew(pilot, { id, quirkId: 'Q12', morale: 70 });
+      const receipt = undockReceipt(pilot, { stationEntityId: station, dockedAtMs: undockedAtMs - 60_000, undockedAtMs });
+
+      assert.equal((await report({ pilotId: pilot.id, state: shipState(1), undockReceipt: wireReceipt(receipt) })).status, APPLIED);
+      const record = await app.prisma.undockRecord.findFirst({ where: { playerId: pilot.id } });
+      assert.deepEqual(record.departedCrewIds, late ? [] : [id]);
+      assert.equal(await app.prisma.crewMember.count({ where: { id } }), late ? 1 : 0);
+      assert.equal(await app.prisma.stationSightingRecord.count({ where: { stationEntityId: station } }), late ? 0 : 1);
+      await app.prisma.stationSightingRecord.deleteMany({ where: { stationEntityId: station } });
+    });
+  }
 
   test('a receipt in a superseded report still departs, and the relay never changes the stored state', async () => {
     const pilot = await newPilot('Late');
