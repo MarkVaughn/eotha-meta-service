@@ -674,7 +674,7 @@ model RefreshToken {
   @@index([sessionId])
 }
 
-// An engine-signed undock receipt applied once per nonce (POST /game/ship/undock). `departedCrewIds` are the
+// An engine-signed undock receipt applied once per nonce (src/lib/departure.js). `departedCrewIds` are the
 // crew the FLAKY roll took with the departure, so a replay answers with the first result and rolls nothing.
 model UndockRecord {
   id                   String   @id @default(uuid()) @db.Uuid
@@ -788,7 +788,7 @@ model PlayerMissionUnlock {
 }
 
 // The ring buffer behind the pool's player ship sightings: the last departures logged at each station, written when
-// POST /game/ship/undock first applies a signed undock receipt. Only the newest STATION_SIGHTING_CAP rows per station
+// a signed undock receipt is first applied within its relay window (src/lib/departure.js). Only the newest STATION_SIGHTING_CAP rows per station
 // are kept, and none older than the sighting window; both are pruned as a new row is written. Holds in-game names
 // and coarse ship tiers only, never an account identity.
 model StationSightingRecord {
