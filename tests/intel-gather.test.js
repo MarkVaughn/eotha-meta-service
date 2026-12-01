@@ -431,7 +431,7 @@ describe('POST /game/intel/gather: vouchers for mission leads', () => {
     }
   }
 
-  test('takes slot 12 only for the free drifting body call-out appended to a full pool', async () => {
+  test('takes the free drifting body call-out in slot 12, and refuses other items or terms there', async () => {
     const pilot = await richPilot(1000);
     const receipt = dockedReceipt(pilot);
     const appended = (patch) => signedIntelItem({
@@ -457,6 +457,91 @@ describe('POST /game/intel/gather: vouchers for mission leads', () => {
     assert.equal(voucherVerifies(json(res).voucher), true);
     assert.equal(await credits(pilot), 1000);
   });
+
+  // An NPC activity item of the dock's pool, as the engine appends it after the regular items (contracts 1.29.0).
+  const npcItem = (receipt, category, slotIndex, patch = {}) => signedIntelItem({
+    stationEntityId: receipt.dockedEntityId, systemH3: receipt.systemH3, slotIndex, category,
+    ...(category === CATEGORY.WARNING ? { isFreeAmbient: true, baseCostCredits: 0 } : { baseCostCredits: 500 }),
+    ...patch
+  });
+
+  test('gathers a free pirate warning and sells a raider hideout at a civilian terminal, each with its voucher', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = dockedReceipt(pilot);
+    const wanted = [
+      [npcItem(receipt, CATEGORY.WARNING, 13), 'INTEL_CATEGORY_PIRATE_WARNING', CATEGORY.WARNING, 0],
+      [npcItem(receipt, CATEGORY.HIDEOUT, 14), 'INTEL_CATEGORY_RAIDER_HIDEOUT', CATEGORY.HIDEOUT, 500]
+    ];
+    const vouchers = [];
+    for (const [signed, name, category, price] of wanted) {
+      const res = await gather(pilot, receipt, 0, price, { item: { ...signed, category: name } });
+      assert.equal(res.statusCode, 200, res.body);
+      // The detail relayed with the item is unsigned and never echoed.
+      assert.ok(!res.body.includes(forgedOf(signed.slotIndex)), name);
+      const { item, voucher, credits_charged: charged } = json(res);
+      assert.equal(item.category, name);
+      assert.equal(item.slot_index, signed.slotIndex);
+      assert.equal(charged, price);
+      assert.equal(voucher.category, category);
+      assert.equal(voucher.intel_id, signed.intelId);
+      assert.equal(voucherVerifies(voucher), true);
+      vouchers.push([category, voucher]);
+    }
+    assert.equal(await credits(pilot), 500);
+    assert.equal((await budgetRow(pilot)).gatheredCount, 2);
+    const pool = json(await call(pilot, 'GET', poolUrl(receipt)));
+    assert.deepEqual(pool.unlocks.map((unlock) => [unlock.category, unlock.voucher]), vouchers);
+  });
+
+  test('takes a pirate warning and a raider hideout in the slots of an 8, 10 or 12 item pool', async () => {
+    for (const poolSize of [8, 10, 12]) {
+      const pilot = await richPilot(1000);
+      const receipt = dockedReceipt(pilot);
+      for (const [category, slot, price] of [[CATEGORY.WARNING, poolSize + 1, 0], [CATEGORY.HIDEOUT, poolSize + 2, 500]]) {
+        const res = await gather(pilot, receipt, 0, price, { item: npcItem(receipt, category, slot) });
+        assert.equal(res.statusCode, 200, `slot ${slot}: ${res.body}`);
+        assert.equal(json(res).item.slot_index, slot);
+      }
+    }
+  });
+
+  test('refuses a paid pirate warning, a free raider hideout and an NPC item past its slot, charging nothing', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = dockedReceipt(pilot);
+    const refused = [
+      [npcItem(receipt, CATEGORY.WARNING, 9, { isFreeAmbient: false, baseCostCredits: 100 }), 100],
+      [npcItem(receipt, CATEGORY.HIDEOUT, 10, { isFreeAmbient: true, baseCostCredits: 0 }), 0],
+      [npcItem(receipt, CATEGORY.WARNING, 12), 0],
+      [npcItem(receipt, CATEGORY.WARNING, 14), 0],
+      [npcItem(receipt, CATEGORY.WARNING, 15), 0],
+      [npcItem(receipt, CATEGORY.HIDEOUT, 13), 500],
+      [npcItem(receipt, CATEGORY.HIDEOUT, 15), 500],
+      [signedIntelItem({ stationEntityId: receipt.dockedEntityId, systemH3: receipt.systemH3, slotIndex: 14, category: CATEGORY.TIP }), 100]
+    ];
+    for (const [item, price] of refused) {
+      const res = await gather(pilot, receipt, 0, price, { item });
+      assert.equal(res.statusCode, 403, `category ${item.category} slot ${item.slotIndex}: ${res.body}`);
+      assert.equal(json(res).code, 'intel_item_invalid');
+    }
+    assert.equal(await credits(pilot), 1000);
+    assert.equal(await budgetRow(pilot), null);
+  });
+
+  for (const [band, standing, lowSec] of [['Probationary', -200, false], ['Syndicate Tap', -600, true]]) {
+    test(`shows a ${band} pilot neither a pirate warning nor a raider hideout`, async (t) => {
+      t.mock.method(stationServices, 'isLowSecDock', () => lowSec);
+      const pilot = await richPilot(1000);
+      await setStanding(pilot, 'alpha', standing);
+      const receipt = dockedReceipt(pilot, { controllingFactionId: 'alpha' });
+      for (const [category, slot, price] of [[CATEGORY.WARNING, 13, 0], [CATEGORY.HIDEOUT, 14, 500]]) {
+        const res = await gather(pilot, receipt, 0, price, { item: npcItem(receipt, category, slot) });
+        assert.equal(res.statusCode, 404, res.body);
+        assert.equal(json(res).code, 'unknown_intel_item');
+      }
+      assert.equal(await credits(pilot), 1000);
+      assert.equal(await budgetRow(pilot), null);
+    });
+  }
 
   test('does not show a resource deposit to an Unfriendly pilot, whose terminal reads only tips', async () => {
     const pilot = await richPilot(1000);
