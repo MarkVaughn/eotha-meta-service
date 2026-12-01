@@ -370,9 +370,6 @@ export const loyaltyTo = (member, factionId) => (LOYALTY_COLUMNS[factionId] ? me
 /** What the client shows of a crew member's loyalty: `{ alpha, beta, gamma }`, exact integers. */
 export const loyaltyView = (member) => Object.fromEntries(CREW_LOYALTY_FACTIONS.map((factionId) => [factionId, loyaltyTo(member, factionId)]));
 
-/** `member`'s base luck: average for a row without one. This is the value the AwayCrewManifest signs. */
-export const baseLuck = (member) => member?.luck ?? AVERAGE_CREW_LUCK;
-
 /**
  * The morale a member's effective morale is shifted by while its pilot flies `colorsFactionId`'s colors:
  * +FLYING_COLORS_LOYALIST_MORALE for loyalty of FLYING_COLORS_LOYALIST_MIN or more to that faction,

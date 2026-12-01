@@ -127,6 +127,8 @@ const settlementOf = (record) => ({
  *   - A refusal that is transient or that the client can induce (a claim dated ahead of this clock, crew not aboard or
  *     still traumatized, a full hold, a balance at the cap) records nothing and consumes nothing: the claim's crew
  *     effects are never skipped that way, and the claim can be relayed again.
+ *   - The exception is a member permanently removed from the pilot's roster (`DepartedCrew`): a claim naming one is
+ *     settled and recorded for the members who remain, and what it holds for that member is discarded.
  */
 export default async function expeditionRoutes(fastify) {
   const prisma = fastify.prisma;

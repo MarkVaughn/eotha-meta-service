@@ -1,6 +1,6 @@
 import { randomBytes, sign } from 'node:crypto';
 import { MAX_CAPTAIN_LEVEL } from '../config/captain.js';
-import { MAX_CREW_LUCK, MAX_CREW_MORALE, RANKS, baseLuck, effectiveMorale } from '../config/crew.js';
+import { MAX_CREW_LUCK, MAX_CREW_MORALE, RANKS, effectiveMorale } from '../config/crew.js';
 import { CREW_MANIFEST_LIFETIME_MS } from '../config/expedition.js';
 import { isTraumatized } from './infirmary.js';
 
@@ -109,7 +109,7 @@ const manifestMember = (member) => ({
   quirkId: member.quirkId ?? '',
   morale: effectiveMorale(member),
   seniorityXp: member.seniorityXp,
-  luck: baseLuck(member)
+  luck: member.luck
 });
 
 /**

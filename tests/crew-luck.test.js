@@ -7,7 +7,6 @@ import {
   MAX_CREW_LUCK,
   QUIRKS,
   QUIRK_IDS,
-  baseLuck,
   quirkView
 } from '../src/config/crew.js';
 import { candidateSeed, generateCandidate, generateCrewBoard, rollLuck } from '../src/lib/crew-generator.js';
@@ -46,12 +45,6 @@ describe('crew base luck', () => {
     // The deviation is minimal: more than half of all candidates sit within 3 points of the average.
     const near = rolls.filter((luck) => Math.abs(luck - AVERAGE_CREW_LUCK) <= 3).length;
     assert.ok(near > rolls.length / 2, `${near} of ${rolls.length} within 3`);
-  });
-
-  test('a row without luck reads as average', () => {
-    assert.equal(baseLuck({}), AVERAGE_CREW_LUCK);
-    assert.equal(baseLuck(undefined), AVERAGE_CREW_LUCK);
-    assert.equal(baseLuck({ luck: 44 }), 44);
   });
 });
 
