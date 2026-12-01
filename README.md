@@ -426,7 +426,9 @@ A **gather** offer (`MISSION_TYPE_GATHER`: deliver a quantity of a rare ore to a
 
 A **charting** offer (`MISSION_TYPE_CHARTING`: survey a body in another system and return to the origin dock) signs no extra fields. The engine checks the survey before it signs the completion claim.
 
-A completion is settled from the engine-signed `MissionCompletionClaim`. Payout is capped at 125 % of the signed base `reward_credits`, plus the signed `clandestine_bonus_credits` for a clean covert completion only. Each (player, mission) is paid once, and a completion starts a 10-minute cooldown at the origin dock (`MISSION_COOLDOWN_MS`).
+A **convoy escort** offer (`MISSION_TYPE_CONVOY_ESCORT`: escort a slow merchant to a dock 1 to 3 systems away) signs no extra fields either. The engine runs the escort and signs the completion claim only after the convoy arrived; this service has no route or state of its own for the run.
+
+A completion is settled from the engine-signed `MissionCompletionClaim`. Payout is capped at 125 % of the signed base `reward_credits` (100 % for a convoy escort, which has no speed bonus), plus the signed `clandestine_bonus_credits` for a clean covert completion only. Each (player, mission) is paid once, and a completion starts a 10-minute cooldown at the origin dock (`MISSION_COOLDOWN_MS`).
 
 ### Faction missions (V2)
 
@@ -450,6 +452,7 @@ The pilot's **standing** with each faction is a `PlayerReputation` row (one per 
 |---|---|---|---|
 | Research | Docked or in flight | -8 | 15 min |
 | Charting | Docked or in flight | -8 | 15 min |
+| Convoy escort | Docked or in flight | -8 | 15 min |
 | Gather | Docked or in flight; the ore stays in the hold | -10 | 20 min |
 | Passage | Docked at its origin (`dockedReceipt` at `origin_station_id` in `origin_system_h3`): the passengers step back off | -2 | 5 min |
 | Passage | In flight or docked elsewhere: the passengers stay aboard as hostages | 0 at the abandon; the disembark charges it (see Hostages) | none |
@@ -497,8 +500,9 @@ A pilot holds several missions at once, up to a limit per type in `MISSION_LIMIT
 | `MISSION_TYPE_RESEARCH` | 3 |
 | `MISSION_TYPE_GATHER` | 1 |
 | `MISSION_TYPE_CHARTING` | 1 |
+| `MISSION_TYPE_CONVOY_ESCORT` | 1 |
 
-The types are independent, so one passage, three research, one gather and one charting mission can be held together. With one passage at a time, that passage owns its passengers; a held survey adds its one surveyor. `accept` counts the held missions of the offer's type under the player's lock, so concurrent accepts cannot pass the limit. Each held mission is a `PlayerMission` row, unique per (player, mission); its type is the signed offer's `type`. Complete and abandon address one mission by id. The per-origin cooldown is shared by all types.
+The types are independent, so one passage, three research, one gather, one charting and one convoy escort mission can be held together. With one passage at a time, that passage owns its passengers; a held survey adds its one surveyor. `accept` counts the held missions of the offer's type under the player's lock, so concurrent accepts cannot pass the limit. Each held mission is a `PlayerMission` row, unique per (player, mission); its type is the signed offer's `type`. Complete and abandon address one mission by id. The per-origin cooldown is shared by all types.
 
 A database created while a pilot could hold only one mission (`PlayerMission.playerId` unique) needs one step before `db push`, which would otherwise refuse to add the (player, mission) unique index without `--accept-data-loss`:
 ```bash
@@ -516,7 +520,7 @@ Taking off takes 0.5 s longer per passenger, so the real-time engine needs the s
 
 The count never exceeds the berths the crew leave free, `ship_attributes.passenger_capacity - ship_attributes.crew_aboard` (capacity from the LIFE_SUPPORT tier; see [Crew](#crew)): the attributes clamp it on every read, and `POST /ship/upgrade` writes the clamped count back if a component change leaves it above the new capacity.
 
-Passengers board when a passage or research mission is accepted (`passengers_aboard += required_berths`; a survey carries one surveyor, a gather or charting mission none, and each counts against berth capacity like any passenger) and disembark when it is completed, abandoned at its origin (a survey, gather or charting mission abandoned anywhere) or, for an abandoned passage, dropped by `POST /game/missions/disembark` (never below zero); each of those responses carries a re-signed token. `POST /ship/dev/passengers` sets the count directly for testing; it exists only outside production. Existing databases pick up the new column with `npx prisma db push`.
+Passengers board when a passage or research mission is accepted (`passengers_aboard += required_berths`; a survey carries one surveyor, a gather, charting or convoy escort mission none, and each counts against berth capacity like any passenger) and disembark when it is completed, abandoned at its origin (a survey, gather, charting or convoy escort mission abandoned anywhere) or, for an abandoned passage, dropped by `POST /game/missions/disembark` (never below zero); each of those responses carries a re-signed token. `POST /ship/dev/passengers` sets the count directly for testing; it exists only outside production. Existing databases pick up the new column with `npx prisma db push`.
 
 ## NPC settlement
 
@@ -645,6 +649,7 @@ Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits, named 
 | research | `120 + 50 x distance_hexes` |
 | charting | `120 + 50 x distance_hexes` |
 | gather | `150 + 60 x route`, the route (origin to source to destination) read from the signed `duration_limit_ms` (`route x 5 min + 5 min`) |
+| convoy escort | `150 + 60 x distance_hexes` |
 | any mission paid above its offer (the engine's speed bonus) | the above `x 1.25`, rounded down |
 | `POST /game/charts/register-planet` | `35`, the first time the planet is registered |
 | `POST /game/charts/claim-system` | `150`, once per system |
@@ -696,7 +701,7 @@ Every unique mission completion, ore sale and chart sale evaluates utilization f
 
 - **`LOYALIST` (Faction Loyalist).** On a mission *for* its home faction a paid, utilized Loyalist gains 6 morale instead of 4, earns 40 % more Seniority XP, and an active working Loyalist (morale above 0) adds 10 % to the sponsor reputation gain the mission awards, together with a Diplomat's bonus (additive, and several Loyalists do not stack). On a covert mission *against* its home faction it loses 12 morale at completion, used or not, in place of the +4, and earns no extra XP or reputation. While such a mission is held its capabilities and resistances are signed off in `ship_attributes` (the loadout, roster and every reissued token), and they return when the mission is completed or abandoned. Abandoning a mission sponsored by its home faction costs it 8 morale, whether or not the pilot is docked. Its listed "+10% class modifiers" and "double leak risk" are not enforced: the latter waits for the customs stage.
 - **`HOME_BOUND` (Home-Bound).** Shore leave at a dock governed by its home faction restores 25 morale at a station and 12 at an outpost, up to a rested cap of 86 (a Master Chef's 90 still applies); at any other dock it restores 8 and 2 up to the usual cap, and the flight leg that ends at such a dock counts 20 % longer towards fatigue. Every signed dock is still a station (see the shore-leave ruling above), so the outpost figures are dormant until receipts name dock kinds.
-- **`PERFECTIONIST` (Perfectionist).** A mission completion that missed the speed bonus costs 8 morale, in addition to the usual settlement. The bonus is earned when the claim paid more than the offer's `reward_credits` (the signal that already doubles as the captain's speed-bonus XP); a clean covert mission's signed clandestine bonus is not counted towards it. A late completion paid less than the offer has missed it. Ore and chart sales are unaffected. Abandoning any mission also costs a working Perfectionist 8 morale.
+- **`PERFECTIONIST` (Perfectionist).** A mission completion that missed the speed bonus costs 8 morale, in addition to the usual settlement. The bonus is earned when the claim paid more than the offer's `reward_credits` (the signal that already doubles as the captain's speed-bonus XP); a clean covert mission's signed clandestine bonus is not counted towards it. A late completion paid less than the offer has missed it. A convoy escort has no speed bonus, so only a late one (paid less than the offer) counts as missed. Ore and chart sales are unaffected. Abandoning any mission also costs a working Perfectionist 8 morale.
 - **`BY_THE_BOOK` (By-the-Book).** Accepting a covert contract (`POST /game/missions/accept`) costs every working By-the-Book crew member aboard 8 morale after the dock is applied; the accept response lists them as `crew_morale`. Overt contracts and refused accepts cost nothing.
 
 The customs terms of the faction quirks that are not a flat share of the inspection odds (the high-security discount of `BY_THE_BOOK`, the high-security penalty of `SYNDICATE_TIES`, the Gunner terms) cannot be signed into a ship attribute and remain dormant; the rest act through `customs_evasion_mult` and `bribe_cost_mult` (see [Customs](#customs)).

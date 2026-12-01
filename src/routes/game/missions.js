@@ -5,7 +5,9 @@ import {
   MAX_REWARD_CREDITS,
   MISSION_COOLDOWN_MS,
   MISSION_LIMITS,
+  hasSpeedBonus,
   lateCutoffMs,
+  maxRewardCredits,
   underMissionLimit
 } from '../../config/missions.js';
 import { CARGO_MAX_LOTS } from '../../config/cargo.js';
@@ -150,8 +152,6 @@ const seizureSchema = {
   body: { type: 'object', required: ['claim'], additionalProperties: false, properties: { claim: customsSeizureSchema } }
 };
 
-// Speed bonuses may raise a payout to at most 125% of the offered reward.
-const MAX_BONUS_MULTIPLIER = 1.25;
 // Tolerated RTSE/meta clock skew for completion timestamps.
 const MAX_FUTURE_SKEW_MS = 60_000;
 const OVERFLOW = Symbol('credit-overflow');
@@ -213,7 +213,7 @@ const LEGACY_MESSAGE = 'Your previous mission was cancelled because the mission 
 const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
 
 // Passengers the ship carries once a mission's `berths` disembark (never below zero). A passage
-// boards its party and a survey its one surveyor; a gather or charting mission boards no one.
+// boards its party and a survey its one surveyor; a gather, charting or convoy escort mission boards no one.
 const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
 
 const isGather = (offer) => offer.type === 'MISSION_TYPE_GATHER';
@@ -710,8 +710,13 @@ export default async function missionsRoutes(fastify) {
         const captain = await awardCaptainXp(tx, ship.captain, missionXp(active.offer, claim), { missionCompleted: true, traits: ship.traits });
         // Morale and seniority follow the settlement; the token below carries the crew as it now stands.
         // The speed bonus is earned when the claim paid above the offered reward, not counting the clean
-        // covert bonus the engine adds after the speed and late terms.
+        // covert bonus the engine adds after the speed and late terms. A type without one cannot earn it,
+        // so only a late (reduced) payout counts as missing it.
         const cleanBonus = covert && !claim.wasDetected && bribe === 0 ? active.offer.clandestine_bonus_credits ?? 0 : 0;
+        const paid = claim.rewardCredits - cleanBonus;
+        const speedBonus = hasSpeedBonus(active.offer.type)
+          ? paid > active.offer.reward_credits
+          : paid < active.offer.reward_credits ? false : undefined;
         // The standing changes the pilot just made, for the crew's partisan morale (their loyalties to those
         // factions): the sponsor's gain or loss, and the rival's harm when the covert run was detected. A covert
         // run completed undetected moves the crew half as much.
@@ -720,7 +725,7 @@ export default async function missionsRoutes(fastify) {
           ...(harmsRival ? [{ factionId: active.offer.opposed_faction_id, delta: -Math.abs(withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew)) }] : [])
         ];
         const settledCrew = await recordCrewSettlement(tx, ship, payroll, {
-          settlement: missionSettlement(active.offer, { speedBonus: claim.rewardCredits - cleanBonus > active.offer.reward_credits }),
+          settlement: missionSettlement(active.offer, { speedBonus }),
           payout, deferred, captainXp: captain.xpGained, factionDeltas, cleanCovert: covert && !claim.wasDetected
         });
         const currentShip = { ...ship, crew: settledCrew.crew };
@@ -779,8 +784,8 @@ export default async function missionsRoutes(fastify) {
     // A bribed run earns none: the engine signs no clandestine bonus for it.
     const bribed = claim.bribePaidCredits > 0;
     const cleanBonus = covert && !claim.wasDetected && !bribed ? (active.offer.clandestine_bonus_credits ?? 0) : 0;
-    if (claim.rewardCredits > Math.floor(active.offer.reward_credits * MAX_BONUS_MULTIPLIER) + cleanBonus) {
-      return reply.code(400).send({ error: 'Claim reward exceeds the maximum speed bonus.' });
+    if (claim.rewardCredits > maxRewardCredits(active.offer) + cleanBonus) {
+      return reply.code(400).send({ error: 'Claim reward exceeds the most this mission can pay.' });
     }
     // Lateness only lowers reputation, so a claim never gains more than the offer.
     if (claim.reputationChange > Math.max(0, active.offer.reputation_change)) {
