@@ -217,4 +217,19 @@ describe('GET /game/intel/pool: the dock\'s sightings', () => {
     assert.ok(!JSON.stringify(sightings).includes(pilot.id));
     await app.prisma.stationSightingRecord.deleteMany({ where: { stationEntityId: receipt.dockedEntityId } });
   });
+
+  test('never names a stealthed departure', async () => {
+    const pilot = await newPilot('Intel');
+    const receipt = dockedReceipt(pilot);
+    await app.prisma.stationSightingRecord.create({
+      data: {
+        stationEntityId: receipt.dockedEntityId, shipName: 'Hidden-Ship', captainName: 'Hidden-Captain', hullTier: 3, weaponTier: 4,
+        shieldTier: 2, isStealthed: true, undockedAt: new Date(currentHour() * HOUR_MS - 20 * 60_000)
+      }
+    });
+    const res = await pool(pilot, receipt);
+    assert.deepEqual(json(res).sightings.map((s) => s.ship_name), ['Unregistered Vessel']);
+    assert.ok(!res.body.includes('Hidden-'), res.body);
+    await app.prisma.stationSightingRecord.deleteMany({ where: { stationEntityId: receipt.dockedEntityId } });
+  });
 });

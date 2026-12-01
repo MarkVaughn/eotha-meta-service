@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import {
-  app, attestationDouble, attestationHeaders, call, closeApp, dockedReceipt, GOOD_ATTESTATION, json, keysDir, newPilot,
+  app, attestationDouble, attestationHeaders, call, closeApp, dockedReceipt, GOOD_ATTESTATION, json, keysDir, linkEmail, newPilot,
   PASSWORD, setCredits, track
 } from './helpers.js';
 import { ACCOUNT_STARTING_CREDITS } from '../src/config/auth.js';
@@ -22,8 +22,6 @@ const newDeviceId = () => randomUUID();
 const guestLogin = (deviceId, headers = attestationHeaders) =>
   app.inject({ method: 'POST', url: '/auth/guest', headers, payload: { deviceId } });
 const refresh = (refreshToken) => app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken } });
-const linkEmail = (session, payload) =>
-  app.inject({ method: 'POST', url: '/auth/link/email', headers: { authorization: `Bearer ${session.token}` }, payload });
 
 /** A guest signed in through the public endpoint, registered for cleanup. */
 async function newGuest(deviceId = newDeviceId()) {
@@ -175,10 +173,20 @@ describe('linking an email account', () => {
   });
 
   test('requires a valid access token', async () => {
-    const res = await app.inject({
-      method: 'POST', url: '/auth/link/email', payload: { email: uniqueEmail('anon'), password: PASSWORD }
-    });
+    const res = await linkEmail(undefined, { email: uniqueEmail('anon'), password: PASSWORD });
     assert.equal(res.statusCode, 401);
+  });
+
+  test('is not routed outside development, so a guest stays a guest', async () => {
+    const guest = await newGuest();
+    const res = await app.inject({
+      method: 'POST', url: '/auth/link/email', headers: { authorization: `Bearer ${guest.token}` },
+      payload: { email: uniqueEmail('off'), password: PASSWORD }
+    });
+    assert.equal(res.statusCode, 404);
+    const row = await app.prisma.player.findUnique({ where: { id: guest.player.id } });
+    assert.equal(row.isAnonymous, true);
+    assert.equal(row.credits, 0);
   });
 
   test('may rename the callsign while linking', async () => {
@@ -515,6 +523,27 @@ describe('device attestation', () => {
     assert.equal(json(res).error, 'attestation_failed');
     assert.equal(json(await login(withToken('emulator-token'))).error, 'attestation_failed');
     assert.equal(await countPlayers(), before);
+  });
+
+  test('registration is refused like login, creating no account', async () => {
+    const register = (headers) => {
+      const suffix = randomBytes(4).toString('hex');
+      return app.inject({
+        method: 'POST', url: '/auth/register', headers,
+        payload: {
+          email: `refused-${suffix}@example.test`, password: PASSWORD, callsign: `Refused-${suffix}`,
+          latitude: 1, longitude: 2, h3Index: '8828308281fffff', deviceId: 'login-test-device-id'
+        }
+      });
+    };
+    const refusedAccounts = () => app.prisma.player.count({ where: { email: { startsWith: 'refused-' } } });
+    const bare = await register({});
+    assert.equal(bare.statusCode, 403);
+    assert.equal(json(bare).error, 'attestation_required');
+    const rejected = await register(withToken('emulator-token'));
+    assert.equal(rejected.statusCode, 403);
+    assert.equal(json(rejected).error, 'attestation_failed');
+    assert.equal(await refusedAccounts(), 0);
   });
 
   test('a platform with no verifier is refused', async () => {

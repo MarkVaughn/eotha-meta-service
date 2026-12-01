@@ -4,8 +4,9 @@ import { DEVICE_ID_MAX_LENGTH, DEVICE_ID_MIN_LENGTH } from '../../config/auth.js
 export const registerSchema = {
   body: {
     type: 'object',
-    required: ['email', 'password', 'callsign', 'latitude', 'longitude', 'h3Index'],
+    required: ['email', 'password', 'callsign', 'latitude', 'longitude', 'h3Index', 'deviceId'],
     properties: {
+      deviceId: { type: 'string', minLength: DEVICE_ID_MIN_LENGTH, maxLength: DEVICE_ID_MAX_LENGTH },
       email: { type: 'string', format: 'email' },
       password: { type: 'string', minLength: 6 },
       callsign: { type: 'string', minLength: 3 },

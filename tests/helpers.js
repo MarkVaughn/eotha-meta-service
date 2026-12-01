@@ -71,6 +71,28 @@ export const attestationHeaders = {
 // Built from parts so the literal never looks like a committed credential.
 export const PASSWORD = ['correct', 'horse', 'battery', 'staple'].join('-');
 
+// Email linking is routed only in development, so its tests reach it on a server of their own, over the same
+// database and keys as the app.
+let emailLinkApp;
+async function buildEmailLinkApp() {
+  const load = async (path) => (await import(path)).default;
+  const server = (await import('fastify')).default();
+  await server.register(await load('../src/plugins/prisma.js'));
+  await server.register(await load('../src/plugins/security.js'), { keysDir });
+  await server.register(await load('../src/plugins/attestation.js'));
+  await server.register(await load('../src/plugins/identity.js'));
+  await server.register(await load('../src/routes/auth/index.js'), { prefix: '/auth', emailLink: true });
+  await server.ready();
+  return server;
+}
+
+/** POST /auth/link/email as `session` (anything with a `token`; omit it to call without one). */
+export async function linkEmail(session, payload) {
+  const server = await (emailLinkApp ??= buildEmailLinkApp());
+  const headers = session ? { authorization: `Bearer ${session.token}` } : {};
+  return server.inject({ method: 'POST', url: '/auth/link/email', headers, payload });
+}
+
 const created = [];
 
 /** Registers a player id created outside newPilot (e.g. a guest) for cleanup by closeApp. */
@@ -88,7 +110,11 @@ export async function newPilot(prefix = 'Pilot', { keepStartingCredits = false }
   const reg = await app.inject({
     method: 'POST',
     url: '/auth/register',
-    payload: { email, password: PASSWORD, callsign, latitude: 37.7749, longitude: -122.4194, h3Index: '8828308281fffff' }
+    headers: attestationHeaders,
+    payload: {
+      email, password: PASSWORD, callsign, latitude: 37.7749, longitude: -122.4194, h3Index: '8828308281fffff',
+      deviceId: 'login-test-device-id'
+    }
   });
   if (reg.statusCode !== 201) throw new Error(`register failed: ${reg.statusCode} ${reg.body}`);
   const { id } = json(reg);
@@ -360,5 +386,6 @@ export async function addCrew(pilot, overrides = {}) {
 /** Deletes the pilots created by newPilot (their rows cascade) and closes the app. */
 export async function closeApp() {
   await app.prisma.player.deleteMany({ where: { id: { in: created.splice(0) } } });
+  if (emailLinkApp) await (await emailLinkApp).close();
   await app.close();
 }

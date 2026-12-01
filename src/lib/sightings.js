@@ -1,6 +1,7 @@
 import {
   CLOAKED_STEALTH_RATING,
   INTEL_HOUR_MS,
+  MASKED_SHIP_NAME,
   MASKED_STEALTH_RATING,
   SIGHTING_DELAY_MS,
   SIGHTING_WINDOW_MS,
@@ -48,6 +49,9 @@ export async function logDeparture(tx, { ship, stationId, undockedAtMs, nowMs = 
  * The departures the engine may build `hourEpoch`'s sightings from, as it takes them: those logged at `stationId` that
  * were at least 15 minutes old when the hour began and at most 4 hours old then, newest first. Reading the log as of the
  * hour's start keeps the pool the same for the whole hour, whatever leaves the dock meanwhile.
+ *
+ * The rows also reach the pilot through GET /game/intel/pool, so a masked departure is masked here: no ship or captain
+ * name, and tier 0 (unidentified) for hull, weapons and shields. The colors it flew stay.
  */
 export async function sightingsForPool(db, stationId, hourEpoch) {
   const hourStartMs = hourEpoch * INTEL_HOUR_MS;
@@ -61,11 +65,11 @@ export async function sightingsForPool(db, stationId, hourEpoch) {
   });
   return rows.map((row) => ({
     sighting_id: row.id,
-    ship_name: row.shipName,
-    captain_name: row.captainName,
-    hull_tier: row.hullTier,
-    weapon_tier: row.weaponTier,
-    shield_tier: row.shieldTier,
+    ship_name: row.isStealthed ? MASKED_SHIP_NAME : row.shipName,
+    captain_name: row.isStealthed ? '' : row.captainName,
+    hull_tier: row.isStealthed ? 0 : row.hullTier,
+    weapon_tier: row.isStealthed ? 0 : row.weaponTier,
+    shield_tier: row.isStealthed ? 0 : row.shieldTier,
     flying_colors: row.flyingColors ?? '',
     is_stealthed: row.isStealthed,
     undocked_at_ms: row.undockedAt.getTime()

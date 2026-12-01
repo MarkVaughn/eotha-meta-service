@@ -237,8 +237,11 @@ describe('Sign in with Google: new and returning players', () => {
   test('a Google sign-in never attaches itself to an existing player by matching email', async () => {
     const email = `${randomUUID()}@gmail.example.test`;
     const existing = await app.inject({
-      method: 'POST', url: '/auth/register',
-      payload: { email, password: 'correct-horse-battery', callsign: `Reg-${randomBytes(4).toString('hex')}`, latitude: 1, longitude: 2, h3Index: '8828308281fffff' }
+      method: 'POST', url: '/auth/register', headers: attestationHeaders,
+      payload: {
+        email, password: 'correct-horse-battery', callsign: `Reg-${randomBytes(4).toString('hex')}`,
+        latitude: 1, longitude: 2, h3Index: '8828308281fffff', deviceId: 'login-test-device-id'
+      }
     });
     assert.equal(existing.statusCode, 201, existing.body);
     track(json(existing).id);
