@@ -213,7 +213,7 @@ const LEGACY_MESSAGE = 'Your previous mission was cancelled because the mission 
 const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
 
 // Passengers the ship carries once a mission's `berths` disembark (never below zero). A passage
-// boards its party and a survey its one surveyor; a gather or charting mission boards no one.
+// boards its party and a survey its one surveyor; a gather, charting or convoy escort mission boards no one.
 const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
 
 const isGather = (offer) => offer.type === 'MISSION_TYPE_GATHER';

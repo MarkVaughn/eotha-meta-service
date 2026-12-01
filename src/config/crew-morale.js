@@ -70,7 +70,7 @@ export function moraleAfterCappedGain(member, raw, cap) {
 // What a settlement is, for the utilization predicates: a mission (`{ kind, type, distanceHexes,
 // requiredBerths, covert, reputationChange, factionId, sponsorFactionId, opposedFactionId, speedBonus }`,
 // from its signed offer and claim: `sponsorFactionId` is the faction the mission is for, `opposedFactionId`
-// the one a covert mission works against, `speedBonus` whether the claim was paid above the offer), a cargo
+// the one a covert mission works against, `speedBonus` as `missionSettlement` in lib/crew.js sets it), a cargo
 // sale (an ore sale) or a chart sale
 // (`{ kind, chart: 'PLANET' | 'SYSTEM' }`).
 export const SETTLEMENT = Object.freeze({
