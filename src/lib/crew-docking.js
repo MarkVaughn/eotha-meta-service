@@ -6,7 +6,7 @@ import {
   SHORE_LEAVE_GRACE_MS, SHORE_LEAVE_OUTPOST_GAIN, SHORE_LEAVE_STATION_GAIN, effectiveMorale, inHomeSpace
 } from '../config/crew.js';
 import { moraleAfterCappedGain, moraleAfterLoss, restedMoraleCap } from '../config/crew-morale.js';
-import { activeCrewOf, standbyCrewOf } from './crew.js';
+import { activeCrewOf, removeCrew, standbyCrewOf } from './crew.js';
 
 // The fatigue intervals `ms` of flight amounts to for `member`. A HOME_BOUND one tires faster (its
 // `awayFatigueMult` on the flight time) while the dock it ends at, the one governed by
@@ -55,7 +55,7 @@ export async function recordFlakyDeparture(tx, ship, receipt, nowMs, docking) {
   }
   if (departed.length) {
     const ids = departed.map((m) => m.id);
-    await tx.crewMember.deleteMany({ where: { id: { in: ids } } });
+    await removeCrew(tx, ship.playerId, ids);
     const charged = (docking?.effects ?? []).filter((effect) => ids.includes(effect.crewId) && effect.stipendPaid);
     const refund = charged.reduce((sum, effect) => sum + effect.stipendCredits, 0);
     // These amounts were deducted moments ago in this same transaction, so refund cannot overflow.
@@ -143,7 +143,7 @@ export async function recordCrewDock(tx, ship, receipt, {
           }
         }
         if (!saved) {
-          await tx.crewMember.delete({ where: { id: member.id } });
+          await removeCrew(tx, ship.playerId, [member.id]);
           departed.push(member.id);
           effects.push({ ...effect, morale: 0, departed: true });
           continue;

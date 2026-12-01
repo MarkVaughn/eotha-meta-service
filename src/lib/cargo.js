@@ -195,7 +195,8 @@ const uuid = { type: 'string', pattern: DOCKED_ENTITY_ID_PATTERN };
 
 // The factions a lot's origin may name: the three, or `independent` for free space. Empty is a lot from before
 // provenance, which the engine signs as a zero length prefix.
-const ORIGIN_FACTION_IDS = ['', 'alpha', 'beta', 'gamma', 'independent'];
+export const ORIGIN_FACTION_IDS = Object.freeze(['', 'alpha', 'beta', 'gamma', 'independent']);
+export const CARGO_LOT_RESOURCE_TYPE_MAX_LENGTH = 32;
 
 // A `CargoLot` (eotha-contracts `rtse/v1/cargo.proto`) as proto-JSON. Proto-JSON may omit a field
 // holding its zero value, so purity and each provenance field default to it. `customsStatus` is an open string: a
@@ -205,12 +206,12 @@ export const cargoLotSchema = {
   additionalProperties: false,
   required: ['resourceType', 'unitsMilli', 'grade'],
   properties: {
-    resourceType: { type: 'string', minLength: 1, maxLength: 32 },
+    resourceType: { type: 'string', minLength: 1, maxLength: CARGO_LOT_RESOURCE_TYPE_MAX_LENGTH },
     unitsMilli: uint32,
     grade: { type: 'integer', minimum: 1, maximum: 5 },
     purityBp: { type: 'integer', minimum: 0, maximum: 10_000, default: 0 },
     originSystemH3: { type: 'string', pattern: `^$|${H3_PATTERN}`, default: '' },
-    originFactionId: { type: 'string', enum: ORIGIN_FACTION_IDS, default: '' },
+    originFactionId: { type: 'string', enum: [...ORIGIN_FACTION_IDS], default: '' },
     customsStatus: { type: 'string', maxLength: 64, default: '' }
   }
 };

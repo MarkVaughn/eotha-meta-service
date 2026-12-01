@@ -3,6 +3,7 @@ import { CARGO_MAX_LOTS } from '../../config/cargo.js';
 import { MAX_CREW_MORALE } from '../../config/crew.js';
 import { addSeniorityXp, moraleBand } from '../../config/crew-morale.js';
 import {
+  CREW_MANIFEST_CLOCK_SKEW_MS,
   EXPEDITION_MAX_CREW,
   EXPEDITION_MAX_FUTURE_SKEW_MS,
   EXPEDITION_MAX_ID_LENGTH,
@@ -14,7 +15,9 @@ import { H3_PATTERN } from '../../config/patterns.js';
 import { awardCaptainXp } from '../../lib/captain.js';
 import { currentLease, toStoredLots, cargoLotSchema } from '../../lib/cargo.js';
 import { activeCrewOf, deductCrewRevenueShare } from '../../lib/crew.js';
-import { awayTeamClaimNonceKey, verifyAwayTeamClaim } from '../../lib/expedition.js';
+import { buildCrewManifest, signCrewManifest } from '../../lib/crew-manifest.js';
+import { awayTeamClaimIsAuthentic, awayTeamClaimNonceKey, awayTeamClaimProblem, normalizeAwayTeamClaim } from '../../lib/expedition.js';
+import { lastExpeditionResult, recordExpeditionRefusal } from '../../lib/expedition-results.js';
 import { LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 
@@ -24,8 +27,11 @@ const NONCE_B64_PATTERN = '^[A-Za-z0-9+/]{22}==$';
 const SIGNATURE_B64_PATTERN = '^[A-Za-z0-9+/]{86}==$';
 
 // The `claim` of a request body: an `AwayTeamClaim` (eotha-contracts `rtse/v1/expedition.proto`) as camelCase
-// proto-JSON, which omits a field holding its zero value. The shape is checked here and the bounds and the signature by
-// `verifyAwayTeamClaim`. A crew state's `classId` and `rankId` are display only: allowed, never read.
+// proto-JSON, which omits a field holding its zero value. This schema only decides how a claim the engine did not sign
+// for this pilot is refused (400 for a body that is not the shape of a claim, 403 otherwise): the route attaches its
+// verdict instead of stopping on it, because an authentic claim is judged on its signed fields alone
+// (`normalizeAwayTeamClaim`, `awayTeamClaimProblem`). A crew state's `classId` and `rankId` are display only: allowed,
+// never read.
 const awayTeamClaimSchema = {
   type: 'object',
   additionalProperties: false,
@@ -85,6 +91,16 @@ async function expeditionFactions(tx, playerId, missionId) {
   return { sponsorId: missionFaction(held.offer), rivalId: held.offer.opposed_faction_id || null };
 }
 
+// What a claim that is recorded as refused for good is answered with, the first time and on every repeat.
+const refusalOf = (refusal, replayed) => ({
+  error: 'The away team claim is authentic but can never be settled. It is recorded as an expedition result and applies nothing.',
+  code: 'away_team_claim_unsettleable',
+  problem: refusal.problem,
+  recorded: true,
+  recorded_at: refusal.createdAt.toISOString(),
+  replayed
+});
+
 // What a replayed claim is answered with: the first settlement, as its record kept it.
 const settlementOf = (record) => ({
   expedition_id: record.id,
@@ -97,31 +113,102 @@ const settlementOf = (record) => ({
 });
 
 /**
- * Settles an away-team expedition: the engine's signed AwayTeamClaim becomes credits, experience, morale, trauma, cargo
- * and standing in one transaction under the pilot's lock, once per claim nonce. A replay changes nothing and is
- * refused with the first settlement.
+ * The two ends of an away-team expedition this service holds. Before the landing it signs the pilot's crew manifest,
+ * which tells the engine who the crew are and which expedition result this service recorded last. After it, it settles
+ * the engine's signed AwayTeamClaim: credits, experience, morale, trauma, cargo and standing in one transaction under
+ * the pilot's lock, once per claim nonce. A replay changes nothing and is refused with the first result.
+ *
+ * Which claims count as a recorded result (eotha-contracts 1.22.0, `AwayCrewManifest.last_claim_nonce`):
+ *   - Only an authentic claim is ever recorded or has its nonce consumed: one whose signature verifies under the claim
+ *     key and whose pilot is the caller. A forged or foreign copy does neither.
+ *   - A settled claim is recorded (`ExpeditionRecord`).
+ *   - An authentic claim that can never be settled (a signed field out of bounds) is recorded too, with nothing
+ *     applied (`ExpeditionRefusal`), so a pilot is never stuck behind a result this service will not settle.
+ *   - A refusal that is transient or that the client can induce (a claim dated ahead of this clock, crew not aboard or
+ *     still traumatized, a full hold, a balance at the cap) records nothing and consumes nothing: the claim's crew
+ *     effects are never skipped that way, and the claim can be relayed again.
+ *   - The exception is a member permanently removed from the pilot's roster (`DepartedCrew`): a claim naming one is
+ *     settled and recorded for the members who remain, and what it holds for that member is discarded.
  */
 export default async function expeditionRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
-  fastify.post('/expeditions/settle', { schema: settleSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
-    const { claim } = request.body;
+  // Signs the crew manifest the client presents to the engine with CLIENT_INTENT_INITIATE_EXPEDITION: the crew aboard
+  // the pilot's active ship who are fit to land, as they stand now, the captain's level and the nonce of the last
+  // expedition result recorded for the pilot. Each call signs a fresh one (a new nonce, five minutes to live), read
+  // under the pilot's lock so it never shows half of a settlement.
+  fastify.post('/expeditions/crew-manifest', async (request, reply) => {
+    // The engine verifies a manifest against the meta-service keys it is provisioned with, the voucher key ring: one
+    // key signs both records, each under its own domain.
+    const key = fastify.intelVoucherKey;
+    if (!key) {
+      return reply.code(503).send({ error: 'This service cannot sign crew manifests.', code: 'crew_manifest_key_not_configured' });
+    }
+    const playerId = request.user.sub;
+    const { ship, last, nowMs } = await prisma.$transaction(async (tx) => {
+      const locked = await lockActiveShip(tx, request.user);
+      return { ship: locked, last: await lastExpeditionResult(tx, playerId), nowMs: Date.now() };
+    });
+    // The engine refuses a manifest issued less than the clock skew allowance after the pilot's last expedition ended,
+    // so none is signed before then: the client waits and asks again.
+    const notBeforeMs = last ? last.completedAt.getTime() + CREW_MANIFEST_CLOCK_SKEW_MS : 0;
+    if (nowMs < notBeforeMs) {
+      return reply.code(409).send({
+        error: 'The last expedition ended too recently for a new crew manifest.',
+        code: 'crew_manifest_too_soon',
+        not_before_ms: notBeforeMs,
+        retry_after_ms: notBeforeMs - nowMs
+      });
+    }
+    const manifest = buildCrewManifest({
+      issuerKeyId: key.keyId,
+      pilotId: playerId,
+      ship,
+      lastClaimNonce: last ? Buffer.from(last.nonceHex, 'hex') : Buffer.alloc(0),
+      nowMs
+    });
+    return { manifest: signCrewManifest(key, manifest) };
+  });
+
+  fastify.post('/expeditions/settle', { schema: settleSchema, attachValidation: true, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const nowMs = Date.now();
 
-    // Stateless checks first, so a refused claim touches nothing.
-    if (claim.pilotId !== playerId || !verifyAwayTeamClaim(claim, fastify.claimKey.key)) {
+    // Stateless checks first, so a refused claim touches nothing. The claim is read from its signed fields alone, so
+    // nothing the client adds to or respells in the JSON decides what happens to an authentic claim.
+    const claim = normalizeAwayTeamClaim(request.body?.claim);
+    if (!claim || claim.pilotId !== playerId || !awayTeamClaimIsAuthentic(claim, fastify.claimKey.key)) {
+      if (request.validationError) throw request.validationError;
       return reply.code(403).send({ error: 'The away team claim is not valid for this pilot.', code: 'away_team_claim_invalid' });
     }
-    if (claim.completedAtMs > nowMs + EXPEDITION_MAX_FUTURE_SKEW_MS) {
-      return reply.code(400).send({ error: 'The away team claim is dated in the future.', code: 'away_team_claim_from_future' });
+    // The engine's clock may only be ahead of ours for a while, so this is not a refusal for good and records nothing.
+    // It also keeps every recorded result's end time at or below now plus the skew.
+    if (claim.completedAtMs > BigInt(nowMs + EXPEDITION_MAX_FUTURE_SKEW_MS)) {
+      return reply.code(400).send({ error: 'The away team claim is dated in the future.', code: 'away_team_claim_from_future', recorded: false });
     }
-    // ExpeditionRecord keeps the gross as a 32-bit Int, as the balance is; a claim beyond it could never be credited.
-    if (claim.rewardCredits > MAX_REWARD_CREDITS) {
-      return reply.code(409).send({ error: 'The expedition would overflow the credit balance.', code: 'credit_overflow' });
-    }
+    const completedAt = new Date(Number(claim.completedAtMs));
     const nonceHex = awayTeamClaimNonceKey(claim);
+
+    // An authentic claim with a signed field out of bounds can never be settled, whoever relays it and whenever:
+    // nothing of it is applied, and it is recorded so it still counts as the pilot's expedition result.
+    // ExpeditionRecord keeps the gross as a 32-bit Int, as the balance is; a claim beyond it could never be credited.
+    const problem = awayTeamClaimProblem(claim)
+      ?? (claim.rewardCredits > MAX_REWARD_CREDITS ? 'rewardCredits is above the credit cap' : null);
+    if (problem) {
+      const refused = await recordExpeditionRefusal(prisma, { playerId, nonceHex, completedAt, problem });
+      if (refused.settled) {
+        return reply.code(409).send({
+          error: 'This away team claim was already settled.',
+          code: 'away_team_claim_replayed',
+          ...settlementOf(refused.settled),
+          recorded: true,
+          replayed: true
+        });
+      }
+      request.log.warn({ nonceHex, problem }, 'An authentic away team claim can never be settled; recorded as refused.');
+      return reply.code(409).send(refusalOf(refused.refusal, refused.replayed));
+    }
 
     let outcome;
     try {
@@ -130,24 +217,34 @@ export default async function expeditionRoutes(fastify) {
         // The pilot lock serialises this lookup with every other apply of the pilot's, so a nonce is applied once.
         const previous = await tx.expeditionRecord.findUnique({ where: { nonceHex } });
         if (previous) return { replayed: previous };
+        // A nonce recorded as refused for good is consumed: it is answered with that refusal, never settled later.
+        const refusedBefore = await tx.expeditionRefusal.findUnique({ where: { nonceHex } });
+        if (refusedBefore) return { refusedBefore };
 
-        // The engine cannot know who is aboard or injured, so the away team is checked here: every member the claim
-        // names must be active crew of this ship and not still incapacitated by an earlier trauma. One that is not
-        // refuses the claim whole, which stays redeemable should the roster change back.
+        // The engine knows who is aboard and fit only from a crew manifest, which a client may not send yet and which
+        // is a snapshot from before the landing, so the away team is checked here: every member the claim names must
+        // be active crew of this ship and not still incapacitated by an earlier trauma, or have been permanently
+        // removed from this pilot's roster. A removed member cannot come back, so the claim settles for the others
+        // and what it holds for that member is discarded. Any other mismatch refuses the claim whole and records
+        // nothing: the roster can change back, and standing a hurt member down does not shed what the claim does to them.
         const aboard = new Map(ship.crew.map((member) => [member.id, member]));
-        const notAboard = claim.crewStates.filter((state) => !aboard.has(state.crewId)).map((state) => state.crewId);
+        const missing = claim.crewStates.filter((state) => !aboard.has(state.crewId)).map((state) => state.crewId);
+        const departed = new Set(missing.length > 0
+          ? (await tx.departedCrew.findMany({ where: { playerId, crewId: { in: missing } } })).map((row) => row.crewId)
+          : []);
+        const notAboard = missing.filter((crewId) => !departed.has(crewId));
         if (notAboard.length > 0) {
           return {
             refusal: { error: 'The away team names crew who are not active crew of this ship.', code: 'away_team_crew_not_aboard', crew_ids: notAboard }
           };
         }
-        const traumatized = claim.crewStates.filter((state) => aboard.get(state.crewId).traumaUntil?.getTime() > nowMs).map((state) => state.crewId);
+        const team = claim.crewStates.filter((state) => aboard.has(state.crewId));
+        const traumatized = team.filter((state) => aboard.get(state.crewId).traumaUntil?.getTime() > nowMs).map((state) => state.crewId);
         if (traumatized.length > 0) {
           return {
             refusal: { error: 'The away team names crew who are still recovering from trauma.', code: 'away_team_crew_traumatized', crew_ids: traumatized }
           };
         }
-        const team = claim.crewStates;
 
         // The recovered lots join the pilot's current hold, which the lease token carries and so keeps small.
         const lots = toStoredLots(claim.recoveredLots);
@@ -233,7 +330,7 @@ export default async function expeditionRoutes(fastify) {
             sponsorRepChange: claim.sponsorReputationDelta,
             rivalRepChange: claim.rivalReputationDelta,
             nonceHex,
-            completedAt: new Date(claim.completedAtMs)
+            completedAt
           }
         });
 
@@ -255,21 +352,24 @@ export default async function expeditionRoutes(fastify) {
               : null,
             recovered_lots: lots.length,
             lots: held?.lots ?? [],
+            recorded: true,
             replayed: false
           }
         };
       });
     } catch (err) {
       if (err !== OVERFLOW) throw err;
-      return reply.code(409).send({ error: 'The expedition would overflow the credit balance.', code: 'credit_overflow' });
+      return reply.code(409).send({ error: 'The expedition would overflow the credit balance.', code: 'credit_overflow', recorded: false });
     }
 
-    if (outcome.refusal) return reply.code(409).send(outcome.refusal);
+    if (outcome.refusal) return reply.code(409).send({ ...outcome.refusal, recorded: false });
+    if (outcome.refusedBefore) return reply.code(409).send(refusalOf(outcome.refusedBefore, true));
     if (outcome.replayed) {
       return reply.code(409).send({
         error: 'This away team claim was already settled.',
         code: 'away_team_claim_replayed',
         ...settlementOf(outcome.replayed),
+        recorded: true,
         replayed: true
       });
     }

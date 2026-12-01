@@ -3,6 +3,7 @@
 // same people and refreshing cannot reroll them; only the availability is the pilot's own.
 import { createHash } from 'node:crypto';
 import {
+  AVERAGE_CREW_LUCK,
   CREW_BOARD_OFFER_COUNT,
   CREW_BOARD_WINDOW_MS,
   CREW_CLASS_IDS,
@@ -10,6 +11,7 @@ import {
   CREW_LOYALTY_BETA_ORIGIN,
   CREW_LOYALTY_GAMMA_ORIGIN,
   CREW_LOYALTY_INDEPENDENT_ORIGIN,
+  CREW_LUCK_DEVIATION,
   CREW_REP_REQ_SCORE,
   CREW_WAGE_SHARE_BP,
   HOME_FACTION_WEIGHTS,
@@ -99,6 +101,14 @@ export function rollLoyalty(seed, stationFactionId = '') {
 }
 
 /**
+ * The base luck of a candidate: AVERAGE_CREW_LUCK moved up by one draw of 0..CREW_LUCK_DEVIATION and down by
+ * another, so it lies within CREW_LUCK_DEVIATION of the average and most candidates sit close to it. Pure in
+ * `seed`, like the rest of the candidate.
+ */
+export const rollLuck = (seed) =>
+  AVERAGE_CREW_LUCK + roll(seed, 'luck_up', CREW_LUCK_DEVIATION + 1) - roll(seed, 'luck_down', CREW_LUCK_DEVIATION + 1);
+
+/**
  * The candidate of `slotIndex` on `stationId`'s board in the window `windowIndex`, at a station governed
  * by `stationFactionId` (the faction its docked receipt signs, `''` when independent), which seeds the
  * candidate's loyalty. The engine derives that faction from the station's system cell, so it is a fixed
@@ -114,7 +124,8 @@ export function generateCandidate(stationId, windowIndex, slotIndex, stationFact
     rank: pick(seed, 'rank', slotIndex === HUB_SLOT_INDEX ? HUB_RANK_WEIGHTS : STANDARD_RANK_WEIGHTS),
     homeFactionId: pick(seed, 'faction', HOME_FACTION_WEIGHTS),
     quirkId: pick(seed, 'quirk', QUIRK_TABLE),
-    loyalty: rollLoyalty(seed, stationFactionId)
+    loyalty: rollLoyalty(seed, stationFactionId),
+    luck: rollLuck(seed)
   };
 }
 
@@ -171,6 +182,7 @@ export function candidateView(candidate, ctx) {
     rank: candidate.rank,
     homeFactionId: candidate.homeFactionId,
     loyalty: { ...candidate.loyalty },
+    luck: candidate.luck,
     quirk: quirkView(candidate.quirkId),
     effects: classEffectsView(candidate.crewClass, candidate.rank),
     baseWageShareBp,

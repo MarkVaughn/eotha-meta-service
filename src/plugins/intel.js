@@ -7,12 +7,16 @@ import { loadVoucherKey } from '../lib/intel-voucher.js';
  * signing key, or null when INTEL_VOUCHER_PRIVATE_KEY_FILE is unset, in which case gathering any intel is refused
  * 503 before anything is charged. The pool itself needs nothing from here: the engine builds it and the client relays each
  * signed item it wants to gather (verified against the claim key, `fastify.claimKey`).
+ *
+ * The same key signs the away crew manifest of an expedition start (POST /game/expeditions/crew-manifest), under its
+ * own domain: the engine verifies both records against the one key ring it is provisioned with, so without the key
+ * that route answers 503 too.
  */
 async function intelPlugin(fastify, opts) {
   const voucherKey = opts.voucherKey !== undefined ? opts.voucherKey
     : loadVoucherKey({ keyFile: env.INTEL_VOUCHER_PRIVATE_KEY_FILE, keyId: env.INTEL_VOUCHER_KEY_ID });
   if (!voucherKey) {
-    fastify.log.warn('INTEL_VOUCHER_PRIVATE_KEY_FILE is not set: gathering any intel is refused 503 intel_voucher_key_not_configured.');
+    fastify.log.warn('INTEL_VOUCHER_PRIVATE_KEY_FILE is not set: gathering any intel is refused 503 intel_voucher_key_not_configured and crew manifests 503 crew_manifest_key_not_configured.');
   }
   fastify.decorate('intelVoucherKey', voucherKey);
 }

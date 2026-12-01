@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
 import {
   AWAY_TEAM_CLAIM_DOMAIN,
+  awayTeamClaimIsAuthentic,
   awayTeamClaimNonceKey,
   awayTeamClaimProblem,
   canonicalAwayTeamClaimPayload,
-  verifyAwayTeamClaim
+  normalizeAwayTeamClaim
 } from '../src/lib/expedition.js';
 import { EXPEDITION_MAX_CREW } from '../src/config/expedition.js';
 import { CARGO_MAX_LOTS } from '../src/config/cargo.js';
@@ -114,10 +115,16 @@ const emptyClaim = (overrides = {}) => ({
   ...overrides
 });
 
+// What the settle route asks of a relayed claim: signed fields read strictly, authentic, and within bounds.
+const settleable = (claim, key) => {
+  const normal = normalizeAwayTeamClaim(claim);
+  return awayTeamClaimIsAuthentic(normal, key) && awayTeamClaimProblem(normal) === null;
+};
+
 // A claim the vector key signs, for tampering and bounds cases that no fixed signature covers.
 const resign = (claim) => ({ ...claim, signature: sign(null, canonicalAwayTeamClaimPayload(claim), vectorKey).toString('base64') });
 
-describe('away team claim verifier', () => {
+describe('away team claim signature', () => {
   test('canonical payload and signature match the eotha-contracts vectors', () => {
     const payload = canonicalAwayTeamClaimPayload(vectorClaim());
     assert.equal(payload.length, 297);
@@ -126,7 +133,7 @@ describe('away team claim verifier', () => {
     assert.equal(payload.subarray(0, 24).toString('ascii'), 'EOTHA_AWAY_TEAM_CLAIM_V1');
     assert.equal(sign(null, payload, vectorKey).toString('base64'), VECTOR_SIGNATURE);
     assert.equal(awayTeamClaimProblem(vectorClaim()), null);
-    assert.equal(verifyAwayTeamClaim(vectorClaim(), publicKey), true);
+    assert.equal(settleable(vectorClaim(), publicKey), true);
   });
 
   test('an aborted free-roam claim with empty strings and no lots matches its vector', () => {
@@ -134,19 +141,19 @@ describe('away team claim verifier', () => {
     assert.equal(payload.length, 167);
     assert.equal(payload.toString('hex'), EMPTY_VECTOR_HEX);
     assert.equal(sign(null, payload, vectorKey).toString('base64'), EMPTY_SIGNATURE);
-    assert.equal(verifyAwayTeamClaim(emptyClaim(), publicKey), true);
+    assert.equal(settleable(emptyClaim(), publicKey), true);
     // Spelling the defaults out signs the same bytes.
     const explicit = emptyClaim({ missionId: '', rewardCredits: 0, captainXp: 0, recoveredLots: [], completedAtMs: '1791811012345' });
     assert.equal(canonicalAwayTeamClaimPayload(explicit).toString('hex'), EMPTY_VECTOR_HEX);
-    assert.equal(verifyAwayTeamClaim(explicit, publicKey), true);
-    assert.equal(verifyAwayTeamClaim(emptyClaim({ signature: VECTOR_SIGNATURE }), publicKey), false);
+    assert.equal(settleable(explicit, publicKey), true);
+    assert.equal(settleable(emptyClaim({ signature: VECTOR_SIGNATURE }), publicKey), false);
   });
 
   test('class and rank are display only: relabelling a member leaves the signature valid', () => {
     const claim = vectorClaim();
     const relabelled = { ...claim, crewStates: claim.crewStates.map((m) => ({ ...m, classId: 'DOCTOR', rankId: 'MASTER' })) };
     assert.equal(canonicalAwayTeamClaimPayload(relabelled).toString('hex'), VECTOR_HEX);
-    assert.equal(verifyAwayTeamClaim(relabelled, publicKey), true);
+    assert.equal(settleable(relabelled, publicKey), true);
   });
 
   test('flipping any signed field breaks verification', () => {
@@ -165,7 +172,7 @@ describe('away team claim verifier', () => {
       completedAtMs: 1791811012344
     };
     for (const [field, value] of Object.entries(tampered)) {
-      assert.equal(verifyAwayTeamClaim({ ...claim, [field]: value }, publicKey), false, field);
+      assert.equal(settleable({ ...claim, [field]: value }, publicKey), false, field);
     }
     const withCrew = (index, change) => ({
       ...claim,
@@ -179,7 +186,7 @@ describe('away team claim verifier', () => {
       [1, { sufferedTrauma: false, traumaType: '' }],
       [1, { traumaType: 'HYPOTHERMIA' }]
     ]) {
-      assert.equal(verifyAwayTeamClaim(withCrew(index, change), publicKey), false, JSON.stringify(change));
+      assert.equal(settleable(withCrew(index, change), publicKey), false, JSON.stringify(change));
     }
     const [lot] = claim.recoveredLots;
     for (const change of [
@@ -191,13 +198,13 @@ describe('away team claim verifier', () => {
       { originFactionId: 'alpha' },
       { customsStatus: 'UNLICENSED_POACHED' }
     ]) {
-      assert.equal(verifyAwayTeamClaim({ ...claim, recoveredLots: [{ ...lot, ...change }] }, publicKey), false, JSON.stringify(change));
+      assert.equal(settleable({ ...claim, recoveredLots: [{ ...lot, ...change }] }, publicKey), false, JSON.stringify(change));
     }
     // A dropped or added entry changes the signed counts.
-    assert.equal(verifyAwayTeamClaim({ ...claim, crewStates: [claim.crewStates[0]] }, publicKey), false);
-    assert.equal(verifyAwayTeamClaim({ ...claim, recoveredLots: [] }, publicKey), false);
-    assert.equal(verifyAwayTeamClaim({ ...claim, recoveredLots: [lot, lot] }, publicKey), false);
-    assert.equal(verifyAwayTeamClaim({ ...claim, nonce: Buffer.alloc(16, 0xcc).toString('base64') }, publicKey), false);
+    assert.equal(settleable({ ...claim, crewStates: [claim.crewStates[0]] }, publicKey), false);
+    assert.equal(settleable({ ...claim, recoveredLots: [] }, publicKey), false);
+    assert.equal(settleable({ ...claim, recoveredLots: [lot, lot] }, publicKey), false);
+    assert.equal(settleable({ ...claim, nonce: Buffer.alloc(16, 0xcc).toString('base64') }, publicKey), false);
   });
 
   test("another record's domain never verifies as an away team claim", () => {
@@ -205,26 +212,26 @@ describe('away team claim verifier', () => {
     const otherDomain = Buffer.concat([Buffer.from('EOTHA_MISSION_CLAIM_V1\0\0', 'ascii'), payload.subarray(24)]);
     assert.equal(otherDomain.length, payload.length);
     const signed = { ...vectorClaim(), signature: sign(null, otherDomain, vectorKey).toString('base64') };
-    assert.equal(verifyAwayTeamClaim(signed, publicKey), false);
+    assert.equal(settleable(signed, publicKey), false);
     // The same body signed under the right domain does verify, so only the domain differed.
-    assert.equal(verifyAwayTeamClaim(resign(vectorClaim()), publicKey), true);
+    assert.equal(settleable(resign(vectorClaim()), publicKey), true);
   });
 
   test('a signature by another key is refused', () => {
     const other = generateKeyPairSync('ed25519');
-    assert.equal(verifyAwayTeamClaim(vectorClaim(), other.publicKey), false);
-    assert.equal(verifyAwayTeamClaim(vectorClaim(), undefined), false);
+    assert.equal(settleable(vectorClaim(), other.publicKey), false);
+    assert.equal(settleable(vectorClaim(), undefined), false);
   });
 
   test('a malformed claim is refused and never throws', () => {
     for (const claim of [undefined, null, 'claim', 42, [], {}]) {
-      assert.equal(verifyAwayTeamClaim(claim, publicKey), false);
+      assert.equal(settleable(claim, publicKey), false);
     }
     for (const signature of [undefined, '', 'AAAA', VECTOR_SIGNATURE.slice(0, -4) + 'AAAA', Buffer.alloc(63).toString('base64'), 7]) {
-      assert.equal(verifyAwayTeamClaim(vectorClaim({ signature }), publicKey), false);
+      assert.equal(settleable(vectorClaim({ signature }), publicKey), false);
     }
     for (const nonce of [undefined, '', 'AAAA', Buffer.alloc(15, 0xcd).toString('base64'), Buffer.alloc(17, 0xcd).toString('base64')]) {
-      assert.equal(verifyAwayTeamClaim(vectorClaim({ nonce }), publicKey), false);
+      assert.equal(settleable(vectorClaim({ nonce }), publicKey), false);
     }
     assert.throws(() => canonicalAwayTeamClaimPayload(vectorClaim({ nonce: 'AAAA' })));
   });
@@ -234,31 +241,30 @@ describe('away team claim verifier', () => {
   });
 });
 
-// Bounds apply before the signature is looked at, so a case the encoder can express is signed by the real key: only
-// the bounds stop it. A value the layout cannot hold at all (a negative u32, say) cannot be signed, and is refused too.
+// A case the encoder can express is signed by the real key, so only the bounds stop it. A value the layout cannot hold at all (a negative u32, say) cannot be signed, and is refused too.
 describe('away team claim bounds', () => {
   const refused = (claim, message) => {
     assert.match(awayTeamClaimProblem(claim), message);
-    assert.equal(verifyAwayTeamClaim(claim, publicKey), false);
+    assert.equal(settleable(claim, publicKey), false);
     let signed;
     try {
       signed = resign(claim);
     } catch {
       return;
     }
-    assert.equal(verifyAwayTeamClaim(signed, publicKey), false);
+    assert.equal(settleable(signed, publicKey), false);
   };
   const member = (n, overrides = {}) => ({ crewId: `crew-${n}`, moraleDelta: 0, seniorityXpEarned: 0, ...overrides });
 
   test('a claim within bounds verifies when signed by the key', () => {
-    assert.equal(verifyAwayTeamClaim(resign(vectorClaim({ rewardCredits: 0xffffffff, captainXp: 0xffffffff })), publicKey), true);
-    assert.equal(verifyAwayTeamClaim(resign(vectorClaim({ completedAtMs: '18446744073709551615' })), publicKey), true);
-    assert.equal(verifyAwayTeamClaim(resign(vectorClaim({ outcomeTier: 1 })), publicKey), true);
-    assert.equal(verifyAwayTeamClaim(resign(vectorClaim({ outcomeTier: 5 })), publicKey), true);
+    assert.equal(settleable(resign(vectorClaim({ rewardCredits: 0xffffffff, captainXp: 0xffffffff })), publicKey), true);
+    assert.equal(settleable(resign(vectorClaim({ completedAtMs: '18446744073709551615' })), publicKey), true);
+    assert.equal(settleable(resign(vectorClaim({ outcomeTier: 1 })), publicKey), true);
+    assert.equal(settleable(resign(vectorClaim({ outcomeTier: 5 })), publicKey), true);
   });
 
   test('outcome tier must be 1 to 5', () => {
-    for (const outcomeTier of [0, 6, -1, 2.5, '3', undefined]) refused(vectorClaim({ outcomeTier }), /outcomeTier/);
+    for (const outcomeTier of [0, 6, -1, 2.5, undefined]) refused(vectorClaim({ outcomeTier }), /outcomeTier/);
   });
 
   test('cells and identifiers must be well formed', () => {
@@ -316,10 +322,104 @@ describe('away team claim bounds', () => {
     refused(vectorClaim({ recoveredLots: [{ ...lot, purityBp: 10001 }] }), /purityBp/);
     refused(vectorClaim({ recoveredLots: [{ ...lot, originSystemH3: 'not-a-cell' }] }), /originSystemH3/);
     refused(vectorClaim({ recoveredLots: [{ ...lot, customsStatus: 'C'.repeat(65) }] }), /customsStatus/);
+    // A recovered lot is stowed as cargo, so it is held to a stored lot's resource name and origin factions.
+    refused(vectorClaim({ recoveredLots: [{ ...lot, resourceType: 'R'.repeat(33) }] }), /resourceType/);
+    assert.equal(awayTeamClaimProblem(vectorClaim({ recoveredLots: [{ ...lot, resourceType: 'R'.repeat(32) }] })), null);
+    refused(vectorClaim({ recoveredLots: [{ ...lot, originFactionId: 'delta' }] }), /originFactionId/);
+    for (const originFactionId of ['', 'alpha', 'beta', 'gamma', 'independent']) {
+      assert.equal(awayTeamClaimProblem(vectorClaim({ recoveredLots: [{ ...lot, originFactionId }] })), null);
+    }
     // Empty provenance is a valid signed value.
     assert.equal(
-      verifyAwayTeamClaim(resign(vectorClaim({ recoveredLots: [{ resourceType: 'FERRITE', unitsMilli: 1, grade: 1 }] })), publicKey),
+      settleable(resign(vectorClaim({ recoveredLots: [{ resourceType: 'FERRITE', unitsMilli: 1, grade: 1 }] })), publicKey),
       true
     );
+  });
+});
+
+// The settle route decides what an authentic claim is from its signed fields alone, read strictly, so nothing a client
+// adds to or respells in the relayed JSON can turn a claim the engine signed into one that is refused for good.
+describe('away team claim normalisation and authenticity', () => {
+  test('reads the signed fields into one shape, defaults filled in and unsigned fields dropped', () => {
+    const normal = normalizeAwayTeamClaim({ ...vectorClaim(), note: 'unsigned' });
+    assert.deepEqual(Object.keys(normal), [
+      'pilotId', 'systemH3', 'planetId', 'siteNodeH3', 'missionId', 'outcomeTier', 'rewardCredits', 'captainXp',
+      'sponsorReputationDelta', 'rivalReputationDelta', 'crewStates', 'recoveredLots', 'completedAtMs', 'nonce', 'signature'
+    ]);
+    assert.deepEqual(normal.crewStates, [
+      { crewId: 'crew-sci', moraleDelta: 8, seniorityXpEarned: 45, sufferedTrauma: false, traumaType: '' },
+      { crewId: 'crew-eng', moraleDelta: -25, seniorityXpEarned: 20, sufferedTrauma: true, traumaType: 'RADIATION_BURNS' }
+    ]);
+    assert.equal(normal.completedAtMs, 1791811012345n);
+    assert.equal(canonicalAwayTeamClaimPayload(normal).toString('hex'), VECTOR_HEX);
+    assert.equal(awayTeamClaimProblem(normal), null);
+    assert.equal(awayTeamClaimIsAuthentic(normal, publicKey), true);
+
+    const empty = normalizeAwayTeamClaim(emptyClaim());
+    assert.equal(empty.missionId, '');
+    assert.equal(empty.rewardCredits, 0);
+    assert.deepEqual(empty.recoveredLots, []);
+    assert.equal(canonicalAwayTeamClaimPayload(empty).toString('hex'), EMPTY_VECTOR_HEX);
+    assert.equal(awayTeamClaimIsAuthentic(empty, publicKey), true);
+    // The decimal string proto-JSON writes for a uint64 is the same claim.
+    assert.equal(awayTeamClaimIsAuthentic(normalizeAwayTeamClaim(emptyClaim({ completedAtMs: '1791811012345' })), publicKey), true);
+  });
+
+  test('display-only and unknown fields never change the claim', () => {
+    const claim = vectorClaim();
+    const decorated = {
+      ...claim,
+      crewStates: claim.crewStates.map((m) => ({ ...m, classId: 'X'.repeat(500), rankId: { not: 'a string' }, extra: [1, 2] })),
+      extra: { nested: true }
+    };
+    assert.deepEqual(normalizeAwayTeamClaim(decorated), normalizeAwayTeamClaim(claim));
+  });
+
+  test('a signed field that is not exactly the type and width the layout signs is not a claim', () => {
+    const [state] = vectorClaim().crewStates;
+    const [lot] = vectorClaim().recoveredLots;
+    const malformed = [
+      undefined, null, 'claim', 42, [],
+      vectorClaim({ pilotId: 7 }),
+      vectorClaim({ planetId: { length: 1_000_000_000 } }),
+      vectorClaim({ missionId: ['mission-1'] }),
+      // The layout would write these as another integer than the JSON holds.
+      vectorClaim({ rewardCredits: 8500.5 }),
+      vectorClaim({ rewardCredits: 0x100000000 }),
+      vectorClaim({ rewardCredits: -1 }),
+      vectorClaim({ outcomeTier: 'EXPEDITION_OUTCOME_TIER_COSTLY_SUCCESS' }),
+      vectorClaim({ sponsorReputationDelta: 0x80000000 }),
+      vectorClaim({ completedAtMs: -1 }),
+      vectorClaim({ completedAtMs: '18446744073709551616' }),
+      vectorClaim({ completedAtMs: true }),
+      vectorClaim({ crewStates: 'crew-sci' }),
+      vectorClaim({ crewStates: [null] }),
+      vectorClaim({ crewStates: [{ ...state, sufferedTrauma: 1 }] }),
+      vectorClaim({ crewStates: [{ ...state, moraleDelta: 8.5 }] }),
+      vectorClaim({ recoveredLots: [{ ...lot, unitsMilli: 3000.5 }] }),
+      vectorClaim({ recoveredLots: [{ ...lot, resourceType: 5 }] }),
+      vectorClaim({ nonce: 'AAAA' }),
+      vectorClaim({ signature: 'AAAA' })
+    ];
+    for (const claim of malformed) {
+      assert.equal(normalizeAwayTeamClaim(claim), null, JSON.stringify(claim));
+      assert.equal(awayTeamClaimIsAuthentic(normalizeAwayTeamClaim(claim), publicKey), false);
+    }
+  });
+
+  test('authenticity is the signature alone: an out-of-bounds claim the key signed is authentic and still not settleable', () => {
+    const signedOutOfBounds = resign(vectorClaim({ outcomeTier: 0, rewardCredits: 0xffffffff }));
+    const normal = normalizeAwayTeamClaim(signedOutOfBounds);
+    assert.equal(awayTeamClaimIsAuthentic(normal, publicKey), true);
+    assert.match(awayTeamClaimProblem(normal), /outcomeTier/);
+
+    // The same field changed after signing is not authentic, so its bounds are never what refuses it.
+    const tampered = normalizeAwayTeamClaim(vectorClaim({ outcomeTier: 0 }));
+    assert.match(awayTeamClaimProblem(tampered), /outcomeTier/);
+    assert.equal(awayTeamClaimIsAuthentic(tampered, publicKey), false);
+    assert.equal(awayTeamClaimIsAuthentic(normalizeAwayTeamClaim(vectorClaim({ signature: EMPTY_SIGNATURE })), publicKey), false);
+    assert.equal(awayTeamClaimIsAuthentic(normal, generateKeyPairSync('ed25519').publicKey), false);
+    assert.equal(awayTeamClaimIsAuthentic(normal, undefined), false);
+    assert.equal(awayTeamClaimIsAuthentic(null, publicKey), false);
   });
 });
