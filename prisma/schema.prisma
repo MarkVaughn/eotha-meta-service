@@ -39,6 +39,7 @@ model Player {
   // Set when the pilot's ACCOUNT_STARTING_CREDITS were granted: at creation of an email or Google account, or in the
   // same statement that converted a guest by linking an account. Null for guests and dev-login pilots; never granted twice.
   accountCreditsGrantedAt DateTime?
+  npcSettlements   NpcSettlement[]
   trades       TradeTransaction[]
   activeMissions   PlayerMission[]
   missionCooldowns MissionCooldown[]
@@ -559,6 +560,30 @@ model CargoSale {
   creditedAt   DateTime @default(now())
 
   @@index([playerId, creditedAt])
+}
+
+// One row per NPC ransom, merchant purchase or merchant sale settled (src/routes/game/npc.js), keyed by the signed
+// record's nonce, so a replay is answered with the first result. A ransom is also unique per pilot and encounter. The
+// voucher of a ransom or purchase is signed again from this row each time it is asked for.
+model NpcSettlement {
+  id               String   @id @default(uuid()) @db.Uuid
+  playerId         String   @db.Uuid
+  player           Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  nonce            Bytes    @unique // NpcRansomReceipt.nonce or NpcTradeRecord.nonce (16 bytes)
+  kind             String   // RANSOM, PURCHASE or SALE
+  encounterId      String?  @db.Uuid // a ransom's encounter_id; null for a trade
+  systemH3         String   @db.VarChar(15)
+  amountCredits    Int      // debited (ransom, purchase) or the gross paid, Quartermaster bonus included (sale)
+  crewShareCredits Int      @default(0) // a sale's, so a replay answers with the same split
+  tradeId          String?  @db.Uuid
+  leaseId          String?  @db.Uuid
+  seq              BigInt?
+  items            Json?    // the lots traded, as signed (stored form)
+  settledAtMs      BigInt   // this service's clock at settlement, as the voucher signs it
+  createdAt        DateTime @default(now())
+
+  @@unique([playerId, encounterId])
+  @@index([playerId, createdAt])
 }
 
 model PlanetChart {
