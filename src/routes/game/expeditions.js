@@ -79,6 +79,9 @@ const settleSchema = {
 
 const OVERFLOW = Symbol('credit-overflow');
 
+// The `problem` of a claim for a site the pilot has a settled expedition at.
+const SITE_ALREADY_LANDED = 'siteNodeH3 names a site this pilot has already landed';
+
 const clampMorale = (morale) => Math.min(MAX_CREW_MORALE, Math.max(0, morale));
 
 // The sponsor and rival of an expedition: those of the mission it was flown for, as the pilot still holds it. A
@@ -116,14 +119,16 @@ const settlementOf = (record) => ({
  * The two ends of an away-team expedition this service holds. Before the landing it signs the pilot's crew manifest,
  * which tells the engine who the crew are and which expedition result this service recorded last. After it, it settles
  * the engine's signed AwayTeamClaim: credits, experience, morale, trauma, cargo and standing in one transaction under
- * the pilot's lock, once per claim nonce. A replay changes nothing and is refused with the first result.
+ * the pilot's lock, once per claim nonce and once per site for each pilot. A replay changes nothing and is refused with
+ * the first result.
  *
  * Which claims count as a recorded result (eotha-contracts 1.22.0, `AwayCrewManifest.last_claim_nonce`):
  *   - Only an authentic claim is ever recorded or has its nonce consumed: one whose signature verifies under the claim
  *     key and whose pilot is the caller. A forged or foreign copy does neither.
  *   - A settled claim is recorded (`ExpeditionRecord`).
- *   - An authentic claim that can never be settled (a signed field out of bounds) is recorded too, with nothing
- *     applied (`ExpeditionRefusal`), so a pilot is never stuck behind a result this service will not settle.
+ *   - An authentic claim that can never be settled (a signed field out of bounds, or a site this pilot already has a
+ *     settled expedition at) is recorded too, with nothing applied (`ExpeditionRefusal`), so a pilot is never stuck
+ *     behind a result this service will not settle.
  *   - A refusal that is transient or that the client can induce (a claim dated ahead of this clock, crew not aboard or
  *     still traumatized, a full hold, a balance at the cap) records nothing and consumes nothing: the claim's crew
  *     effects are never skipped that way, and the claim can be relayed again.
@@ -219,7 +224,16 @@ export default async function expeditionRoutes(fastify) {
         if (previous) return { replayed: previous };
         // A nonce recorded as refused for good is consumed: it is answered with that refusal, never settled later.
         const refusedBefore = await tx.expeditionRefusal.findUnique({ where: { nonceHex } });
-        if (refusedBefore) return { refusedBefore };
+        if (refusedBefore) return { refusedForGood: refusedBefore, replayed: true };
+
+        // A site is landed once per pilot. A settled record is never withdrawn, so this claim can never be settled:
+        // it is judged before anything transient and recorded as refused, with nothing applied.
+        const { systemH3, planetId, siteNodeH3 } = claim;
+        const landed = await tx.expeditionRecord.findFirst({ where: { playerId, systemH3, planetId, siteNodeH3 }, select: { id: true } });
+        if (landed) {
+          const refusal = await tx.expeditionRefusal.create({ data: { playerId, nonceHex, completedAt, problem: SITE_ALREADY_LANDED } });
+          return { refusedForGood: refusal, replayed: false };
+        }
 
         // The engine knows who is aboard and fit only from a crew manifest, which a client may not send yet and which
         // is a snapshot from before the landing, so the away team is checked here: every member the claim names must
@@ -317,9 +331,10 @@ export default async function expeditionRoutes(fastify) {
           data: {
             playerId,
             spaceshipId: ship.id,
-            systemH3: claim.systemH3,
-            planetId: claim.planetId,
-            siteNodeH3: claim.siteNodeH3,
+            systemH3,
+            planetId,
+            siteNodeH3,
+            oncePerSite: true,
             missionId: claim.missionId || null,
             outcomeTier: claim.outcomeTier,
             grossCredits: claim.rewardCredits,
@@ -363,7 +378,7 @@ export default async function expeditionRoutes(fastify) {
     }
 
     if (outcome.refusal) return reply.code(409).send({ ...outcome.refusal, recorded: false });
-    if (outcome.refusedBefore) return reply.code(409).send(refusalOf(outcome.refusedBefore, true));
+    if (outcome.refusedForGood) return reply.code(409).send(refusalOf(outcome.refusedForGood, outcome.replayed));
     if (outcome.replayed) {
       return reply.code(409).send({
         error: 'This away team claim was already settled.',
