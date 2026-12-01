@@ -52,6 +52,7 @@ model Player {
   miningPermitRedemptions MiningPermitRedemption[]
   miningViolations MiningViolation[]
   undockRecords UndockRecord[]
+  shipState    PilotShipState?
   expeditions  ExpeditionRecord[]
   expeditionRefusals ExpeditionRefusal[]
   departedCrew DepartedCrew[]
@@ -673,7 +674,7 @@ model RefreshToken {
   @@index([sessionId])
 }
 
-// An engine-signed undock receipt applied once per nonce (POST /game/ship/undock). `departedCrewIds` are the
+// An engine-signed undock receipt applied once per nonce (src/lib/departure.js). `departedCrewIds` are the
 // crew the FLAKY roll took with the departure, so a replay answers with the first result and rolls nothing.
 model UndockRecord {
   id                   String   @id @default(uuid()) @db.Uuid
@@ -787,7 +788,7 @@ model PlayerMissionUnlock {
 }
 
 // The ring buffer behind the pool's player ship sightings: the last departures logged at each station, written when
-// POST /game/ship/undock first applies a signed undock receipt. Only the newest STATION_SIGHTING_CAP rows per station
+// a signed undock receipt is first applied within its relay window (src/lib/departure.js). Only the newest STATION_SIGHTING_CAP rows per station
 // are kept, and none older than the sighting window; both are pruned as a new row is written. Holds in-game names
 // and coarse ship tiers only, never an account identity.
 model StationSightingRecord {
@@ -803,4 +804,19 @@ model StationSightingRecord {
   undockedAt      DateTime @default(now())
 
   @@index([stationEntityId, undockedAt])
+}
+
+// Where the pilot's ship is between sessions, as the engine last reported it (eotha-contracts "Ship state and session
+// resume"): one row per pilot, replaced whole by a report with a higher `stateOrder`. The docked columns are all set
+// while it is moored and all null otherwise.
+model PilotShipState {
+  playerId        String  @id @db.Uuid
+  player          Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  stateOrder      BigInt
+  latitude        Float
+  longitude       Float
+  headingDeg      Float
+  dockedStationId String? // station_entity_id as a lowercase hyphenated UUID
+  dockedSystemH3  String?
+  dockedAtMs      BigInt? // engine Unix ms the docking completed
 }

@@ -25,6 +25,7 @@ import expeditionRoutes from './routes/game/expeditions.js';
 import intelRoutes from './routes/game/intel.js';
 import shipRoutes from './routes/ship/index.js';
 import rtseInternalRoutes from './routes/internal/rtse.js';
+import rtseShipStateRoutes from './routes/internal/ship-state.js';
 import { dockedReceiptTypeViolation } from './lib/docked-receipt.js';
 
 const fastify = Fastify({
@@ -77,6 +78,7 @@ await fastify.register(expeditionRoutes, { prefix: '/game' });
 await fastify.register(intelRoutes, { prefix: '/game' });
 await fastify.register(shipRoutes, { prefix: '/ship' });
 await fastify.register(rtseInternalRoutes, { prefix: '/internal/v1/rtse' });
+await fastify.register(rtseShipStateRoutes, { prefix: '/internal/v1/rtse' });
 
 // Health check endpoint
 fastify.get('/health', async () => {

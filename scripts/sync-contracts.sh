@@ -3,9 +3,9 @@
 # to ESM with ".js" import specifiers, the same pipeline scripts/check-contract-drift.sh verifies):
 #   exploration.js   standalone copy of eotha/rtse/v1/exploration
 #   territory.js     standalone copy of eotha/internal/v1/territory
-#   penalty/         relative-import closure of eotha/internal/v1/penalty_delivery (stale files are removed)
+#   penalty/         relative-import closure of eotha/internal/v1/penalty_delivery and ship_state (stale files are removed)
 #   commodities.json base commodity prices, copied unchanged
-# and copies the DockedReceipt golden fixtures from testdata/ to tests/fixtures/contracts/ unchanged.
+# and copies the DockedReceipt golden fixtures and ship state vectors from testdata/ to tests/fixtures/contracts/ unchanged.
 # Skips quietly if the checkout is absent.
 set -euo pipefail
 
@@ -28,7 +28,7 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 contracts_compile "$CONTRACTS" "$OUT"
 
-for entry in "$CONTRACTS_EXPLORATION_ENTRY" "$CONTRACTS_TERRITORY_ENTRY" "$CONTRACTS_PENALTY_ENTRY"; do
+for entry in "$CONTRACTS_EXPLORATION_ENTRY" "$CONTRACTS_TERRITORY_ENTRY" "$CONTRACTS_PENALTY_ENTRY" "$CONTRACTS_SHIP_STATE_ENTRY"; do
   if [ ! -f "$OUT/$entry" ]; then
     echo "sync-contracts: compilation produced no $entry." >&2
     exit 1
@@ -66,7 +66,7 @@ vendor "$OUT/$CONTRACTS_TERRITORY_ENTRY" "$VENDOR/territory.js" \
 echo "sync-contracts: wrote $VENDOR/territory.js"
 
 # Replace the penalty tree wholesale so files dropped from the import closure do not linger.
-expected="$(node "$TOOLS" closure "$OUT" "$CONTRACTS_PENALTY_ENTRY")"
+expected="$(contracts_penalty_closure "$OUT")"
 rm -rf "$VENDOR/penalty"
 while IFS= read -r rel; do
   vendor "$OUT/$rel" "$VENDOR/penalty/$rel" \

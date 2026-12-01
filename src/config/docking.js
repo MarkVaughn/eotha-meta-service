@@ -8,9 +8,9 @@ export const DOCKED_RECEIPT_TTL_MS = 300_000;
 // refused. Deliberately tighter than the mission claims' 60 s, which would double the window.
 export const DOCKED_RECEIPT_MAX_SKEW_MS = 5_000;
 
-// How long after its `undockedAtMs` a signed undock receipt is still accepted. It matches the 15 minute window
-// the FLAKY departure roll is bucketed on (src/lib/crew-docking.js), so a receipt relayed late never lands in a
-// different roll than the one the cast-off belonged to.
+// How long after its `undockedAtMs` the client relay still accepts a signed undock receipt. The engine's ship state
+// report applies an older one, but without the FLAKY departure roll or the sighting (src/lib/departure.js). It
+// matches the 15 minute window that roll is bucketed on (src/lib/crew-docking.js).
 export const UNDOCK_RECEIPT_TTL_MS = 900_000;
 
 // How far past the meta-service clock an undock receipt's `undockedAtMs` may be before it is refused. Matches

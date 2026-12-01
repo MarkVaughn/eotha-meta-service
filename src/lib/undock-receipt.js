@@ -54,7 +54,7 @@ export function verifyUndockReceipt(receipt, publicKey) {
   }
 }
 
-// True while `receipt` can still be applied at `nowMs`: the docking it follows did not complete after the cast-off,
+// True while the client relay can still apply `receipt` at `nowMs`: the docking it follows did not complete after the cast-off,
 // the cast-off is no later than the skew from now, and no earlier than the relay window ago.
 export function isUndockReceiptFresh(
   receipt,

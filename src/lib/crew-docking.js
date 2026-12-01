@@ -43,7 +43,7 @@ export function flakyDeparture(member, stationId, nowMs) {
   return digest.readUInt32BE(0) / 0x1_0000_0000 < FLAKY_UNDOCK_LEAVE_CHANCE;
 }
 
-// Only working crew roll, once per signed undock (POST /game/ship/undock: `receipt.dockedEntityId` is the station
+// Only working crew roll, once per signed undock (src/lib/departure.js: `receipt.dockedEntityId` is the station
 // cast off from and `nowMs` the receipt's `undockedAtMs`). Resigned members await explicit shore leave. The approved
 // roll is unchanged. `docking`, when the same transaction also docked the ship, lets a departing member's
 // just-charged flight stipend be refunded.

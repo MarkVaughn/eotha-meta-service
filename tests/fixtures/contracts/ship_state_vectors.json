@@ -1,0 +1,77 @@
+{
+  "format": "eotha.internal.v1.ship-state-v1",
+  "note": "Test keys only. undock receipts: Ed25519 seed [7; 32] (RTSE claim key). resume state: seed [9; 32].",
+  "pilot_id": "pilot-1",
+  "claim_public_key_hex": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "resume_issuer": {
+    "issuer_key_id": "meta-2026-10",
+    "ed25519_public_key_hex": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618"
+  },
+  "report_vectors": [
+    {
+      "name": "docked",
+      "state_order": "1796034000000",
+      "docked": true,
+      "undock_receipt": false,
+      "wire_hex": "0a0770696c6f742d31124c0a1709d0d556ec2fe342401150fc1873d79a5ec0250000b4421080e9dfdfa2341a2a0a105f0c6c1e2d4a4b7e9f1a6c3d8e2b7a90120f3838323833303832383166666666661880e9dfdfa234"
+    },
+    {
+      "name": "undocked",
+      "state_order": "1796034060000",
+      "docked": false,
+      "undock_receipt": true,
+      "wire_hex": "0a0770696c6f742d3112200a1709d0d556ec2fe342401150fc1873d79a5ec0250000b44210e0bde3dfa2341a94010a0770696c6f742d3112105f0c6c1e2d4a4b7e9f1a6c3d8e2b7a901a0f3838323833303832383166666666662080e9dfdfa23428e0bde3dfa2343210cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd3a40a4f210a5be16eca476859b27ad3719099fca19773c9c1a4fd13d6f55ad90d8210e910cef00aa77ab1d52e0a200349a7cfdd28f4cdb7865d37a76abac652c3e0b420462657461"
+    },
+    {
+      "name": "position",
+      "state_order": "1796034070000",
+      "docked": false,
+      "undock_receipt": false,
+      "wire_hex": "0a0770696c6f742d3112200a1709d0d556ec2fe342401150fc1873d79a5ec0250000b44210f08be4dfa234"
+    }
+  ],
+  "ack_vectors": [
+    {
+      "name": "applied",
+      "state_order": "1796034060000",
+      "status": 1,
+      "retry_after_ms": "0",
+      "wire_hex": "0a0770696c6f742d3110e0bde3dfa2341801"
+    },
+    {
+      "name": "superseded",
+      "state_order": "1796034000000",
+      "status": 2,
+      "retry_after_ms": "0",
+      "wire_hex": "0a0770696c6f742d311080e9dfdfa2341802"
+    },
+    {
+      "name": "retryable",
+      "state_order": "1796034060000",
+      "status": 3,
+      "retry_after_ms": "1000",
+      "wire_hex": "0a0770696c6f742d3110e0bde3dfa234180320e807"
+    },
+    {
+      "name": "rejected",
+      "state_order": "1796034060000",
+      "status": 4,
+      "retry_after_ms": "0",
+      "wire_hex": "0a0770696c6f742d3110e0bde3dfa2341804"
+    }
+  ],
+  "admission_vectors": [
+    {
+      "name": "docked",
+      "resume_state_hex": "0a0770696c6f742d31120c6d6574612d323032362d31301a4c0a1709d0d556ec2fe342401150fc1873d79a5ec0250000b4421080e9dfdfa2341a2a0a105f0c6c1e2d4a4b7e9f1a6c3d8e2b7a90120f3838323833303832383166666666661880e9dfdfa234",
+      "resume_signature_hex": "a1389f2329462a0fc988fa537a18de0ea94f7459ec9d1974ba8117e16876df1ce4ae46d00e5da400e4a218ad2508c2ddb52dc6f9e2eb3c91df3b4e5a475ffa06",
+      "wire_hex": "0ae6010801120770696c6f742d31182a20f98d898293342a0e0a05616c70686110b9fcf68293342a0d0a046265746110f9eae483933432210a0a6369746174696f6e2d321205616c70686118b8838982933420b9fcf682933432200a0a6369746174696f6e2d3712046265746118f98d8982933420f9eae48393343a0a0a05616c70686110f4033a090a046265746110e7074205616c7068614a0c6d6574612d323032362d31305240ebbef5133e7abd0bcf3e31b1924f67b50c33545a83bfa3dd0efb8929591cb3a10ebd4cdd1d59fbb8bf4356832fef21f3644b6f88adf68fdc628241512cf1b90d12650a0770696c6f742d31120c6d6574612d323032362d31301a4c0a1709d0d556ec2fe342401150fc1873d79a5ec0250000b4421080e9dfdfa2341a2a0a105f0c6c1e2d4a4b7e9f1a6c3d8e2b7a90120f3838323833303832383166666666661880e9dfdfa2341a40a1389f2329462a0fc988fa537a18de0ea94f7459ec9d1974ba8117e16876df1ce4ae46d00e5da400e4a218ad2508c2ddb52dc6f9e2eb3c91df3b4e5a475ffa06"
+    },
+    {
+      "name": "no-state",
+      "resume_state_hex": "",
+      "resume_signature_hex": "",
+      "wire_hex": "0ae6010801120770696c6f742d31182a20f98d898293342a0e0a05616c70686110b9fcf68293342a0d0a046265746110f9eae483933432210a0a6369746174696f6e2d321205616c70686118b8838982933420b9fcf682933432200a0a6369746174696f6e2d3712046265746118f98d8982933420f9eae48393343a0a0a05616c70686110f4033a090a046265746110e7074205616c7068614a0c6d6574612d323032362d31305240ebbef5133e7abd0bcf3e31b1924f67b50c33545a83bfa3dd0efb8929591cb3a10ebd4cdd1d59fbb8bf4356832fef21f3644b6f88adf68fdc628241512cf1b90d"
+    }
+  ]
+}
