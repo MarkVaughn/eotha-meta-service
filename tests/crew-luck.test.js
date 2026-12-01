@@ -5,11 +5,9 @@ import {
   AVERAGE_CREW_LUCK,
   CREW_LUCK_DEVIATION,
   MAX_CREW_LUCK,
-  MIN_CREW_LUCK,
   QUIRKS,
   QUIRK_IDS,
   baseLuck,
-  effectiveLuck,
   quirkLuck,
   quirkView
 } from '../src/config/crew.js';
@@ -26,7 +24,6 @@ const hire = (pilot, stationId, candidateId) =>
 
 describe('crew base luck', () => {
   test('pins the scale: 1 to 100, 50 average, a candidate within 8 of it', () => {
-    assert.equal(MIN_CREW_LUCK, 1);
     assert.equal(MAX_CREW_LUCK, 100);
     assert.equal(AVERAGE_CREW_LUCK, 50);
     assert.equal(CREW_LUCK_DEVIATION, 8);
@@ -72,14 +69,6 @@ describe('quirk luck', () => {
     assert.equal(quirkLuck(undefined), 0);
   });
 
-  test("effective luck is the base moved by the quirk's points, held to the scale", () => {
-    assert.equal(effectiveLuck({ luck: 50, quirkId: 'Q01' }), 50);
-    assert.equal(effectiveLuck({ luck: 50, quirkId: 'Q13' }), 53);
-    assert.equal(effectiveLuck({ luck: 47, quirkId: 'Q08' }), 44);
-    assert.equal(effectiveLuck({ quirkId: 'Q04' }), 52);
-    assert.equal(effectiveLuck({ luck: 99, quirkId: 'Q13' }), MAX_CREW_LUCK);
-    assert.equal(effectiveLuck({ luck: 2, quirkId: 'Q08' }), MIN_CREW_LUCK);
-  });
 });
 
 describe('luck on the board and the roster', () => {
@@ -97,19 +86,16 @@ describe('luck on the board and the roster', () => {
 
     const offered = json(await board(pilot, stationId)).candidates.find((c) => c.candidateId === candidate.candidateId);
     assert.equal(offered.luck, candidate.luck);
-    assert.equal(offered.effectiveLuck, candidate.luck + quirkLuck(candidate.quirkId));
     assert.equal(offered.quirk.modifiers.luck, quirkLuck(candidate.quirkId));
 
     const res = await hire(pilot, stationId, candidate.candidateId);
     assert.equal(res.statusCode, 200, res.body);
     const hired = json(res).crew;
     assert.equal(hired.luck, candidate.luck);
-    assert.equal(hired.effectiveLuck, offered.effectiveLuck);
     assert.equal((await app.prisma.crewMember.findUnique({ where: { id: hired.id } })).luck, candidate.luck);
 
     const [listed] = json(await call(pilot, 'GET', '/game/crew')).active;
     assert.equal(listed.luck, candidate.luck);
-    assert.equal(listed.effectiveLuck, offered.effectiveLuck);
   });
 
   test('a member stored without a roll holds the average', async () => {
@@ -118,6 +104,6 @@ describe('luck on the board and the roster', () => {
     assert.equal(member.luck, AVERAGE_CREW_LUCK);
     const [listed] = json(await call(pilot, 'GET', '/game/crew')).active;
     assert.equal(listed.luck, AVERAGE_CREW_LUCK);
-    assert.equal(listed.effectiveLuck, AVERAGE_CREW_LUCK + 3);
+    assert.equal(listed.quirk.modifiers.luck, 3);
   });
 });

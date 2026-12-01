@@ -20,7 +20,6 @@ import {
   berthTension,
   berthView,
   colorsMoraleShift,
-  effectiveLuck,
   effectiveMorale,
   effectiveMoraleMult,
   effectiveWageShareBp,
@@ -225,7 +224,6 @@ export function crewMemberView(member, traits = []) {
     ...(member.colorsMoraleShift && { effectiveMorale: shifted, colors: { factionId: member.colorsFactionId, moraleShift: shifted - member.morale } }),
     loyalty: loyaltyView(member),
     luck: baseLuck(member),
-    effectiveLuck: effectiveLuck(member),
     seniorityXp: member.seniorityXp,
     unutilizedStreak: member.unutilizedStreak,
     unpaidArrearsCredits: member.unpaidArrearsCredits,
@@ -246,6 +244,15 @@ export function crewMemberView(member, traits = []) {
     baseWageShareBp: member.wageShareBp,
     effectiveWageShareBp: effectiveWageShareBp(member.wageShareBp, member.quirkId, traits)
   };
+}
+
+/**
+ * Permanently removes `crewIds` from `playerId`'s roster and remembers them as departed, so an expedition claim that
+ * names one can still settle. Every removal of a crew member goes through here, under the pilot's lock.
+ */
+export async function removeCrew(tx, playerId, crewIds) {
+  await tx.departedCrew.createMany({ data: crewIds.map((crewId) => ({ crewId, playerId })) });
+  await tx.crewMember.deleteMany({ where: { id: { in: crewIds }, playerId } });
 }
 
 /**

@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, json, newPilot, setCredits } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import { MIN, SYSTEM, anchorClaim, anchorTeam, artifact, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
 import { EXPEDITION_MAX_CREW, EXPEDITION_TRAUMA_DURATION_MS } from '../src/config/expedition.js';
 import { CARGO_MAX_LOTS } from '../src/config/cargo.js';
@@ -574,5 +574,53 @@ describe('which claims are recorded as an expedition result', () => {
     assert.equal(replay.code, 'away_team_claim_replayed');
     assert.equal(replay.recorded, true);
     assert.equal(replay.replayed, true);
+  });
+});
+
+describe('a claim naming crew who have since been permanently removed', () => {
+  const dismiss = (pilot, member) =>
+    call(pilot, 'POST', '/game/crew/dismiss', { crewId: member.id, dockedReceipt: dockedReceipt(pilot) });
+
+  test('settles for the members who remain, discards the departed member and is recorded', async () => {
+    const p = await newPilot('Departed');
+    const team = await anchorTeam(p);
+    const claim = anchorClaim(p, team, { completedAtMs: Date.now() - 2 * MIN });
+    assert.equal((await dismiss(p, team.engineer)).statusCode, 200);
+
+    const res = await settle(p, claim);
+    assert.equal(res.statusCode, 200, res.body);
+    const body = json(res);
+    assert.equal(body.recorded, true);
+    assert.equal(body.crew_share_credits, 680); // the remaining Science's 8 % of 8500
+    assert.equal(body.net_credits, 8500 - 680);
+    assert.equal(await credits(p), 8500 - 680);
+    assert.equal(body.xp_awarded, 250);
+    assert.equal(body.recovered_lots, 1);
+    assert.deepEqual(body.crew.map((entry) => entry.crew_id), [team.science.id]);
+    assert.equal((await crewRow(team.science)).morale, 88);
+    const manifest = json(await crewManifest(p)).manifest;
+    assert.equal(Buffer.from(manifest.last_claim_nonce, 'base64').toString('hex'), nonceHexOf(claim));
+    assert.equal(json(await settle(p, claim)).code, 'away_team_claim_replayed');
+  });
+
+  test('settles the rewards when the whole away team is gone', async () => {
+    const p = await newPilot('AllGone');
+    const member = await addCrew(p, { crewClass: 'SCIENCE', wageShareBp: 1000 });
+    assert.equal((await dismiss(p, member)).statusCode, 200);
+    const res = await settle(p, signedClaim(p, [member], { rewardCredits: 1000, captainXp: 0 }));
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).net_credits, 1000);
+    assert.equal((await records(p)).length, 1);
+  });
+
+  test("another pilot's removed member is still refused", async () => {
+    const p = await newPilot('Borrower');
+    const other = await newPilot('Lender');
+    const theirs = await addCrew(other, { crewClass: 'PILOT' });
+    assert.equal((await dismiss(other, theirs)).statusCode, 200);
+    const res = await settle(p, signedClaim(p, [theirs]));
+    assert.equal(res.statusCode, 409, res.body);
+    assert.equal(json(res).code, 'away_team_crew_not_aboard');
+    assert.equal((await records(p)).length, 0);
   });
 });

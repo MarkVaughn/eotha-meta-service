@@ -23,7 +23,6 @@ import {
   QUIRK_IDS,
   STANDARD_RANK_WEIGHTS,
   classEffectsView,
-  effectiveLuck,
   effectiveWageShareBp,
   quirkView,
   signingBonusCredits
@@ -184,7 +183,6 @@ export function candidateView(candidate, ctx) {
     homeFactionId: candidate.homeFactionId,
     loyalty: { ...candidate.loyalty },
     luck: candidate.luck,
-    effectiveLuck: effectiveLuck(candidate),
     quirk: quirkView(candidate.quirkId),
     effects: classEffectsView(candidate.crewClass, candidate.rank),
     baseWageShareBp,

@@ -221,23 +221,28 @@ export default async function expeditionRoutes(fastify) {
 
         // The engine knows who is aboard and fit only from a crew manifest, which a client may not send yet and which
         // is a snapshot from before the landing, so the away team is checked here: every member the claim names must
-        // be active crew of this ship and not still incapacitated by an earlier trauma. One that is not refuses the
-        // claim whole. The roster is the client's to change, so this records nothing: the claim stays redeemable
-        // should the roster change back, and standing a hurt member down does not shed what the claim does to them.
+        // be active crew of this ship and not still incapacitated by an earlier trauma, or have been permanently
+        // removed from this pilot's roster. A removed member cannot come back, so the claim settles for the others
+        // and what it holds for that member is discarded. Any other mismatch refuses the claim whole and records
+        // nothing: the roster can change back, and standing a hurt member down does not shed what the claim does to them.
         const aboard = new Map(ship.crew.map((member) => [member.id, member]));
-        const notAboard = claim.crewStates.filter((state) => !aboard.has(state.crewId)).map((state) => state.crewId);
+        const missing = claim.crewStates.filter((state) => !aboard.has(state.crewId)).map((state) => state.crewId);
+        const departed = new Set(missing.length > 0
+          ? (await tx.departedCrew.findMany({ where: { playerId, crewId: { in: missing } } })).map((row) => row.crewId)
+          : []);
+        const notAboard = missing.filter((crewId) => !departed.has(crewId));
         if (notAboard.length > 0) {
           return {
             refusal: { error: 'The away team names crew who are not active crew of this ship.', code: 'away_team_crew_not_aboard', crew_ids: notAboard }
           };
         }
-        const traumatized = claim.crewStates.filter((state) => aboard.get(state.crewId).traumaUntil?.getTime() > nowMs).map((state) => state.crewId);
+        const team = claim.crewStates.filter((state) => aboard.has(state.crewId));
+        const traumatized = team.filter((state) => aboard.get(state.crewId).traumaUntil?.getTime() > nowMs).map((state) => state.crewId);
         if (traumatized.length > 0) {
           return {
             refusal: { error: 'The away team names crew who are still recovering from trauma.', code: 'away_team_crew_traumatized', crew_ids: traumatized }
           };
         }
-        const team = claim.crewStates;
 
         // The recovered lots join the pilot's current hold, which the lease token carries and so keeps small.
         const lots = toStoredLots(claim.recoveredLots);

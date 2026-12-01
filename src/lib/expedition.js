@@ -72,7 +72,7 @@ function integer(value) {
 // the 16 nonce bytes. `class_id`, `rank_id` and the signature are not signed.
 // `claim` is the camelCase proto-JSON of an AwayTeamClaim, `nonce` base64; proto-JSON omits a default value, so an
 // absent string, number, bool or list reads as empty, 0, false or []. Throws on a malformed field;
-// `verifyAwayTeamClaim` is the caller that never does.
+// `awayTeamClaimIsAuthentic` is the caller that never does.
 export function canonicalAwayTeamClaimPayload(claim) {
   const nonce = base64Bytes(claim.nonce, NONCE_BYTES);
   if (!nonce) throw new Error('nonce must be 16 bytes.');
@@ -138,7 +138,7 @@ function lotProblem(lot) {
 }
 
 // Why `claim` is not one an engine could have signed, or null when every field is in bounds. Checks shape only:
-// which pilot, planet or crew exist is for the settle route, and the signature is `verifyAwayTeamClaim`'s. A recovered
+// which pilot, planet or crew exist is for the settle route, and the signature is `awayTeamClaimIsAuthentic`'s. A recovered
 // lot is held to the bounds of a stored cargo lot (`cargoLotSchema`).
 export function awayTeamClaimProblem(claim) {
   if (!claim || typeof claim !== 'object') return 'the claim is not an object';
@@ -173,21 +173,6 @@ export function awayTeamClaimProblem(claim) {
   if (!base64Bytes(claim.nonce, NONCE_BYTES)) return 'nonce is not 16 bytes of base64';
   if (!base64Bytes(claim.signature, SIGNATURE_BYTES)) return 'signature is not 64 bytes of base64';
   return null;
-}
-
-// Whether `claim` is one the RTSE signed: every field within `awayTeamClaimProblem`'s bounds and a valid Ed25519
-// signature (`claim.signature`, base64 of 64 bytes) by `publicKey` over the canonical EOTHA_AWAY_TEAM_CLAIM_V1
-// payload. The domain is part of the signed bytes, so a signature made under any other record's domain never
-// verifies. Never throws.
-export function verifyAwayTeamClaim(claim, publicKey) {
-  if (!publicKey || awayTeamClaimProblem(claim) !== null) return false;
-  try {
-    const payload = canonicalAwayTeamClaimPayload(claim);
-    if (!payload.subarray(0, AWAY_TEAM_CLAIM_DOMAIN.length).equals(AWAY_TEAM_CLAIM_DOMAIN)) return false;
-    return verify(null, payload, publicKey, base64Bytes(claim.signature, SIGNATURE_BYTES));
-  } catch {
-    return false;
-  }
 }
 
 const MALFORMED = Symbol('malformed');

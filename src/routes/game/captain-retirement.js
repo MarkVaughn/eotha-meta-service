@@ -15,7 +15,7 @@ import { UUID_PATTERN } from '../../config/patterns.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { activeDoctrineIdsOf, captainView, effectIdsFor } from '../../lib/captain.js';
-import { activeCrewOf, holdsActiveMission } from '../../lib/crew.js';
+import { activeCrewOf, holdsActiveMission, removeCrew } from '../../lib/crew.js';
 import {
   doctrineView,
   resignsWhenPassedOver,
@@ -267,7 +267,7 @@ export default async function captainRetirementRoutes(fastify) {
 
       const resigned = roster.filter((member) => member.id !== successor?.id && resignsWhenPassedOver(member));
       const leaving = [...(successor ? [successor] : []), ...resigned];
-      if (leaving.length) await tx.crewMember.deleteMany({ where: { id: { in: leaving.map((member) => member.id) }, playerId } });
+      if (leaving.length) await removeCrew(tx, playerId, leaving.map((member) => member.id));
 
       const updated = await tx.captain.update({
         where: { id: captain.id },

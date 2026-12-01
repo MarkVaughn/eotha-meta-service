@@ -1,5 +1,6 @@
 -- Graded expedition outcomes (eotha-contracts 1.22.0): each crew member's base luck, the lookup of a pilot's last
--- expedition result, and one ExpeditionRefusal per authentic AwayTeamClaim that can never be settled. Guarded so it is
+-- expedition result, one ExpeditionRefusal per authentic AwayTeamClaim that can never be settled and one DepartedCrew
+-- per crew member permanently removed. Guarded so it is
 -- safe to apply to a database that `prisma db push` already brought up to date.
 
 -- AlterTable: luck, 1 to 100 with 50 average. Crew hired before luck existed are seeded once, when this migration adds
@@ -42,5 +43,20 @@ CREATE INDEX IF NOT EXISTS "ExpeditionRefusal_playerId_completedAt_idx" ON "Expe
 -- AddForeignKey
 DO $$ BEGIN
     ALTER TABLE "ExpeditionRefusal" ADD CONSTRAINT "ExpeditionRefusal_playerId_fkey" FOREIGN KEY ("playerId") REFERENCES "Player"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "DepartedCrew" (
+    "crewId" TEXT NOT NULL,
+    "playerId" UUID NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "DepartedCrew_pkey" PRIMARY KEY ("crewId")
+);
+
+-- AddForeignKey
+DO $$ BEGIN
+    ALTER TABLE "DepartedCrew" ADD CONSTRAINT "DepartedCrew_playerId_fkey" FOREIGN KEY ("playerId") REFERENCES "Player"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;

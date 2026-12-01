@@ -117,12 +117,11 @@ export const MAX_CREW_LOYALTY = 100;
 export const NEUTRAL_CREW_LOYALTY = 50;
 
 // Luck (graded expeditions, eotha-contracts 1.22.0 `AwayCrewManifestMember.luck`). Every candidate and crew member
-// carries an integer base luck in [MIN_CREW_LUCK, MAX_CREW_LUCK]: AVERAGE_CREW_LUCK is average, and rows that predate
+// carries an integer base luck in [1, MAX_CREW_LUCK]: AVERAGE_CREW_LUCK is average, and rows that predate
 // luck hold it. A candidate's is rolled within CREW_LUCK_DEVIATION of the average (src/lib/crew-generator.js), so
 // members sit close to it. Luck belongs to the member, never to the ship. A few quirks move it a little (the `luck`
 // of a quirk below): the stored value and the one the manifest signs are the base, and the engine applies the quirk's
 // points from the member's quirk id during an expedition, as it does every other quirk effect on a check.
-export const MIN_CREW_LUCK = 1;
 export const MAX_CREW_LUCK = 100;
 export const AVERAGE_CREW_LUCK = 50;
 export const CREW_LUCK_DEVIATION = 8;
@@ -289,7 +288,7 @@ export const CREW_CLASS_IDS = Object.freeze(Object.keys(CREW_CLASSES));
 // (BY_THE_BOOK: lost on accepting a covert contract) and, for HOME_BOUND, the shore-leave terms in and
 // out of its home faction's space: `homeStationGain`, `homeOutpostGain`, `homeRestedCap`,
 // `awayStationGain`, `awayOutpostGain` and `awayFatigueMult` (on the flight time that tires it). `luck` is the
-// points the quirk moves its member's luck by on a planetary expedition (see effectiveLuck): the engine applies
+// points the quirk moves its member's luck by on a planetary expedition: the engine applies
 // it from the quirk id, so these four values are the ones it must use. The rest
 // (retirement) acts in a later phase; the customs terms are folded in by src/config/customs.js.
 const quirk = (id, key, name, category, weight, summary, effects = {}) =>
@@ -375,13 +374,6 @@ export const baseLuck = (member) => member?.luck ?? AVERAGE_CREW_LUCK;
 
 /** The points `quirkId` moves its member's luck by on an expedition: 0 for most quirks. */
 export const quirkLuck = (quirkId) => QUIRKS[quirkId]?.luck ?? 0;
-
-/**
- * The luck `member` has on an expedition: its base luck moved by its quirk's points, held to
- * MIN_CREW_LUCK..MAX_CREW_LUCK. Shown to the player; the engine works the same sum out from the manifest's
- * base luck and quirk id.
- */
-export const effectiveLuck = (member) => Math.min(MAX_CREW_LUCK, Math.max(MIN_CREW_LUCK, baseLuck(member) + quirkLuck(member?.quirkId)));
 
 /**
  * The morale a member's effective morale is shifted by while its pilot flies `colorsFactionId`'s colors:

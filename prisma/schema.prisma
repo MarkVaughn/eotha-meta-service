@@ -54,6 +54,7 @@ model Player {
   undockRecords UndockRecord[]
   expeditions  ExpeditionRecord[]
   expeditionRefusals ExpeditionRefusal[]
+  departedCrew DepartedCrew[]
   intelBudgets PlayerIntelBudget[]
   missionUnlocks PlayerMissionUnlock[]
   authorityProjections AuthorityProjection[]
@@ -734,6 +735,15 @@ model ExpeditionRefusal {
   createdAt   DateTime @default(now())
 
   @@index([playerId, completedAt])
+}
+
+// A crew member permanently removed from a pilot's roster (`removeCrew`, src/lib/crew.js). An AwayTeamClaim naming one
+// still settles, for the members who remain.
+model DepartedCrew {
+  crewId    String   @id
+  playerId  String   @db.Uuid
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
 }
 
 // Station Intel (src/routes/game/intel.js). One row per (pilot, clock hour): `hourEpoch` is floor(unix ms / 3_600_000)

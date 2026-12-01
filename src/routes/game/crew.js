@@ -13,7 +13,7 @@ import {
 import { moraleAfterCappedGain, moraleBand, promotionRefusal, promotionTerms, restedMoraleCap } from '../../config/crew-morale.js';
 import { UUID_PATTERN } from '../../config/patterns.js';
 import { candidateView, findCandidate, generateCrewBoard, unavailableReasons } from '../../lib/crew-generator.js';
-import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, standbyCrewOf } from '../../lib/crew.js';
+import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, removeCrew, standbyCrewOf } from '../../lib/crew.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { standingsOf } from '../../lib/reputation.js';
@@ -302,7 +302,7 @@ export default async function crewRoutes(fastify) {
       if (refused) return { refused };
       const aboard = member.status === CREW_STATUS.ACTIVE && member.spaceshipId === ship.id;
       const onMission = aboard && (await holdsActiveMission(tx, ship.playerId));
-      await tx.crewMember.delete({ where: { id: member.id } });
+      await removeCrew(tx, ship.playerId, [member.id]);
       if (!onMission) return { ship, crew: await activeCrewOf(tx, ship.id), effects: [] };
       return { ship, ...(await recordCrewLeftMidMission(tx, ship.id, ship.traits)) };
     });
