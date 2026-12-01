@@ -5,7 +5,7 @@ import { MAX_REWARD_CREDITS } from '../../config/missions.js';
 import { SETTLEMENT } from '../../config/crew-morale.js';
 import { NPC_SETTLEMENT, NPC_SETTLEMENT_KIND, NPC_TRADE_SIDE } from '../../config/npc.js';
 import { CARGO_REFUSALS, CARGO_WRITE, applyCargoWrite, currentLease, toStoredLots } from '../../lib/cargo.js';
-import { deductCrewRevenueShare, oreSaleBonusCredits, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
+import { deductCrewRevenueShare, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
 import {
   ransomReceiptSchema,
   signSettlementVoucher,
@@ -21,12 +21,7 @@ const ransomSchema = {
 };
 
 const tradeSchema = {
-  body: {
-    type: 'object',
-    required: ['tradeRecord'],
-    // `deferCrewPay` applies to a SELL only, as on POST /game/cargo/sell.
-    properties: { tradeRecord: tradeRecordSchema, deferCrewPay: { type: 'boolean', default: false } }
-  }
+  body: { type: 'object', required: ['tradeRecord'], properties: { tradeRecord: tradeRecordSchema } }
 };
 
 const refusal = (status, error, code, extra = {}) => ({ status, body: { error, code, ...extra } });
@@ -178,9 +173,9 @@ export default async function npcRoutes(fastify) {
     };
   }
 
-  // A sale to a merchant: paid once per nonce under the cargo fencing rule, and, like a station sale, with the
-  // Quartermaster's bonus and less the crew's share. No station, so no amnesty and no domestic standing.
-  async function settleSale(request, reply, record, deferCrewPay) {
+  // A sale to a merchant: the signed total, paid once per nonce under the cargo fencing rule, less the crew's share.
+  // No station, so no amnesty and no domestic standing.
+  async function settleSale(request, reply, record) {
     const playerId = request.user.sub;
     const nonce = Buffer.from(record.nonce, 'base64');
     const overflow = refusal(409, 'The sale would overflow the credit balance.', 'credit_overflow');
@@ -191,19 +186,15 @@ export default async function npcRoutes(fastify) {
       if (sale && (sale.playerId !== playerId || sale.kind !== NPC_SETTLEMENT.SALE)) return { refused: NONCE_CONFLICT };
       let split;
       let settled;
-      let bonusCredits = 0;
-      if (sale) {
-        bonusCredits = Math.max(0, sale.amountCredits - record.totalCredits);
-      } else {
+      if (!sale) {
         const { outcome: write } = await applyCargoWrite(tx, playerId, {
           leaseId: record.leaseId, sessionId: record.sessionId, seq: record.seq, lots: toStoredLots(record.remaining)
         });
         if (CARGO_REFUSALS[write]) return { refused: { status: 409, body: CARGO_REFUSALS[write] } };
-        // No balance holds this, nor can the row store it. The Quartermaster's bonus is capped to the same bound.
+        // No balance holds this, nor can the row store it.
         if (record.totalCredits > MAX_REWARD_CREDITS) throw new Rollback(overflow);
         const payroll = await payrollCrewOf(tx, playerId, ship);
-        bonusCredits = oreSaleBonusCredits(ship.crew, record.totalCredits);
-        split = deductCrewRevenueShare(payroll, ship.traits, record.totalCredits + bonusCredits, { deferred: deferCrewPay });
+        split = deductCrewRevenueShare(payroll, ship.traits, record.totalCredits);
         const { count } = await tx.player.updateMany({
           where: { id: playerId, credits: { lte: MAX_REWARD_CREDITS - split.netCredits } },
           data: { credits: { increment: split.netCredits } }
@@ -213,17 +204,17 @@ export default async function npcRoutes(fastify) {
         await tx.npcSettlement.create({
           data: {
             playerId, nonce, kind: NPC_SETTLEMENT.SALE, systemH3: record.systemH3,
-            amountCredits: record.totalCredits + bonusCredits, crewShareCredits: split.crewShareCredits,
+            amountCredits: record.totalCredits, crewShareCredits: split.crewShareCredits,
             tradeId: record.tradeId, leaseId: record.leaseId, seq: BigInt(record.seq),
             items: toStoredLots(record.items), settledAtMs: BigInt(Date.now())
           }
         });
         settled = await recordCrewSettlement(tx, ship, payroll, {
-          settlement: { kind: SETTLEMENT.CARGO_SALE }, payout: split, deferred: deferCrewPay
+          settlement: { kind: SETTLEMENT.CARGO_SALE }, payout: split
         });
         ship = { ...ship, crew: settled.crew };
       }
-      const grossCredits = sale?.amountCredits ?? record.totalCredits + bonusCredits;
+      const grossCredits = sale?.amountCredits ?? record.totalCredits;
       const crewShareCredits = sale?.crewShareCredits ?? split.crewShareCredits;
       return {
         body: {
@@ -232,9 +223,7 @@ export default async function npcRoutes(fastify) {
           grossCredits,
           crewShareCredits,
           netCredits: grossCredits - crewShareCredits,
-          ...(bonusCredits > 0 && { oreSaleBonusCredits: bonusCredits }),
           ...(split && { crewPayouts: split.crewPayouts }),
-          ...(split?.deferredCrewShareCredits !== undefined && { deferredCrewShareCredits: split.deferredCrewShareCredits }),
           ...(settled?.effects.length && { crew_morale: settled.effects }),
           lots: await holdOf(tx, playerId),
           replayed: Boolean(sale)
@@ -258,6 +247,6 @@ export default async function npcRoutes(fastify) {
     }
     return record.side === NPC_TRADE_SIDE.BUY
       ? settlePurchase(request, reply, record)
-      : settleSale(request, reply, record, request.body.deferCrewPay);
+      : settleSale(request, reply, record);
   });
 }

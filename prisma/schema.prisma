@@ -573,7 +573,7 @@ model NpcSettlement {
   kind             String   // RANSOM, PURCHASE or SALE
   encounterId      String?  @db.Uuid // a ransom's encounter_id; null for a trade
   systemH3         String   @db.VarChar(15)
-  amountCredits    Int      // debited (ransom, purchase) or the gross paid, Quartermaster bonus included (sale)
+  amountCredits    Int      // debited (ransom, purchase) or the gross paid (sale)
   crewShareCredits Int      @default(0) // a sale's, so a replay answers with the same split
   tradeId          String?  @db.Uuid
   leaseId          String?  @db.Uuid

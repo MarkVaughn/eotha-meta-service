@@ -502,7 +502,7 @@ describe('POST /game/npc/trade, sale', () => {
     assert.deepEqual(await hold(pilot), [stored(BOUGHT)]);
   });
 
-  test('shares the proceeds with the crew, now or deferred, and a replay reports the same split', async () => {
+  test('shares the proceeds with the crew at once, and a replay reports the same split', async () => {
     const pilot = await newPilot();
     await addCrew(pilot, { crewClass: 'CHEF', rank: 'NOVICE', wageShareBp: 500 });
     const leaseId = await lease(pilot);
@@ -517,9 +517,21 @@ describe('POST /game/npc/trade, sale', () => {
     assert.equal(await credits(pilot), 950);
 
     await addCrew(pilot, { crewClass: 'CHEF', rank: 'NOVICE', wageShareBp: 500 });
-    const deferred = ok(await trade(pilot, sale(pilot, leaseId, session, 2), { deferCrewPay: true }));
-    assert.deepEqual([deferred.netCredits, deferred.deferredCrewShareCredits], [1000, 50]);
-    assert.equal(await credits(pilot), 1950);
+    const asked = ok(await trade(pilot, sale(pilot, leaseId, session, 2), { deferCrewPay: true }));
+    assert.deepEqual([asked.crewShareCredits, asked.netCredits], [50, 950]);
+    assert.equal('deferredCrewShareCredits' in asked, false);
+    assert.equal(await credits(pilot), 1900);
+  });
+
+  test('pays exactly the signed total with a Quartermaster aboard, also on a replay', async () => {
+    const pilot = await newPilot();
+    await addCrew(pilot, { crewClass: 'QUARTERMASTER', rank: 'MASTER', wageShareBp: 500 });
+    const record = sale(pilot, await lease(pilot), randomUUID(), 1);
+    for (const body of [ok(await trade(pilot, record)), ok(await trade(pilot, record))]) {
+      assert.deepEqual([body.grossCredits, body.crewShareCredits, body.netCredits], [1000, 50, 950]);
+      assert.equal('oreSaleBonusCredits' in body, false);
+    }
+    assert.equal(await credits(pilot), 950);
   });
 
   test('a sale past the balance limit leaves the hold, and pays once there is room', async () => {
