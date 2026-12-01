@@ -6,6 +6,7 @@ import { calculateJwkThumbprint, exportJWK } from 'jose';
 import { join, resolve } from 'path';
 import env from '../config/env.js';
 import { EnforcementProjection } from '../lib/contracts/penalty.js';
+import { encodeResumeState, signResumeState } from '../lib/ship-state.js';
 
 const SESSION_TOKEN_HEADER = 'x-eotha-token';
 const ENFORCEMENT_PROJECTION_DOMAIN = Buffer.from('EOTHA_ENFORCEMENT_PROJECTION_V1', 'ascii');
@@ -69,6 +70,13 @@ async function securityPlugin(fastify, opts) {
       Buffer.from(EnforcementProjection.encode(unsigned).finish())
     ]), privateKey);
     return { ...unsigned, signature };
+  });
+
+  // The resume fields of a `SessionAdmission`, signed with the enforcement key the RTSE already holds in its ring,
+  // under its own domain.
+  fastify.decorate('signShipResume', (row, ids) => {
+    const resumeState = encodeResumeState(row, ids);
+    return { resumeState, resumeSignature: signResumeState(resumeState, privateKey) };
   });
 
   // Decorator to protect specific meta endpoints. The session JWT is read from `Authorization: Bearer`

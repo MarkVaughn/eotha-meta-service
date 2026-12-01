@@ -52,6 +52,7 @@ model Player {
   miningPermitRedemptions MiningPermitRedemption[]
   miningViolations MiningViolation[]
   undockRecords UndockRecord[]
+  shipState    PilotShipState?
   expeditions  ExpeditionRecord[]
   expeditionRefusals ExpeditionRefusal[]
   departedCrew DepartedCrew[]
@@ -803,4 +804,19 @@ model StationSightingRecord {
   undockedAt      DateTime @default(now())
 
   @@index([stationEntityId, undockedAt])
+}
+
+// Where the pilot's ship is between sessions, as the engine last reported it (eotha-contracts "Ship state and session
+// resume"): one row per pilot, replaced whole by a report with a higher `stateOrder`. The docked columns are all set
+// while it is moored and all null otherwise.
+model PilotShipState {
+  playerId        String  @id @db.Uuid
+  player          Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  stateOrder      BigInt
+  latitude        Float
+  longitude       Float
+  headingDeg      Float
+  dockedStationId String? // station_entity_id as a lowercase hyphenated UUID
+  dockedSystemH3  String?
+  dockedAtMs      BigInt? // engine Unix ms the docking completed
 }

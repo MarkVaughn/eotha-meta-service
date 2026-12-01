@@ -1,0 +1,116 @@
+// Where a pilot's ship is between sessions (eotha-contracts README, "Ship state and session resume"): the engine
+// reports it, this service keeps the latest state per pilot and returns it, signed, at session admission.
+import { sign } from 'node:crypto';
+import { H3_PATTERN, UUID_PATTERN } from '../config/patterns.js';
+import { ShipResumeState, ShipStateReport } from './contracts/ship-state.js';
+import { findDeparture, recordDeparture } from './departure.js';
+import { lockActiveShip, lockPilot } from './ship.js';
+import { undockReceiptNonceKey, verifyUndockReceipt } from './undock-receipt.js';
+
+export const SHIP_RESUME_DOMAIN = Buffer.from('EOTHA_SHIP_RESUME_V1', 'ascii'); // 20 bytes
+
+const MAX_INT64 = 2n ** 63n - 1n;
+const H3 = new RegExp(H3_PATTERN);
+
+const uuidFromBytes = (value) => {
+  if (value?.length !== 16) return null;
+  const hex = Buffer.from(value).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+const inRange = (value, limit) => Number.isFinite(value) && Math.abs(value) <= limit;
+
+// The `UndockReceipt` of a report in the form the relay route takes it, or null when no verifier could accept it.
+export function receiptOf(wire) {
+  const receipt = {
+    pilotId: wire.pilotId,
+    stationEntityId: uuidFromBytes(wire.stationEntityId),
+    systemH3: wire.systemH3,
+    dockedAtMs: Number(wire.dockedAtMs),
+    undockedAtMs: Number(wire.undockedAtMs),
+    nonce: Buffer.from(wire.nonce).toString('base64'),
+    controllingFactionId: wire.controllingFactionId,
+    signature: Buffer.from(wire.signature).toString('base64')
+  };
+  const usable = receipt.stationEntityId && H3.test(receipt.systemH3) && Number.isSafeInteger(receipt.dockedAtMs) && Number.isSafeInteger(receipt.undockedAtMs);
+  return usable ? receipt : null;
+}
+
+// The row a report's `state` is stored as, or null for a state that can never be accepted.
+function rowOf(state) {
+  const position = state?.position;
+  if (!position || !inRange(position.latitude, 90) || !inRange(position.longitude, 180) || !Number.isFinite(position.headingDeg)) return null;
+  const stateOrder = BigInt(state.stateOrder);
+  if (stateOrder <= 0n || stateOrder > MAX_INT64) return null;
+  const { docked } = state;
+  let dock = { dockedStationId: null, dockedSystemH3: null, dockedAtMs: null };
+  if (docked) {
+    dock = { dockedStationId: uuidFromBytes(docked.stationEntityId), dockedSystemH3: docked.systemH3, dockedAtMs: BigInt(docked.dockedAtMs) };
+    if (!dock.dockedStationId || !H3.test(dock.dockedSystemH3) || dock.dockedAtMs > MAX_INT64) return null;
+  }
+  return { stateOrder, latitude: position.latitude, longitude: position.longitude, headingDeg: position.headingDeg, ...dock };
+}
+
+// Decodes a `ShipStateReport` body. Returns `{ report }`, or null for bytes that are not one.
+export function decodeShipStateReport(body) {
+  if (!Buffer.isBuffer(body)) return null;
+  try {
+    return { report: ShipStateReport.decode(body) };
+  } catch {
+    return null;
+  }
+}
+
+// Applies one report under the pilot's lock, in one transaction: the departure of its `undock_receipt` once per nonce
+// (however old: the relay's freshness window does not apply), then the state, only if its `state_order` is above the
+// stored one. Returns 'applied', 'superseded', 'rejected' (it can never be accepted; nothing is committed) or
+// 'retry' (no claim key to verify its receipt with). Throws when nothing could be committed.
+export async function applyShipStateReport(prisma, report, { claimKey, nowMs = Date.now() }) {
+  const { pilotId, undockReceipt } = report;
+  const row = rowOf(report.state);
+  if (!row || !UUID_PATTERN.test(pilotId)) return 'rejected';
+  let receipt = null;
+  if (undockReceipt) {
+    if (report.state.docked) return 'rejected';
+    if (!claimKey) return 'retry';
+    receipt = receiptOf(undockReceipt);
+    if (!receipt || receipt.pilotId !== pilotId || !verifyUndockReceipt(receipt, claimKey)) return 'rejected';
+  }
+  const player = await prisma.player.findUnique({ where: { id: pilotId }, select: { callsign: true } });
+  if (!player) return 'rejected';
+
+  return prisma.$transaction(async (tx) => {
+    if (receipt) {
+      const ship = await lockActiveShip(tx, { sub: pilotId, callsign: player.callsign });
+      const nonce = undockReceiptNonceKey(receipt);
+      if (!await findDeparture(tx, pilotId, nonce)) await recordDeparture(tx, ship, receipt, { nonce, nowMs });
+    } else {
+      // Routine position reports take the lock alone, not the whole ship.
+      await lockPilot(tx, pilotId);
+    }
+    const stored = await tx.pilotShipState.findUnique({ where: { playerId: pilotId }, select: { stateOrder: true } });
+    if (stored && stored.stateOrder >= row.stateOrder) return 'superseded';
+    await tx.pilotShipState.upsert({ where: { playerId: pilotId }, create: { playerId: pilotId, ...row }, update: row });
+    return 'applied';
+  });
+}
+
+// The encoded `ShipResumeState` of a stored row.
+export function encodeResumeState(row, { pilotId, issuerKeyId }) {
+  return Buffer.from(ShipResumeState.encode(ShipResumeState.create({
+    pilotId,
+    issuerKeyId,
+    state: {
+      position: { latitude: row.latitude, longitude: row.longitude, speedMps: 0, headingDeg: row.headingDeg },
+      stateOrder: row.stateOrder.toString(),
+      docked: row.dockedStationId === null ? undefined : {
+        stationEntityId: Buffer.from(row.dockedStationId.replaceAll('-', ''), 'hex'),
+        systemH3: row.dockedSystemH3,
+        dockedAtMs: row.dockedAtMs.toString()
+      }
+    }
+  })).finish());
+}
+
+// Ed25519 over the domain and the encoded bytes exactly as they are sent.
+export const signResumeState = (resumeState, privateKey) => sign(null, Buffer.concat([SHIP_RESUME_DOMAIN, resumeState]), privateKey);

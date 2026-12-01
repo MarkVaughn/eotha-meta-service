@@ -11,6 +11,9 @@ import { activeCrewOf } from './crew.js';
 import { factionsClaim } from './reputation.js';
 import { activeMissionClaim } from './active-mission.js';
 
+// Inside transaction `tx`: the per-player advisory lock, held until the transaction ends.
+export const lockPilot = (tx, playerId) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${playerId}))`;
+
 // Inside transaction `tx`: takes the per-player advisory lock, so concurrent requests cannot
 // create duplicate active ships or interleave a check with its write, and returns the pilot's
 // active ship with its components, creating the default ship if there is none yet. The ship also
@@ -20,7 +23,7 @@ import { activeMissionClaim } from './active-mission.js';
 // the lock (factionsClaim).
 export async function lockActiveShip(tx, user) {
   const playerId = user.sub;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${playerId}))`;
+  await lockPilot(tx, playerId);
   const existing = await tx.spaceship.findFirst({
     where: { playerId, active: true },
     orderBy: { createdAt: 'asc' },
