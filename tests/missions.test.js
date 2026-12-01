@@ -20,7 +20,6 @@ import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { canonicalMissionOfferPayload, verifyMissionOffer } from '../src/lib/mission-offer.js';
 import { underMissionLimit } from '../src/config/missions.js';
-import { SETTLEMENT, isUtilized } from '../src/config/crew-morale.js';
 
 // The fixed vector from eotha-contracts `scripts/check-mission-offer-vector.js`: Ed25519 seed [7; 32],
 // the seed the RTSE verifier tests use.
@@ -687,7 +686,7 @@ describe('engine-signed missions', () => {
       assert.equal(await activeMission(pilot), null);
     });
 
-    test('a Perfectionist minds a late escort only, and an armed Gunner is utilized', async () => {
+    test('a Perfectionist minds a late escort only', async () => {
       for (const [reward, morale] of [[3000, 74], [2000, 66]]) {
         const pilot = await newPilot();
         // Q15 is the Perfectionist; a Pilot is utilized by any mission of a hex or more.
@@ -699,9 +698,6 @@ describe('engine-signed missions', () => {
         assert.equal(res.statusCode, 200, res.body);
         assert.equal((await app.prisma.crewMember.findUnique({ where: { id: perfectionist.id } })).morale, morale, String(reward));
       }
-      const settlement = { kind: SETTLEMENT.MISSION, type: 'MISSION_TYPE_CONVOY_ESCORT', distanceHexes: 1 };
-      assert.equal(isUtilized('GUNNER', settlement, { weaponsTier: 1 }), true);
-      assert.equal(isUtilized('GUNNER', settlement, { weaponsTier: 0 }), false);
     });
   });
 

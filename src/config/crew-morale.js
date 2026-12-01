@@ -96,8 +96,7 @@ const UTILIZED_BY = Object.freeze({
   ENGINEER: (s, ctx) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || ctx.subsystemUse >= 0.8,
   CHEF: (s, ctx) => berths(s) >= 1 || ctx.activeCrew >= 2,
   DOCTOR: (s) => berths(s) >= 1 || (isMission(s) && s.covert),
-  GUNNER: (s, ctx) => (missionTypeIs(s, 'MISSION_TYPE_GATHER') || missionTypeIs(s, 'MISSION_TYPE_CONVOY_ESCORT')
-    || s.kind === SETTLEMENT.CARGO_SALE) && ctx.weaponsTier >= 1,
+  GUNNER: (s, ctx) => (missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE) && ctx.weaponsTier >= 1,
   QUARTERMASTER: (s) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE,
   COMMS_OFFICER: (s) => isMission(s) && s.covert,
   DIPLOMAT: (s) => missionTypeIs(s, 'MISSION_TYPE_PASSAGE') || (isMission(s) && s.reputationChange !== 0),
