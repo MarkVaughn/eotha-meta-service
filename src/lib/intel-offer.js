@@ -1,5 +1,6 @@
 import { verify } from 'node:crypto';
 import {
+  APPENDED_SLOT_CATEGORIES,
   BASE_COSTS_CREDITS,
   INTEL_CATEGORIES,
   INTEL_HOUR_MS,
@@ -143,6 +144,16 @@ export function normalizeRelayedItem(raw) {
   return item;
 }
 
+const { INTEL_CATEGORY_DRIFTING_BODY: DRIFTING, INTEL_CATEGORY_PIRATE_WARNING: WARNING, INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT } = INTEL_CATEGORIES;
+
+// Whether the engine issues `item`'s category with its free flag and in its slot: a pirate warning is always free, a
+// raider hideout always paid, and past the regular slots only an appended item fits, the drifting body call-out free.
+function issuedPlacement({ category, slotIndex, isFreeAmbient }) {
+  if ((category === WARNING && !isFreeAmbient) || (category === HIDEOUT && isFreeAmbient)) return false;
+  if (slotIndex < POOL_MAX_ITEMS) return true;
+  return Boolean(APPENDED_SLOT_CATEGORIES[slotIndex]?.includes(category)) && (category !== DRIFTING || isFreeAmbient);
+}
+
 export class IntelItemError extends Error {
   constructor(message, code = 'intel_item_invalid') {
     super(message);
@@ -154,10 +165,11 @@ export class IntelItemError extends Error {
  * The relayed `raw` item as a normalized item, once it is proven to be one the engine signed for the dock the pilot is
  * docked at and still current at `nowMs`; else an IntelItemError. In the order checked: the signed fields are well formed
  * and the signature (EOTHA_INTEL_OFFER_V1) verifies under `publicKey`, the engine's claim key; the item is for this
- * `stationEntityId` and `systemH3`; its list price is one the engine sells and its free flag matches (free if and only
- * if the price is 0); and its hour is the current one, ending when the hour ends, with an issue time that is not in the
- * future. A stale or future hour is the `intel_pool_expired` code, anything else `intel_item_invalid`. A relayed item that is
- * not proven this way is never charged for.
+ * `stationEntityId` and `systemH3`; its list price is one the engine sells, its free flag matches (free if and only
+ * if the price is 0) and its category, free flag and slot are a combination the engine issues; and its hour is the
+ * current one, ending when the hour ends, with an issue time that is not in the future. A stale or future hour is the
+ * `intel_pool_expired` code, anything else `intel_item_invalid`. A relayed item that is not proven this way is never
+ * charged for.
  */
 export function validateRelayedItem(raw, { stationEntityId, systemH3, nowMs }, publicKey) {
   const item = normalizeRelayedItem(raw);
@@ -166,9 +178,7 @@ export function validateRelayedItem(raw, { stationEntityId, systemH3, nowMs }, p
   if (item.stationEntityId !== stationEntityId || item.systemH3 !== systemH3) {
     throw new IntelItemError('The intel item is for another station.');
   }
-  const appendedCallOut = item.slotIndex === POOL_MAX_ITEMS && item.isFreeAmbient
-    && item.category === INTEL_CATEGORIES.INTEL_CATEGORY_DRIFTING_BODY;
-  if ((item.slotIndex >= POOL_MAX_ITEMS && !appendedCallOut) || !BASE_COSTS_CREDITS.includes(item.baseCostCredits) || item.isFreeAmbient !== (item.baseCostCredits === 0)) {
+  if (!issuedPlacement(item) || !BASE_COSTS_CREDITS.includes(item.baseCostCredits) || item.isFreeAmbient !== (item.baseCostCredits === 0)) {
     throw new IntelItemError('The intel item has terms the engine does not issue.');
   }
   if (item.hourEpoch !== hourEpochOf(nowMs)) throw new IntelItemError('That pool has rotated.', 'intel_pool_expired');
