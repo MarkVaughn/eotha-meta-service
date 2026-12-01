@@ -722,7 +722,8 @@ model ExpeditionRecord {
 }
 
 // An authentic AwayTeamClaim (signed by the engine, for this pilot) that can never be settled: a field is outside the
-// bounds this service holds a claim to (`problem` names the first). Nothing of it is applied, but it is recorded once
+// bounds this service holds a claim to, or it is for a site the pilot already has a settled expedition at (`problem`
+// names the first such field, or says the site was already landed). Nothing of it is applied, but it is recorded once
 // per nonce, so it counts as an expedition result of the pilot's (the last one, by `completedAt`, is what the
 // AwayCrewManifest states) and its nonce is consumed: it is never settled later. A refusal that is transient or that
 // the client can induce (crew not aboard, a full hold, a balance at the cap) is not recorded here.

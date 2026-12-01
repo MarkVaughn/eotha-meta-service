@@ -1,8 +1,8 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
-import { MIN, SYSTEM, anchorClaim, anchorTeam, artifact, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
+import { MIN, SITE, SITE_2, SITE_3, SYSTEM, anchorClaim, anchorTeam, artifact, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
 import { EXPEDITION_MAX_CREW, EXPEDITION_TRAUMA_DURATION_MS } from '../src/config/expedition.js';
 import { CARGO_MAX_LOTS } from '../src/config/cargo.js';
 import { MAX_REWARD_CREDITS } from '../src/config/missions.js';
@@ -107,12 +107,12 @@ describe('POST /game/expeditions/settle', () => {
     assert.equal((await records(p)).length, 1);
   });
 
-  test('a claim that differs only in its nonce is a second expedition', async () => {
+  test('a second site is a second expedition', async () => {
     const p = await newPilot('Twice');
     const team = await anchorTeam(p);
-    const unhurt = () => anchorClaim(p, team, { crewStates: [{ crewId: team.science.id, moraleDelta: 1 }] });
-    assert.equal((await settle(p, unhurt())).statusCode, 200);
-    assert.equal((await settle(p, unhurt())).statusCode, 200);
+    const unhurt = (siteNodeH3) => anchorClaim(p, team, { crewStates: [{ crewId: team.science.id, moraleDelta: 1 }], siteNodeH3 });
+    assert.equal((await settle(p, unhurt(SITE))).statusCode, 200);
+    assert.equal((await settle(p, unhurt(SITE_2))).statusCode, 200);
     assert.equal((await records(p)).length, 2);
     assert.equal((await hold(p)).lots.length, 2);
   });
@@ -574,6 +574,120 @@ describe('which claims are recorded as an expedition result', () => {
     assert.equal(replay.code, 'away_team_claim_replayed');
     assert.equal(replay.recorded, true);
     assert.equal(replay.replayed, true);
+  });
+});
+
+describe('a site is landed once per pilot', () => {
+  // Far enough back that a crew manifest may follow the result at once.
+  const endedAgo = (ms) => ({ completedAtMs: Date.now() - ms });
+
+  test('a second claim for the site is refused for good, applies nothing and becomes the last result', async () => {
+    const p = await newPilot('Again');
+    const team = await anchorTeam(p);
+    const first = anchorClaim(p, team, endedAgo(10 * MIN));
+    assert.equal((await settle(p, first)).statusCode, 200);
+    const paid = await credits(p);
+    const xp = (await captainRow(p)).xp;
+    const science = await crewRow(team.science);
+    const cargo = await hold(p);
+
+    // The unhurt scientist goes down again: a new nonce, a mission and another tier change nothing.
+    const second = signedClaim(p, [], {
+      ...endedAgo(2 * MIN),
+      missionId: 'mission-1',
+      outcomeTier: 1,
+      crewStates: [{ crewId: team.science.id, moraleDelta: -20, seniorityXpEarned: 45, sufferedTrauma: true, traumaType: 'CONCUSSION' }],
+      recoveredLots: [artifact]
+    });
+    const res = await settle(p, second);
+    assert.equal(res.statusCode, 409, res.body);
+    const body = json(res);
+    assert.equal(body.code, 'away_team_claim_unsettleable');
+    assert.match(body.problem, /already landed/);
+    assert.equal(body.recorded, true);
+    assert.equal(body.replayed, false);
+
+    assert.equal(await credits(p), paid);
+    assert.equal((await captainRow(p)).xp, xp);
+    assert.deepEqual(await crewRow(team.science), science);
+    assert.deepEqual(await hold(p), cargo);
+    assert.equal((await records(p)).length, 1);
+    assert.equal((await refusals(p)).length, 1);
+    const manifest = json(await crewManifest(p)).manifest;
+    assert.equal(Buffer.from(manifest.last_claim_nonce, 'base64').toString('hex'), nonceHexOf(second));
+
+    // A repeat is answered with the first refusal, and the first claim is still answered with its settlement.
+    const again = json(await settle(p, second));
+    assert.equal(again.code, 'away_team_claim_unsettleable');
+    assert.equal(again.replayed, true);
+    assert.equal(again.recorded_at, body.recorded_at);
+    assert.equal(json(await settle(p, first)).code, 'away_team_claim_replayed');
+    assert.equal((await refusals(p)).length, 1);
+  });
+
+  test('a spent site is refused for good even when the claim would also be refused for the moment', async () => {
+    const p = await newPilot('SpentFirst');
+    const team = await anchorTeam(p);
+    assert.equal((await settle(p, anchorClaim(p, team))).statusCode, 200);
+    // The engineer is still traumatized by the first landing.
+    const res = await settle(p, anchorClaim(p, team));
+    assert.equal(res.statusCode, 409, res.body);
+    assert.equal(json(res).code, 'away_team_claim_unsettleable');
+    assert.equal(json(res).recorded, true);
+  });
+
+  test('another pilot may land the same site, and the pilot may land another', async () => {
+    const p = await newPilot('First');
+    const other = await newPilot('Second');
+    const claimFor = async (pilot, member, siteNodeH3) =>
+      settle(pilot, signedClaim(pilot, [member], { siteNodeH3, rewardCredits: 1000, captainXp: 0 }));
+    const mine = await addCrew(p, { crewClass: 'SCIENCE' });
+    const theirs = await addCrew(other, { crewClass: 'SCIENCE' });
+    assert.equal((await claimFor(p, mine, SITE)).statusCode, 200);
+    assert.equal((await claimFor(other, theirs, SITE)).statusCode, 200);
+    assert.equal((await claimFor(p, mine, SITE_2)).statusCode, 200);
+    assert.equal((await records(p)).length, 2);
+    assert.equal((await records(other)).length, 1);
+  });
+
+  test('a claim that was refused, for the moment or for good, does not use the site up', async () => {
+    const p = await newPilot('Unspent');
+    const team = await anchorTeam(p);
+    const unsettleable = await settle(p, anchorClaim(p, team, { outcomeTier: 0 }));
+    assert.equal(json(unsettleable).code, 'away_team_claim_unsettleable');
+    await setCredits(p, MAX_REWARD_CREDITS);
+    assert.equal(json(await settle(p, anchorClaim(p, team))).code, 'credit_overflow');
+    await setCredits(p, 0);
+    assert.equal((await settle(p, anchorClaim(p, team))).statusCode, 200);
+  });
+
+  test('concurrent claims for one site settle exactly one', async () => {
+    const p = await newPilot('Race');
+    const member = await addCrew(p, { crewClass: 'SCIENCE', wageShareBp: 1000 });
+    const claims = Array.from({ length: 4 }, () => signedClaim(p, [member], { siteNodeH3: SITE_3, rewardCredits: 1000, captainXp: 0 }));
+    const results = await Promise.all(claims.map((claim) => settle(p, claim)));
+    assert.deepEqual(results.map((res) => res.statusCode).sort(), [200, 409, 409, 409]);
+    assert.equal(await credits(p), 900);
+    assert.equal((await records(p)).length, 1);
+    assert.equal((await refusals(p)).length, 3);
+  });
+
+  test('records from before the rule may repeat a site, and the site counts as landed', async () => {
+    const p = await newPilot('Before');
+    const team = await anchorTeam(p);
+    const old = () => ({
+      playerId: p.id, spaceshipId: randomUUID(), systemH3: SYSTEM, planetId: 'planet-4a', siteNodeH3: SITE, outcomeTier: 2,
+      grossCredits: 100, crewWageShareCredits: 0, netCredits: 100, captainXp: 0,
+      nonceHex: randomBytes(16).toString('hex'), completedAt: new Date(Date.now() - 60 * MIN)
+    });
+    await app.prisma.expeditionRecord.create({ data: old() });
+    await app.prisma.expeditionRecord.create({ data: old() });
+
+    const res = await settle(p, anchorClaim(p, team));
+    assert.equal(res.statusCode, 409, res.body);
+    assert.equal(json(res).code, 'away_team_claim_unsettleable');
+    assert.equal(await credits(p), 0);
+    assert.equal((await records(p)).length, 2);
   });
 });
 

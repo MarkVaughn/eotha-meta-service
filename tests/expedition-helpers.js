@@ -7,6 +7,9 @@ import { canonicalAwayTeamClaimPayload } from '../src/lib/expedition.js';
 export const MIN = 60_000;
 export const SYSTEM = '8828308281fffff';
 export const SITE = '8c283082e1801ff';
+// Further sites, for a pilot that lands more than once: a site is settled once per pilot.
+export const SITE_2 = '8c283082e1803ff';
+export const SITE_3 = '8c283082e1805ff';
 
 export const crewRow = (member) => app.prisma.crewMember.findUnique({ where: { id: member.id } });
 export const records = (pilot) => app.prisma.expeditionRecord.findMany({ where: { playerId: pilot.id } });

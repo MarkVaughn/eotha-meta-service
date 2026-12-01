@@ -2,7 +2,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { PASSWORD, VOUCHER_KEY_ID, addCrew, app, attestationHeaders, call, closeApp, json, newPilot, rtseKey, voucherPublicKey } from './helpers.js';
-import { MIN, anchorClaim, anchorTeam, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
+import { MIN, SITE_2, SITE_3, anchorClaim, anchorTeam, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
 import { CREW_MANIFEST_CLOCK_SKEW_MS, CREW_MANIFEST_LIFETIME_MS } from '../src/config/expedition.js';
 import { MAX_REWARD_CREDITS } from '../src/config/missions.js';
 import {
@@ -297,7 +297,7 @@ describe('POST /game/expeditions/crew-manifest', () => {
     assert.equal(await lastNonceHex(), nonceHexOf(first));
 
     // An older claim relayed late settles, but the newer result stays the last one.
-    const older = unhurt(endedAgo(30 * MIN));
+    const older = unhurt({ ...endedAgo(30 * MIN), siteNodeH3: SITE_2 });
     assert.equal((await settle(p, older)).statusCode, 200);
     assert.equal((await records(p)).length, 2);
     assert.equal(await lastNonceHex(), nonceHexOf(first));
@@ -306,7 +306,7 @@ describe('POST /game/expeditions/crew-manifest', () => {
     assert.equal(await lastNonceHex(), nonceHexOf(first));
 
     // A forged copy of a newer claim records nothing: its nonce is not the pilot's last result.
-    const newer = unhurt(endedAgo(5 * MIN));
+    const newer = unhurt({ ...endedAgo(5 * MIN), siteNodeH3: SITE_3 });
     assert.equal((await settle(p, { ...newer, signature: Buffer.alloc(64, 1).toString('base64') })).statusCode, 403);
     assert.equal(await lastNonceHex(), nonceHexOf(first));
 
