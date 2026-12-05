@@ -54,7 +54,7 @@ function retry(delivery, proofHash, retryAfterMs = 1_000) {
 }
 
 function sendAck(reply, ack) {
-  return reply.type(PROTOBUF_CONTENT_TYPE).send(Buffer.from(PenaltyDeliveryAck.encode(ack).finish()));
+  return reply.type(PROTOBUF_CONTENT_TYPE).send(Buffer.from(PenaltyDeliveryAck.encode(PenaltyDeliveryAck.fromPartial(ack)).finish()));
 }
 
 function deliveryId(kind, pilotId, nonce) {
