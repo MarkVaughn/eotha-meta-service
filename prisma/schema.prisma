@@ -569,27 +569,35 @@ model CargoSale {
   @@index([playerId, creditedAt])
 }
 
-// One row per NPC ransom, merchant purchase or merchant sale settled (src/routes/game/npc.js), keyed by the signed
-// record's nonce, so a replay is answered with the first result. A ransom is also unique per pilot and encounter. The
-// voucher of a ransom or purchase is signed again from this row each time it is asked for.
+// One row per NPC ransom, merchant purchase, merchant sale or rescue reward settled (src/routes/game/npc.js), keyed by
+// the signed record's nonce, so a replay is answered with the first result. A ransom is also unique per pilot and
+// encounter, a rescue reward per pilot and rescue. The voucher of a ransom or purchase is signed again from this row
+// each time it is asked for.
 model NpcSettlement {
   id               String   @id @default(uuid()) @db.Uuid
   playerId         String   @db.Uuid
   player           Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  nonce            Bytes    @unique // NpcRansomReceipt.nonce or NpcTradeRecord.nonce (16 bytes)
-  kind             String   // RANSOM, PURCHASE or SALE
-  encounterId      String?  @db.Uuid // a ransom's encounter_id; null for a trade
+  nonce            Bytes    @unique // NpcRansomReceipt.nonce, NpcTradeRecord.nonce or NpcRescueReward.nonce (16 bytes)
+  kind             String   // RANSOM, PURCHASE, SALE or RESCUE
+  encounterId      String?  @db.Uuid // a ransom's encounter_id; null otherwise
   systemH3         String   @db.VarChar(15)
-  amountCredits    Int      // debited (ransom, purchase) or the gross paid (sale)
-  crewShareCredits Int      @default(0) // a sale's, so a replay answers with the same split
+  amountCredits    Int      // debited (ransom, purchase) or the gross paid (sale, rescue; 0 for a gift of goods)
+  crewShareCredits Int      @default(0) // a sale's or rescue's, so a replay answers with the same split
   tradeId          String?  @db.Uuid
   leaseId          String?  @db.Uuid
   seq              BigInt?
-  items            Json?    // the lots traded, as signed (stored form)
+  items            Json?    // the lots traded, or a rescue's gift, as signed (stored form)
+  rescueId         String?  @db.Uuid // a rescue reward's rescue_id; null otherwise
+  merchantEntityId String?  @db.Uuid // the rescued merchant; null otherwise
+  merchantHullTier Int?     // the rescued merchant's hull tier; null otherwise
+  factionId        String?  // the faction a rescue's standing went to; null when the merchant flew no faction's colors
+  captainXp        Int      @default(0) // the captain XP a rescue awarded, as awarded
+  reputationDelta  Int      @default(0) // the standing a rescue changed, after the caps
   settledAtMs      BigInt   // this service's clock at settlement, as the voucher signs it
   createdAt        DateTime @default(now())
 
   @@unique([playerId, encounterId])
+  @@unique([playerId, rescueId])
   @@index([playerId, createdAt])
 }
 

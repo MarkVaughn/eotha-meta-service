@@ -1,8 +1,10 @@
-// The three signed records of NPC credit ransoms and merchant trade (eotha-contracts `rtse/v1/simulation.proto`):
-// the engine's `NpcRansomReceipt` and `NpcTradeRecord`, verified with the claim key, and the `NpcSettlementVoucher`
-// this service signs with its voucher key. The layouts and fixed vectors are in `scripts/check-npc-settlement-vector.js`.
+// The signed records of NPC credit ransoms and merchant trade (eotha-contracts `rtse/v1/simulation.proto`): the
+// engine's `NpcRansomReceipt` and `NpcTradeRecord`, verified with the claim key, and the `NpcSettlementVoucher` this
+// service signs with its voucher key; their layouts and fixed vectors are in `scripts/check-npc-settlement-vector.js`.
+// Also the engine's `NpcRescueReward` (1.35.0, vectors in `scripts/check-npc-rescue-vector.js`).
 import { sign, verify } from 'node:crypto';
 import { NPC_PAYMENT_WINDOW_MS, NPC_TRADE_SIDE } from '../config/npc.js';
+import { isRescueHullTier } from '../config/rescue.js';
 import { CARGO_MAX_LOTS } from '../config/cargo.js';
 import { H3_PATTERN } from '../config/patterns.js';
 import { cargoLotSchema, lotsPayload, uuidBytes } from './cargo.js';
@@ -11,6 +13,7 @@ import { DOCKED_ENTITY_ID_PATTERN, NONCE_B64_PATTERN, SIGNATURE_B64_PATTERN } fr
 export const NPC_RANSOM_DOMAIN = Buffer.from('EOTHA_NPC_RANSOM_V1', 'utf8'); // 19 bytes
 export const NPC_TRADE_DOMAIN = Buffer.from('EOTHA_NPC_TRADE_V1', 'utf8'); // 18 bytes
 export const NPC_SETTLEMENT_DOMAIN = Buffer.from('EOTHA_NPC_SETTLEMENT_V1', 'utf8'); // 23 bytes
+export const NPC_RESCUE_DOMAIN = Buffer.from('EOTHA_NPC_RESCUE_V1', 'utf8'); // 19 bytes
 
 const lenPrefixed = (value) => {
   const bytes = Buffer.from(value, 'utf8');
@@ -72,6 +75,24 @@ export function canonicalTradePayload(record) {
   ]);
 }
 
+// `reward` carries { pilotId, rescueId, merchantEntityId (UUID spellings of the 16 bytes), systemH3, merchantFaction,
+// merchantHullTier, credits, giftItems, issuedAtMs, nonce (base64, 16 bytes) }. Throws on a malformed field.
+export function canonicalRescuePayload(reward) {
+  return Buffer.concat([
+    NPC_RESCUE_DOMAIN,
+    lenPrefixed(reward.pilotId),
+    uuidBytes(reward.rescueId),
+    uuidBytes(reward.merchantEntityId),
+    lenPrefixed(reward.systemH3),
+    lenPrefixed(reward.merchantFaction),
+    u32(reward.merchantHullTier),
+    u64(reward.credits),
+    lotsPayload(reward.giftItems),
+    u64(reward.issuedAtMs),
+    bytes16(reward.nonce, 'nonce')
+  ]);
+}
+
 // `voucher` carries { issuerKeyId, pilotId, kind, receiptNonce (16 bytes), amountCredits, settledAtMs }.
 export function canonicalSettlementPayload(voucher) {
   if (voucher.receiptNonce.length !== 16) throw new Error('receiptNonce must be 16 bytes.');
@@ -112,6 +133,13 @@ export const verifyTradeRecord = (record, publicKey) =>
   Object.values(NPC_TRADE_SIDE).includes(record.side) &&
   record.expiresAtMs === (record.side === NPC_TRADE_SIDE.BUY ? record.issuedAtMs + NPC_PAYMENT_WINDOW_MS : 0);
 
+// The same for a rescue reward: the contract's rules (a hull tier of 1 to 3, the tiers this service rewards, and
+// exactly one of credits above 0 and gift items). Never throws.
+export const verifyRescueReward = (reward, publicKey) =>
+  verifySigned(reward, publicKey, canonicalRescuePayload) &&
+  isRescueHullTier(reward.merchantHullTier) &&
+  (reward.credits > 0) !== (reward.giftItems.length > 0);
+
 /**
  * The `NpcSettlementVoucher` of a debit, signed with `voucherKey` (`{ keyId, privateKey }`), in the wire form this
  * service sends its vouchers: the proto field names in snake_case, bytes as base64, `kind` as its number. Ed25519 is
@@ -145,6 +173,20 @@ const nonce = { type: 'string', pattern: NONCE_B64_PATTERN };
 const signature = { type: 'string', pattern: SIGNATURE_B64_PATTERN };
 // Proto-JSON omits an empty repeated field, so a list defaults to empty.
 const lots = { type: 'array', maxItems: CARGO_MAX_LOTS, items: cargoLotSchema, default: [] };
+
+// The `rescueReward` of a request body: an `NpcRescueReward` as camelCase proto-JSON. Proto-JSON omits the empty
+// faction, the 0 credits of a gift and the empty gift of a credits reward.
+export const rescueRewardSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['pilotId', 'rescueId', 'merchantEntityId', 'systemH3', 'merchantHullTier', 'issuedAtMs', 'nonce', 'signature'],
+  properties: {
+    pilotId, rescueId: uuid, merchantEntityId: uuid, systemH3,
+    merchantFaction: { type: 'string', maxLength: 64, default: '' },
+    merchantHullTier: { type: 'integer', minimum: 0, maximum: 0xffff_ffff },
+    credits: { ...uint, default: 0 }, giftItems: lots, issuedAtMs: uint, nonce, signature
+  }
+};
 
 // The `ransomReceipt` of a request body: an `NpcRansomReceipt` as camelCase proto-JSON.
 export const ransomReceiptSchema = {

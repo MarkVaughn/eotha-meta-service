@@ -1,4 +1,4 @@
-// Credit ransoms and merchant trade (eotha-contracts 1.27.0).
+// Credit ransoms and merchant trade (eotha-contracts 1.27.0) and rescue rewards (1.35.0).
 
 // How long after the engine signs a ransom receipt or a purchase record it may still be debited: the record's
 // `expires_at_ms` is `issued_at_ms` plus this, and a record stating anything else is not one the contract allows.
@@ -10,5 +10,5 @@ export const NPC_TRADE_SIDE = Object.freeze({ BUY: 1, SELL: 2 });
 // NpcSettlementKind, as a voucher signs it.
 export const NPC_SETTLEMENT_KIND = Object.freeze({ RANSOM: 1, PURCHASE: 2 });
 
-// `NpcSettlement.kind` of a stored row. A sale has no voucher.
-export const NPC_SETTLEMENT = Object.freeze({ RANSOM: 'RANSOM', PURCHASE: 'PURCHASE', SALE: 'SALE' });
+// `NpcSettlement.kind` of a stored row. A sale and a rescue reward have no voucher.
+export const NPC_SETTLEMENT = Object.freeze({ RANSOM: 'RANSOM', PURCHASE: 'PURCHASE', SALE: 'SALE', RESCUE: 'RESCUE' });

@@ -6,7 +6,7 @@ import commodities from '../lib/contracts/commodities.json' with { type: 'json' 
 // enough for the WebSocket query string.
 export const CARGO_MAX_LOTS = 32;
 
-// Credits per m3 of pure grade 0 ore by resource type, from the contracts' commodities.json, the one source of base
+// Credits per m3 of pure grade 0 ore (or per unit of trade goods) by resource type, from the contracts' commodities.json, the one source of base
 // prices (the engine prices from the same file); a resource it does not list sells at the default. Only the export toll
 // reads it, to value ore at baseline market price; a sale itself is priced and signed by the engine.
 export const DEFAULT_ORE_BASE_PRICE = 10;
