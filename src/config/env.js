@@ -30,6 +30,9 @@ const envSchema = z.object({
   // Lets POST /auth/guest and POST /auth/login run without a registered device-attestation verifier
   // outside development (a browser demo cannot attest). Off by default; a registered verifier still applies.
   ALLOW_UNATTESTED_SIGNIN: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).default('false')).transform((value) => value === 'true'),
+  // Signs the `combat` and `engines_offline_until_ms` claims (src/lib/combat-orders.js) into every session token,
+  // for engines running with RTSE_COMBAT. Off by default: tokens carry neither claim and no combat data is read.
+  COMBAT_ENABLED: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false', '1', '0']).default('false')).transform((value) => value === 'true' || value === '1'),
   // Raw Ed25519 public key (64 hex characters) that engine-signed claims verify against. This is a
   // dedicated claim key pair, never the login key in KEYS_DIR; the engine holds the private half.
   CLAIM_PUBLIC_KEY: optionalString(z.string().regex(/^[0-9a-fA-F]{64}$/, 'must be 64 hex characters (a raw Ed25519 public key)')),

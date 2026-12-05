@@ -529,7 +529,11 @@ export const innateEffectId = ({ innateClass, innateRank, quirkId, juryRigCompon
   return `${INNATE_PREFIX}${innateClass}:${innateRank}:${quirkId ?? ''}:${overdriven}`;
 };
 
-const innateMember = (effectId) => {
+/**
+ * The promoted captain an innate effect id (innateEffectId) describes, as a crew member at INNATE_MORALE
+ * (`{ crewClass, rank, quirkId, morale, juryRigComponentTypes }`), or null for any other effect id.
+ */
+export const innateMember = (effectId) => {
   if (!effectId.startsWith(INNATE_PREFIX)) return null;
   const [crewClass, rank, quirkId, overdriven = ''] = effectId.slice(INNATE_PREFIX.length).split(':');
   return CREW_CLASSES[crewClass] && isRank(rank)
