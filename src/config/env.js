@@ -47,7 +47,8 @@ const envSchema = z.object({
   INTERNAL_RTSE_MTLS_FINGERPRINTS: optionalString(z.string().min(1)),
   // Base URL of the engine's private internal listener (its RTSE_INTERNAL_PORT, never the public gateway), such as
   // http://eotha-rtse:9090. A new player's harbor asks it which factions control the spawn cell and its neighbors,
-  // presenting INTERNAL_RTSE_CREDENTIAL. Unset (or the credential unset), new players start with no spawn standing.
+  // presenting INTERNAL_RTSE_CREDENTIAL, as does a won fight's war privateering check. Unset (or the credential unset),
+  // new players start with no spawn standing and no fight earns privateering.
   RTSE_INTERNAL_URL: optionalString(z.string().url().refine((value) => /^https?:$/.test(new URL(value).protocol), 'must be an http or https URL')),
   // Identifies the public key RTSE has provisioned to verify signed enforcement projections.
   ENFORCEMENT_ISSUER_KEY_ID: z.string().min(1).default('eotha-meta-service-v1'),
