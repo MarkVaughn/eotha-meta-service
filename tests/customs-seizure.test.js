@@ -9,7 +9,7 @@ import { missionOfferVersion } from '../src/lib/mission-offer.js';
 import { canonicalCustomsSeizurePayload, verifyCustomsSeizure } from '../src/lib/customs-seizure.js';
 import { CAPTURE_TIERS, crewCustomsMults, healthFactor, repairCost } from '../src/config/customs.js';
 import { SUCCESSOR_TYPES } from '../src/config/captain.js';
-import { computeShipAttributes, repairCreditsPerPct } from '../src/config/components.js';
+import { computeShipAttributes, repairCreditsPerPct, repairQuote } from '../src/config/components.js';
 import { engineerJuryRigTypes } from '../src/config/crew.js';
 import { doctorCooldownReduction, restedMoraleCap } from '../src/config/crew-morale.js';
 import { shoreLeaveTerms } from '../src/lib/crew-docking.js';
@@ -77,6 +77,14 @@ describe('component health and crew customs mitigation', () => {
     assert.equal(repairCreditsPerPct('WEAPONS', 0), 5);
     assert.equal(repairCost(80, repairCreditsPerPct('WEAPONS', 5)), 800);
     assert.equal(repairCost(100, 40), 0);
+  });
+
+  test('a repair quote prices a part at its tier and health, and an absent part at nothing', () => {
+    assert.deepEqual(repairQuote('WEAPONS', 5, 80), { repairCreditsPerPct: 40, repairCost: 800 });
+    assert.deepEqual(repairQuote('ENGINES', 3, 50), { repairCreditsPerPct: 6, repairCost: 300 });
+    assert.deepEqual(repairQuote('LANDER', 3, 90), { repairCreditsPerPct: 17, repairCost: 170 });
+    assert.deepEqual(repairQuote('HULL', 1, 100), { repairCreditsPerPct: 5, repairCost: 0 });
+    assert.deepEqual(repairQuote('SHIELDS', 0, 50), { repairCreditsPerPct: 0, repairCost: 0 });
   });
 
   test('a ship with no mitigating crew signs 1.0 for both customs multipliers', () => {
@@ -457,6 +465,53 @@ describe('POST /ship/repair', () => {
     assert.equal(body.cost, 1600 + 160 + 300 + 100);
     assert.equal(body.credits, 10_000 - body.cost);
     assert.equal(await credits(pilot), 10_000 - body.cost);
+  });
+
+  test('the loadout quotes each part\'s repair price, and the quote is what the repair charges', async () => {
+    const pilot = await newPilot();
+    await setCredits(pilot, 10_000);
+    await install(pilot, ['SHIELDS']);
+    const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
+    for (const [type, tier] of [['HULL', 5], ['WEAPONS', 4], ['ENGINES', 3]]) {
+      await app.prisma.shipComponentRecord.updateMany({ where: { spaceshipId: ship.id, type }, data: { tier } });
+    }
+    await wear(pilot, { HULL: 60, WEAPONS: 90, ENGINES: 50, RADAR: 80, SHIELDS: 70, STEALTH: 40 });
+    const loadout = json(await call(pilot, 'GET', '/ship/loadout'));
+    const quoted = Object.fromEntries(loadout.components.map((c) => [c.type, [c.repairCreditsPerPct, c.repairCost]]));
+    assert.deepEqual(quoted.HULL, [40, 40 * 40]);
+    assert.deepEqual(quoted.WEAPONS, [16, 10 * 16]);
+    assert.deepEqual(quoted.ENGINES, [6, 50 * 6]);
+    assert.deepEqual(quoted.RADAR, [5, 20 * 5]);
+    assert.deepEqual(quoted.SHIELDS, [5, 30 * 5]);
+    assert.deepEqual(quoted.ENERGY, [5, 0]); // whole: priced, but nothing to pay
+    assert.deepEqual(quoted.STEALTH, [0, 0]); // absent (tier 0): never repaired, so never priced
+    const quotedTotal = loadout.components.reduce((sum, c) => sum + c.repairCost, 0);
+
+    const response = await repair(pilot);
+    assert.equal(response.statusCode, 200, response.body);
+    const body = json(response);
+    assert.equal(body.cost, quotedTotal);
+    assert.equal(await credits(pilot), 10_000 - quotedTotal);
+    assert.deepEqual(
+      body.repaired.map((r) => [r.type, r.cost]).sort(),
+      loadout.components.filter((c) => c.repairCost > 0).map((c) => [c.type, c.repairCost]).sort()
+    );
+    // The repaired loadout quotes nothing more to pay, and GET /ship/loadout agrees.
+    assert.ok(body.components.every((c) => c.repairCost === 0));
+    assert.ok(json(await call(pilot, 'GET', '/ship/loadout')).components.every((c) => c.repairCost === 0));
+  });
+
+  test('a partial repair charges each part asked for its quote', async () => {
+    const pilot = await newPilot();
+    await setCredits(pilot, 1000);
+    await install(pilot, ['SHIELDS']);
+    await wear(pilot, { HULL: 60, SHIELDS: 90 });
+    const quote = Object.fromEntries(json(await call(pilot, 'GET', '/ship/loadout')).components.map((c) => [c.type, c.repairCost]));
+    const body = json(await repair(pilot, { componentTypes: ['SHIELDS'] }));
+    assert.equal(body.cost, quote.SHIELDS);
+    const after = Object.fromEntries(body.components.map((c) => [c.type, c.repairCost]));
+    assert.equal(after.SHIELDS, 0);
+    assert.equal(after.HULL, quote.HULL);
   });
 
   test('repairs only the components asked for', async () => {
