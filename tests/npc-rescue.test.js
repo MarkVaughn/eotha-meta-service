@@ -5,7 +5,9 @@ import { addCrew, app, call, closeApp, credits, json, loginKey, newPilot, rtseKe
 import { canonicalRescuePayload, verifyRescueReward } from '../src/lib/npc-settlement.js';
 import { LIQUID_RESOURCE_TYPES, basePriceOf } from '../src/config/cargo.js';
 import { MAX_REWARD_CREDITS } from '../src/config/missions.js';
-import { RESCUE_CAPTAIN_XP, RESCUE_STANDING_GAIN } from '../src/config/rescue.js';
+const CAPTAIN_XP = { 1: 40, 2: 60, 3: 80 };
+const STANDING_GAIN = 2;
+
 
 // The fixed vectors of eotha-contracts `scripts/check-npc-rescue-vector.js` (Ed25519 seed [7; 32]): 320 credits from a
 // hull 2 "beta" merchant, and 3 units of trade goods from a hull 3 merchant flying no faction's colors.
@@ -192,20 +194,20 @@ describe('POST /game/npc/rescue', () => {
       [320, 320, 0, 320, false]
     );
     assert.deepEqual(first.giftItems, []);
-    assert.equal(first.captainXp, RESCUE_CAPTAIN_XP[2]);
-    assert.deepEqual(first.reputation, { factionId: 'beta', delta: RESCUE_STANDING_GAIN, standing: betaBefore + RESCUE_STANDING_GAIN });
+    assert.equal(first.captainXp, CAPTAIN_XP[2]);
+    assert.deepEqual(first.reputation, { factionId: 'beta', delta: STANDING_GAIN, standing: betaBefore + STANDING_GAIN });
     assert.equal(typeof first.token, 'string');
-    assert.equal(await captainXp(pilot), xpBefore + RESCUE_CAPTAIN_XP[2]);
-    assert.equal(await standing(pilot, 'beta'), betaBefore + RESCUE_STANDING_GAIN);
+    assert.equal(await captainXp(pilot), xpBefore + CAPTAIN_XP[2]);
+    assert.equal(await standing(pilot, 'beta'), betaBefore + STANDING_GAIN);
 
     const again = ok(await rescue(pilot, reward));
     assert.deepEqual(again, {
       credits: 320, grossCredits: 320, crewShareCredits: 0, netCredits: 320, giftItems: [],
-      captainXp: RESCUE_CAPTAIN_XP[2], reputation: { factionId: 'beta', delta: RESCUE_STANDING_GAIN }, replayed: true
+      captainXp: CAPTAIN_XP[2], reputation: { factionId: 'beta', delta: STANDING_GAIN }, replayed: true
     });
     assert.equal(await credits(pilot), 320);
-    assert.equal(await captainXp(pilot), xpBefore + RESCUE_CAPTAIN_XP[2]);
-    assert.equal(await standing(pilot, 'beta'), betaBefore + RESCUE_STANDING_GAIN);
+    assert.equal(await captainXp(pilot), xpBefore + CAPTAIN_XP[2]);
+    assert.equal(await standing(pilot, 'beta'), betaBefore + STANDING_GAIN);
     assert.equal(await settlements(pilot), 1);
   });
 
@@ -214,7 +216,7 @@ describe('POST /game/npc/rescue', () => {
     const reward = rewardFor(pilot);
     ok(await rescue(pilot, reward));
     const second = ok(await rescue(pilot, rewardFor(pilot, { rescueId: reward.rescueId, credits: 550, merchantHullTier: 3 })));
-    assert.deepEqual([second.replayed, second.grossCredits, second.captainXp], [true, 320, RESCUE_CAPTAIN_XP[2]]);
+    assert.deepEqual([second.replayed, second.grossCredits, second.captainXp], [true, 320, CAPTAIN_XP[2]]);
     assert.equal(await credits(pilot), 320);
     assert.equal(await settlements(pilot), 1);
   });
@@ -226,10 +228,10 @@ describe('POST /game/npc/rescue', () => {
     const body = ok(await rescue(pilot, reward));
     assert.deepEqual([body.credits, body.grossCredits, body.netCredits, body.crewPayouts], [0, 0, 0, []]);
     assert.deepEqual(body.giftItems, [stored(tradeGoods(3))]);
-    assert.equal(body.captainXp, RESCUE_CAPTAIN_XP[3]);
+    assert.equal(body.captainXp, CAPTAIN_XP[3]);
     assert.equal(body.reputation, null);
     assert.equal('token' in body, false);
-    assert.equal(await captainXp(pilot), xpBefore + RESCUE_CAPTAIN_XP[3]);
+    assert.equal(await captainXp(pilot), xpBefore + CAPTAIN_XP[3]);
     // The hold is the forced manifest's to write, never the reward's.
     assert.deepEqual(await hold(pilot), []);
   });
@@ -237,7 +239,7 @@ describe('POST /game/npc/rescue', () => {
   test('each hull tier earns its XP', async () => {
     for (const tier of [1, 2, 3]) {
       const pilot = await newPilot();
-      assert.equal(ok(await rescue(pilot, rewardFor(pilot, { merchantHullTier: tier }))).captainXp, RESCUE_CAPTAIN_XP[tier]);
+      assert.equal(ok(await rescue(pilot, rewardFor(pilot, { merchantHullTier: tier }))).captainXp, CAPTAIN_XP[tier]);
     }
   });
 
@@ -275,6 +277,9 @@ describe('POST /game/npc/rescue', () => {
     const other = await newPilot();
     refused(await rescue(other, rewardFor(other, { nonce: reward.nonce })), 409, 'npc_nonce_conflict');
     assert.equal(await credits(other), 0);
+    refused(await rescue(pilot, rewardFor(pilot, { nonce: reward.nonce })), 409, 'npc_nonce_conflict');
+    assert.equal(await credits(pilot), 320);
+    assert.equal(await settlements(pilot), 1);
   });
 
   test('concurrent relays settle once', async () => {
@@ -307,7 +312,7 @@ describe('POST /game/npc/rescue', () => {
   test('accepts the proto-JSON spelling of a gift: no faction, no credits', async () => {
     const pilot = await newPilot();
     const { merchantFaction, credits: zero, ...rest } = giftFor(pilot, 1);
-    assert.equal(ok(await rescue(pilot, rest)).captainXp, RESCUE_CAPTAIN_XP[1]);
+    assert.equal(ok(await rescue(pilot, rest)).captainXp, CAPTAIN_XP[1]);
   });
 
   test('refuses 503 without the claim key', async () => {

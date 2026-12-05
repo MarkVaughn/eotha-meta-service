@@ -276,7 +276,9 @@ export default async function npcRoutes(fastify) {
     const outcome = await transact(async (tx) => {
       let ship = await lockActiveShip(tx, request.user);
       const byNonce = await tx.npcSettlement.findUnique({ where: { nonce } });
-      if (byNonce && (byNonce.playerId !== playerId || byNonce.kind !== NPC_SETTLEMENT.RESCUE)) return { refused: NONCE_CONFLICT };
+      if (byNonce && (byNonce.playerId !== playerId || byNonce.kind !== NPC_SETTLEMENT.RESCUE || byNonce.rescueId !== rescueId)) {
+        return { refused: NONCE_CONFLICT };
+      }
       const settled = byNonce ?? await tx.npcSettlement.findUnique({ where: { playerId_rescueId: { playerId, rescueId } } });
       if (settled) {
         return {
