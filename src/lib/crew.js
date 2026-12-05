@@ -42,6 +42,7 @@ import {
   seniorityXpGain,
   abandonPenalty,
   covertAcceptPenalty,
+  isUtilized,
   settleUtilization
 } from '../config/crew-morale.js';
 import { isCovert, isLegacyRow } from './mission-offer.js';
@@ -400,9 +401,49 @@ export async function recordCrewLeftMidMission(tx, shipId, traits, standbyMember
   return { crew: await activeCrewOf(tx, shipId), effects };
 }
 
+// What the utilization predicates read of `ship` (lockActiveShip's result) with `activeCrew` members aboard.
+function utilizationCtx(ship, activeCrew) {
+  const attributes = computeShipAttributes(ship.components, ship.passengersAboard, ship.traits, ship.crew);
+  return {
+    weaponsTier: ship.components.find((c) => c.type === 'WEAPONS')?.tier ?? 0,
+    subsystemUse: totalSubsystemPoints(ship.components) / hullBudget(attributes.hull_tier, ship.traits),
+    activeCrew
+  };
+}
+
+/**
+ * Inside the transaction settling a fight that paid nothing, holding the pilot's lock: the crew aboard `ship`
+ * (lockActiveShip's result) whom the fight `settlement` (`{ kind: SETTLEMENT.COMBAT, usedCrewIds }`) utilized (see
+ * isUtilized) reset their idle streak and earn `crewXp` seniority XP (seniorityXpGain). Nothing else moves: an unpaid
+ * fight is not a payout, so no one gains morale for it and no one idle counts it as a missed settlement. Returns
+ * `{ crew, effects }` as recordCrewSettlement does.
+ */
+export async function recordCombatDuty(tx, ship, settlement, crewXp) {
+  const working = ship.crew.filter((member) => !member.detained && member.morale > 0);
+  const ctx = utilizationCtx(ship, working.length);
+  const effects = [];
+  for (const member of working) {
+    if (!isUtilized(member.crewClass, settlement, ctx, member.id)) continue;
+    const seniorityXp = crewXp > 0 ? addSeniorityXp(member.seniorityXp, seniorityXpGain(member, crewXp, settlement)) : member.seniorityXp;
+    if (seniorityXp === member.seniorityXp && member.unutilizedStreak === 0) continue;
+    await tx.crewMember.update({ where: { id: member.id }, data: { seniorityXp, unutilizedStreak: 0 } });
+    effects.push({
+      crewId: member.id,
+      crewClass: member.crewClass,
+      moraleBefore: member.morale,
+      morale: member.morale,
+      moraleBand: moraleBand(member.morale, member.quirkId),
+      utilized: true,
+      unutilizedStreak: 0,
+      seniorityXpGained: seniorityXp - member.seniorityXp
+    });
+  }
+  return { crew: await activeCrewOf(tx, ship.id), effects };
+}
+
 /**
  * Inside the settlement transaction, holding the pilot's lock: records what `settlement` (a mission,
- * ore sale or chart sale) does to the crew. Each active member of `ship.crew` is checked against its
+ * ore sale, chart sale or paid fight) does to the crew. Each active member of `ship.crew` is checked against its
  * class's utilization predicate: a utilized one resets its idle streak, gains morale if the pay was
  * not deferred and, when a mission awarded the Captain `captainXp`, the same seniority XP; an idle one
  * counts a missed settlement and loses morale past its grace. When the pay was `deferred`, every
@@ -422,12 +463,7 @@ export async function recordCrewSettlement(tx, ship, payroll, { settlement, payo
   if (payroll.length === 0) return { crew: ship.crew, effects: [] };
   // A member customs hold is not aboard to be utilised or to learn from the mission.
   const aboard = new Set(ship.crew.filter((member) => !member.detained).map((member) => member.id));
-  const attributes = computeShipAttributes(ship.components, ship.passengersAboard, ship.traits, ship.crew);
-  const ctx = {
-    weaponsTier: ship.components.find((c) => c.type === 'WEAPONS')?.tier ?? 0,
-    subsystemUse: totalSubsystemPoints(ship.components) / hullBudget(attributes.hull_tier, ship.traits),
-    activeCrew: aboard.size
-  };
+  const ctx = utilizationCtx(ship, aboard.size);
   const owed = new Map(payout.crewPayouts.map((entry) => [entry.crewId, entry.deferredCredits ?? 0]));
   const isMissionSettlement = settlement.kind === SETTLEMENT.MISSION;
   const berth = isMissionSettlement ? berthTension(ship.crew) : null;

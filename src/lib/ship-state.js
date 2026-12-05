@@ -95,11 +95,14 @@ export async function applyShipStateReport(prisma, report, { claimKey, nowMs = D
   });
 }
 
-// The encoded `ShipResumeState` of a stored row.
-export function encodeResumeState(row, { pilotId, issuerKeyId }) {
+// The encoded `ShipResumeState` of a stored row. `engines` is the restore countdown of a ship disabled in place after a
+// combat defeat (enginesOfflineWindow, Unix ms); both 0, which the encoding omits, when its engines work.
+export function encodeResumeState(row, { pilotId, issuerKeyId }, engines = { startedAtMs: 0, untilMs: 0 }) {
   return Buffer.from(ShipResumeState.encode(ShipResumeState.create({
     pilotId,
     issuerKeyId,
+    enginesOfflineUntilMs: String(engines.untilMs),
+    enginesOfflineStartedAtMs: String(engines.startedAtMs),
     state: {
       position: { latitude: row.latitude, longitude: row.longitude, speedMps: 0, headingDeg: row.headingDeg },
       stateOrder: row.stateOrder.toString(),

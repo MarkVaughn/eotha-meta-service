@@ -5,7 +5,8 @@ import { LEDGER_REASONS, adjustReputation } from './reputation.js';
 import { lockActiveShip } from './ship.js';
 import { EnforcementProjection } from './contracts/penalty.js';
 
-const retryOnUniqueViolation = async (run) => {
+// Runs `run` (one settlement transaction) once more when it lost a race on a unique key.
+export const retryOnUniqueViolation = async (run) => {
   try {
     return await run();
   } catch (err) {
@@ -14,13 +15,16 @@ const retryOnUniqueViolation = async (run) => {
   }
 };
 
-async function lockedShipForPlayer(tx, playerId) {
+// Inside `tx`: lockActiveShip for `playerId`, or null for a pilot that does not exist.
+export async function lockedShipForPlayer(tx, playerId) {
   const player = await tx.player.findUnique({ where: { id: playerId }, select: { callsign: true } });
   if (!player) return null;
   return lockActiveShip(tx, { sub: playerId, callsign: player.callsign });
 }
 
-async function recordAuthorityUpdate(tx, fastify, playerId, source, nowMs) {
+// Inside `tx`, holding the pilot's lock: raises the authority revision, stores and signs the projection at it, and
+// passes the revision to `source.update` so the settled record keeps it. Returns `{ authorityRevision, projection }`.
+export async function recordAuthorityUpdate(tx, fastify, playerId, source, nowMs) {
   const player = await tx.player.update({
     where: { id: playerId },
     data: { authorityRevision: { increment: 1 }, authorityNotBeforeMs: BigInt(nowMs) },
@@ -36,7 +40,7 @@ async function recordAuthorityUpdate(tx, fastify, playerId, source, nowMs) {
 
 // A duplicate returns a fresh complete view signed at the committed revision, never the stored payload:
 // stored payloads can hold standings in the wrong unit, and backfilled pre-delivery rows have none.
-async function projectionForDuplicate(tx, fastify, playerId, authorityRevision, nowMs) {
+export async function projectionForDuplicate(tx, fastify, playerId, authorityRevision, nowMs) {
   return fastify.signEnforcementProjection(await buildEnforcementProjection(tx, playerId, { nowMs, revision: authorityRevision }));
 }
 

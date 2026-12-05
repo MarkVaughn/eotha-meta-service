@@ -1,5 +1,5 @@
 // The session token's combat claims (src/lib/combat-orders.js, design 4.5, 7.2 and 8.3): the crew orders with their
-// baked strength, the crew pool, the aggregates with the engine-restore multipliers, and engines_offline_until_ms.
+// baked strength, the crew pool, the aggregates with the engine-restore multipliers, and the engines-offline countdown.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -380,7 +380,10 @@ describe('session tokens', () => {
     const doctor = await addCrew(pilot, { crewClass: 'DOCTOR', rank: 'NOVICE', morale: 75 });
     await addCrew(pilot, { crewClass: 'GUNNER', detainedUntil: new Date(Date.now() + HOUR) });
     await addCrew(pilot, { crewClass: 'PILOT', traumaUntil: new Date(Date.now() + HOUR) });
-    const stale = { ...user, combat: { orders: [{ order_id: 1, crew_id: 'forged', strength_milli: 9999 }] }, engines_offline_until_ms: 1 };
+    const stale = {
+      ...user, combat: { orders: [{ order_id: 1, crew_id: 'forged', strength_milli: 9999 }] }, engines_offline_until_ms: 1,
+      engines_offline_started_at_ms: 1
+    };
     const token = await reissueToken(app, { user: stale }, user.ship_attributes, user.factions);
     const claims = app.jwt.decode(token);
     assert.deepEqual(claims.combat.orders.map((o) => [o.order_id, o.crew_id]), [[COMBAT_ORDER_ID.COMBAT_TRIAGE, doctor.id]]);
@@ -388,6 +391,7 @@ describe('session tokens', () => {
     assert.equal(claims.combat.crew_pool.length, 2);
     assert.equal(claims.combat.aggregates.trauma_chance_mult_milli, 800);
     assert.equal(claims.engines_offline_until_ms, 0);
+    assert.equal(claims.engines_offline_started_at_ms, 0);
   });
 });
 
@@ -408,9 +412,13 @@ describe('session tokens with COMBAT_ENABLED off', () => {
     assert.equal('combat' in user, false);
     assert.equal('engines_offline_until_ms' in user, false);
 
-    const stale = { ...user, combat: { orders: [{ order_id: 1, crew_id: 'forged', strength_milli: 9999 }] }, engines_offline_until_ms: 1 };
+    const stale = {
+      ...user, combat: { orders: [{ order_id: 1, crew_id: 'forged', strength_milli: 9999 }] }, engines_offline_until_ms: 1,
+      engines_offline_started_at_ms: 1
+    };
     const claims = app.jwt.decode(await reissueToken(app, { user: stale }, user.ship_attributes, user.factions));
     assert.equal('combat' in claims, false);
     assert.equal('engines_offline_until_ms' in claims, false);
+    assert.equal('engines_offline_started_at_ms' in claims, false);
   });
 });

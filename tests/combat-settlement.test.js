@@ -1,0 +1,682 @@
+// Combat settlement (eotha-contracts 1.33.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
+// vectors, and the one settlement per nonce shared by the engine's penalty delivery and the client's relay.
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
+import { addCrew, app, closeApp, internalRtseHeaders, json, newPilot, rtseKey, setCredits } from './helpers.js';
+import env from '../src/config/env.js';
+import { COMBAT_TRAUMA_DURATION_MS } from '../src/config/combat.js';
+import { SETTLEMENT, isUtilized } from '../src/config/crew-morale.js';
+import {
+  canonicalCombatOutcomePayload,
+  claimFromJson,
+  claimFromProto,
+  combatClaimProblem,
+  combatCrewXp,
+  isLateDefeatSettlement,
+  verifyCombatOutcomeClaim
+} from '../src/lib/combat-settlement.js';
+import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
+import {
+  PenaltyAckStatus,
+  PenaltyDelivery,
+  PenaltyDeliveryAck,
+  PenaltyKind,
+  PenaltyRejectionReason
+} from '../src/lib/contracts/penalty.js';
+import { SessionAdmission, ShipResumeState } from '../src/lib/contracts/ship-state.js';
+
+const combatEnabled = env.COMBAT_ENABLED;
+before(async () => {
+  env.COMBAT_ENABLED = true;
+  await app.ready();
+});
+after(async () => {
+  env.COMBAT_ENABLED = combatEnabled;
+  await closeApp();
+});
+
+const OUTCOME = Object.freeze({ VICTORY_CLEAR: 1, VICTORY_ROUTED: 2, DEFEAT_DISABLED: 3, DISENGAGED: 4, PARLEY_ENDED: 5 });
+const ROLE = Object.freeze({ PIRATE: 3, RAIDER: 4 });
+const COMPONENT = Object.freeze({ HULL: 1, SHIELDS: 5, WEAPONS: 6, ENGINES: 9 });
+const MODEST = 'Q02'; // moves neither morale nor seniority XP, so the numbers below are exact
+const COOL_HEADED = 'Q04';
+
+// --- The contract's fixed vectors (eotha-contracts scripts/check-combat-outcome-vector.js) ---------------------------
+
+const HEAD =
+  '454f5448415f434f4d4241545f4f5554434f4d455f5631' +
+  '07000000' + '70696c6f742d31' +
+  '06000000' + '736869702d37' +
+  'abababababababababababababababab' +
+  '0f000000' + '383832383330383238316666666666';
+const TAIL = 'f9464230a1010000' + 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd';
+const VECTOR =
+  HEAD +
+  '02000000' + '03000000' +
+  '04000000' + '62657461' + '01' +
+  '02000000' + '06000000' +
+  '08070000' + 'dc000000' + '96000000' +
+  'fbffffff' + '04000000' + '62657461' +
+  '0f000000' + '01' + '40000000' +
+  '02000000' + '01000000' + '08000000' + '06000000' + '0c000000' +
+  '01000000' + '08000000' + '637265772d67756e' +
+  '02000000' + '08000000' + '637265772d67756e' + '08000000' + '637265772d656e67' +
+  '01000000' +
+  '08000000' + '544954414e49554d' +
+  '94110000' + '03000000' + '08200000' +
+  '0f000000' + '383832383330383238316666666666' +
+  '00000000' +
+  '10000000' + '444f4d45535449435f4f525f46524545' +
+  '08000000' + '626f756e74792d31' +
+  '00000000' +
+  TAIL;
+const SIGNATURE_B64 = '8l7wK9JoSpLJjmRBSXtp+pR/rfcoPL+mmpDOzRAT5cInGs9xvq0/zpgmtANMO8wWzGHoQas+eJdJ/MdYn5ofAQ==';
+const DEFEAT_VECTOR =
+  HEAD +
+  '03000000' + '04000000' +
+  '00000000' + '01' +
+  '01000000' + '07000000' +
+  '00000000' + '28000000' + '5e010000' +
+  '00000000' + '00000000' +
+  '00000000' + '00' + '00000000' +
+  '01000000' + '09000000' + '1e000000' +
+  '00000000' + '00000000' + '00000000' +
+  '00000000' +
+  'c0c20400' +
+  TAIL;
+const DEFEAT_SIGNATURE_B64 = 'ib3H+XIGNJGpp2DT1ozvOgBUIFgukfd2TRgL7ZVUDIX6px8p/sS+nk8k2wXbK277twFiYilTbyl3Bv3OxdL8BQ==';
+
+// The engine key of the vectors: Ed25519 from seed [7; 32].
+const vectorKey = createPublicKey(createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.alloc(32, 7)]),
+  format: 'der',
+  type: 'pkcs8'
+}));
+
+const vectorBase = {
+  pilotId: 'pilot-1',
+  shipId: 'ship-7',
+  combatId: Buffer.alloc(16, 0xab),
+  systemH3: '8828308281fffff',
+  completedAtMs: '1791811012345',
+  nonce: Buffer.alloc(16, 0xcd)
+};
+const fullVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+  ...vectorBase,
+  outcome: OUTCOME.VICTORY_ROUTED,
+  primaryEnemyRole: ROLE.PIRATE,
+  primaryEnemyFaction: 'beta',
+  playerInitiated: true,
+  enemiesDisabled: 2,
+  beatsElapsed: 6,
+  rewardCredits: 1800,
+  captainXp: 220,
+  penaltyCredits: 150,
+  factionRepDelta: -5,
+  repTargetFaction: 'beta',
+  stationLockoutMin: 15,
+  issueCustomsCitation: true,
+  hullEndPct: 64,
+  componentWear: [{ componentType: COMPONENT.HULL, wearPct: 8 }, { componentType: COMPONENT.WEAPONS, wearPct: 12 }],
+  injuredCrewIds: ['crew-gun'],
+  usedCrewIds: ['crew-gun', 'crew-eng'],
+  salvageLots: [{
+    resourceType: 'TITANIUM', unitsMilli: 4500, grade: 3, purityBp: 8200, originSystemH3: '8828308281fffff',
+    originFactionId: '', customsStatus: 'DOMESTIC_OR_FREE'
+  }],
+  bountyMissionId: 'bounty-1',
+  signature: Buffer.from(SIGNATURE_B64, 'base64')
+})).finish());
+const defeatVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+  ...vectorBase,
+  outcome: OUTCOME.DEFEAT_DISABLED,
+  primaryEnemyRole: ROLE.RAIDER,
+  playerInitiated: true,
+  enemiesDisabled: 1,
+  beatsElapsed: 7,
+  captainXp: 40,
+  penaltyCredits: 350,
+  componentWear: [{ componentType: COMPONENT.ENGINES, wearPct: 30 }],
+  restoreDurationMs: 312000,
+  signature: Buffer.from(DEFEAT_SIGNATURE_B64, 'base64')
+})).finish());
+
+describe('EOTHA_COMBAT_OUTCOME_V1', () => {
+  test('signs the contract vectors byte for byte and verifies their signatures', () => {
+    const full = claimFromProto(fullVector());
+    assert.equal(canonicalCombatOutcomePayload(full).toString('hex'), VECTOR);
+    assert.equal(canonicalCombatOutcomePayload(full).length, 312);
+    assert.equal(verifyCombatOutcomeClaim(full, vectorKey), true);
+    const defeat = claimFromProto(defeatVector());
+    assert.equal(canonicalCombatOutcomePayload(defeat).toString('hex'), DEFEAT_VECTOR);
+    assert.equal(canonicalCombatOutcomePayload(defeat).length, 185);
+    assert.equal(verifyCombatOutcomeClaim(defeat, vectorKey), true);
+    assert.equal(verifyCombatOutcomeClaim({ ...defeat, signature: full.signature }, vectorKey), false);
+  });
+
+  test('any signed field changed breaks the signature', () => {
+    const full = claimFromProto(fullVector());
+    const changes = {
+      pilotId: 'pilot-2', shipId: 'ship-8', systemH3: '8828308283fffff', outcome: OUTCOME.VICTORY_CLEAR,
+      primaryEnemyRole: ROLE.RAIDER, primaryEnemyFaction: 'alpha', playerInitiated: false, enemiesDisabled: 3,
+      beatsElapsed: 7, rewardCredits: 1801, captainXp: 221, penaltyCredits: 151, factionRepDelta: -6,
+      repTargetFaction: 'alpha', stationLockoutMin: 30, issueCustomsCitation: false, hullEndPct: 65,
+      componentWear: [full.componentWear[1], full.componentWear[0]], injuredCrewIds: [],
+      usedCrewIds: ['crew-eng', 'crew-gun'], salvageLots: [{ ...full.salvageLots[0], purityBp: 8201 }],
+      bountyMissionId: 'bounty-2', restoreDurationMs: 90000, completedAtMs: 1791811012344,
+      combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce)
+    };
+    for (const [field, value] of Object.entries(changes)) {
+      assert.equal(verifyCombatOutcomeClaim({ ...full, [field]: value }, vectorKey), false, field);
+    }
+    // Another key, a short signature and a malformed nonce fail closed rather than throw.
+    assert.equal(verifyCombatOutcomeClaim(full, createPublicKey(rtseKey)), false);
+    assert.equal(verifyCombatOutcomeClaim({ ...full, signature: full.signature.subarray(1) }, vectorKey), false);
+    assert.equal(verifyCombatOutcomeClaim({ ...full, nonce: Buffer.alloc(15) }, vectorKey), false);
+  });
+
+  test('reads the relayed proto-JSON to the same signed bytes, enums by name or number', () => {
+    const wire = fullVector();
+    const relayed = CombatOutcomeClaim.toJSON(wire);
+    assert.equal(typeof relayed.outcome, 'string');
+    const claim = claimFromJson(relayed);
+    assert.equal(canonicalCombatOutcomePayload(claim).toString('hex'), VECTOR);
+    assert.equal(verifyCombatOutcomeClaim(claim, vectorKey), true);
+    const numbered = claimFromJson({
+      ...relayed,
+      outcome: OUTCOME.VICTORY_ROUTED,
+      primaryEnemyRole: ROLE.PIRATE,
+      completedAtMs: 1791811012345,
+      componentWear: [{ componentType: 'COMPONENT_TYPE_HULL', wearPct: 8 }, { componentType: COMPONENT.WEAPONS, wearPct: 12 }]
+    });
+    assert.equal(canonicalCombatOutcomePayload(numbered).toString('hex'), VECTOR);
+    // Omitted fields read as their zero values, as proto-JSON omits them.
+    const defeat = claimFromJson(CombatOutcomeClaim.toJSON(defeatVector()));
+    assert.equal(canonicalCombatOutcomePayload(defeat).toString('hex'), DEFEAT_VECTOR);
+  });
+
+  test('refuses a relayed field of the wrong shape', () => {
+    const relayed = CombatOutcomeClaim.toJSON(fullVector());
+    for (const broken of [
+      null, [], 'claim',
+      { ...relayed, rewardCredits: 'lots' },
+      { ...relayed, rewardCredits: -1 },
+      { ...relayed, captainXp: 2 ** 32 },
+      { ...relayed, factionRepDelta: 2 ** 31 },
+      { ...relayed, playerInitiated: 'yes' },
+      { ...relayed, combatId: 'not base64!' },
+      { ...relayed, completedAtMs: '1.5' },
+      { ...relayed, outcome: 'COMBAT_OUTCOME_SURRENDER' },
+      { ...relayed, usedCrewIds: 'crew-gun' },
+      { ...relayed, usedCrewIds: Array(65).fill('crew') },
+      { ...relayed, componentWear: [null] },
+      { ...relayed, pilotId: 'x'.repeat(257) }
+    ]) {
+      assert.equal(claimFromJson(broken), null, JSON.stringify(broken)?.slice(0, 80));
+    }
+  });
+
+  test('the contract verifier rules', () => {
+    const defeat = claimFromProto(defeatVector());
+    const now = defeat.completedAtMs;
+    assert.equal(combatClaimProblem(defeat, now), null);
+    assert.match(combatClaimProblem({ ...defeat, restoreDurationMs: 89_999 }, now), /restore_duration_ms/);
+    assert.match(combatClaimProblem({ ...defeat, restoreDurationMs: 600_001 }, now), /restore_duration_ms/);
+    assert.match(combatClaimProblem({ ...defeat, outcome: OUTCOME.VICTORY_CLEAR }, now), /restore_duration_ms/);
+    assert.match(combatClaimProblem({ ...defeat, outcome: 0 }, now), /outcome/);
+    assert.match(combatClaimProblem({ ...defeat, outcome: 7 }, now), /outcome/);
+    assert.match(combatClaimProblem({ ...defeat, hullEndPct: 101 }, now), /hull_end_pct/);
+    assert.match(combatClaimProblem({ ...defeat, combatId: Buffer.alloc(15) }, now), /combat_id/);
+    assert.match(combatClaimProblem({ ...defeat, nonce: Buffer.alloc(17) }, now), /nonce/);
+    const wear = (entries) => combatClaimProblem({ ...defeat, componentWear: entries }, now);
+    assert.match(wear([{ componentType: 9, wearPct: 1 }, { componentType: 9, wearPct: 2 }]), /component/);
+    assert.match(wear([{ componentType: 99, wearPct: 1 }]), /component/);
+    assert.match(wear([{ componentType: 9, wearPct: 101 }]), /100 points/);
+    assert.equal(combatClaimProblem(defeat, now - 60_000), null);
+    assert.match(combatClaimProblem(defeat, now - 60_001), /future/);
+  });
+
+  test('a defeat settled later than 5 s before the end of its restore is late', () => {
+    const claim = { completedAtMs: 1_000_000, restoreDurationMs: 100_000 };
+    assert.equal(isLateDefeatSettlement(claim, 1_095_000), false);
+    assert.equal(isLateDefeatSettlement(claim, 1_095_001), true);
+    assert.equal(isLateDefeatSettlement(claim, 2_000_000), true);
+  });
+
+  test('crew seniority XP and utilization in a fight', () => {
+    assert.equal(combatCrewXp(0), 30);
+    assert.equal(combatCrewXp(200), 50);
+    assert.equal(combatCrewXp(350), 80);
+    const fight = { kind: SETTLEMENT.COMBAT, usedCrewIds: ['used'] };
+    const armed = { weaponsTier: 1, subsystemUse: 0, activeCrew: 1 };
+    assert.equal(isUtilized('GUNNER', fight, armed, 'gunner'), true);
+    assert.equal(isUtilized('GUNNER', fight, { ...armed, weaponsTier: 0 }, 'gunner'), false);
+    assert.equal(isUtilized('SCIENCE', fight, armed, 'used'), true);
+    assert.equal(isUtilized('SCIENCE', fight, armed, 'idle'), false);
+    // Only a fight's used crew list counts that way.
+    assert.equal(isUtilized('SCIENCE', { kind: SETTLEMENT.CARGO_SALE, usedCrewIds: ['used'] }, armed, 'used'), false);
+  });
+});
+
+// --- Settlement ------------------------------------------------------------------------------------------------------
+
+const lp = (value) => {
+  const bytes = Buffer.from(value, 'utf8');
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(bytes.length);
+  return Buffer.concat([len, bytes]);
+};
+const u32 = (value) => {
+  const buf = Buffer.alloc(4);
+  buf.writeUInt32LE(value);
+  return buf;
+};
+const i32 = (value) => {
+  const buf = Buffer.alloc(4);
+  buf.writeInt32LE(value);
+  return buf;
+};
+const u64 = (value) => {
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64LE(BigInt(value));
+  return buf;
+};
+const flag = (value) => Buffer.from([value ? 1 : 0]);
+
+// The signed bytes, assembled here independently of src/lib/combat-settlement.js (the contract script's encoder).
+const signingBytes = (c) => Buffer.concat([
+  Buffer.from('EOTHA_COMBAT_OUTCOME_V1', 'ascii'), lp(c.pilotId), lp(c.shipId), Buffer.from(c.combatId), lp(c.systemH3),
+  u32(c.outcome), u32(c.primaryEnemyRole), lp(c.primaryEnemyFaction), flag(c.playerInitiated), u32(c.enemiesDisabled),
+  u32(c.beatsElapsed), u32(c.rewardCredits), u32(c.captainXp), u32(c.penaltyCredits), i32(c.factionRepDelta),
+  lp(c.repTargetFaction), u32(c.stationLockoutMin), flag(c.issueCustomsCitation), u32(c.hullEndPct),
+  u32(c.componentWear.length), ...c.componentWear.flatMap((w) => [u32(w.componentType), u32(w.wearPct)]),
+  u32(c.injuredCrewIds.length), ...c.injuredCrewIds.map(lp), u32(c.usedCrewIds.length), ...c.usedCrewIds.map(lp),
+  u32(c.salvageLots.length),
+  ...c.salvageLots.flatMap((l) => [
+    lp(l.resourceType), u32(l.unitsMilli), u32(l.grade), u32(l.purityBp), lp(l.originSystemH3), lp(l.originFactionId),
+    lp(l.customsStatus)
+  ]),
+  lp(c.bountyMissionId), u32(c.restoreDurationMs), u64(c.completedAtMs), Buffer.from(c.nonce)
+]);
+
+const RESTORE_MS = 300_000;
+
+/** A claim the engine signed for `pilot`: a cleared pirate fight unless `overrides` say otherwise. */
+function combatClaim(pilot, overrides = {}, signer = rtseKey) {
+  const message = CombatOutcomeClaim.fromPartial({
+    pilotId: pilot.id,
+    combatId: randomBytes(16),
+    systemH3: '8828308281fffff',
+    outcome: OUTCOME.VICTORY_CLEAR,
+    primaryEnemyRole: ROLE.PIRATE,
+    primaryEnemyFaction: 'independent',
+    playerInitiated: true,
+    enemiesDisabled: 1,
+    beatsElapsed: 4,
+    hullEndPct: 80,
+    nonce: randomBytes(16),
+    ...overrides,
+    completedAtMs: String(overrides.completedAtMs ?? Date.now() - 1_000)
+  });
+  return { ...message, signature: sign(null, signingBytes(message), signer) };
+}
+
+/** A defeat whose restore ends `endsInMs` from now (negative: already over). */
+const defeatClaim = (pilot, { endsInMs = RESTORE_MS - 1_000, ...overrides } = {}) => combatClaim(pilot, {
+  outcome: OUTCOME.DEFEAT_DISABLED,
+  primaryEnemyRole: ROLE.RAIDER,
+  hullEndPct: 0,
+  penaltyCredits: 350,
+  restoreDurationMs: RESTORE_MS,
+  completedAtMs: Date.now() + endsInMs - RESTORE_MS,
+  ...overrides
+});
+
+const deliveryOf = (claim, overrides = {}) => PenaltyDelivery.create({
+  deliveryId: `COMBAT_OUTCOME:${claim.pilotId}:${Buffer.from(claim.nonce).toString('hex')}`,
+  kind: PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME,
+  emittedAtMs: claim.completedAtMs,
+  combatOutcome: claim,
+  ...overrides
+});
+
+const raw = (response) => (Buffer.isBuffer(response.rawPayload) ? response.rawPayload : Buffer.from(response.body, 'binary'));
+
+async function deliver(delivery) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/internal/v1/rtse/penalty-events',
+    headers: { ...internalRtseHeaders, 'content-type': 'application/x-protobuf' },
+    payload: Buffer.from(PenaltyDelivery.encode(delivery).finish())
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  return PenaltyDeliveryAck.decode(raw(response));
+}
+
+const relay = (pilot, claim) => app.inject({
+  method: 'POST', url: '/game/combat/settle', headers: pilot.headers, payload: { claim: CombatOutcomeClaim.toJSON(claim) }
+});
+
+async function settled(pilot, claim) {
+  const response = await relay(pilot, claim);
+  assert.equal(response.statusCode, 200, response.body);
+  return json(response);
+}
+
+const creditsOf = async (pilot) => (await app.prisma.player.findUnique({ where: { id: pilot.id } })).credits;
+const shipOf = (pilot) => app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true }, include: { components: true } });
+const crewRow = (id) => app.prisma.crewMember.findUnique({ where: { id } });
+const healthOf = async (pilot, type) => (await shipOf(pilot)).components.find((c) => c.type === type).healthPct;
+
+async function armShip(pilot) {
+  const ship = await shipOf(pilot);
+  await app.prisma.shipComponentRecord.update({ where: { spaceshipId_type: { spaceshipId: ship.id, type: 'WEAPONS' } }, data: { tier: 1 } });
+}
+
+async function admissionOf(pilot) {
+  const response = await app.inject({ method: 'GET', url: `/internal/v1/rtse/players/${pilot.id}/admission`, headers: internalRtseHeaders });
+  assert.equal(response.statusCode, 200, response.body);
+  const admission = SessionAdmission.decode(raw(response));
+  return admission.resumeState.length ? ShipResumeState.decode(admission.resumeState) : null;
+}
+
+describe('a defeat', () => {
+  test('a pilot who can pay in time is charged the tow fee once and towed, whichever path comes first', async () => {
+    const pilot = await newPilot('Towed');
+    await setCredits(pilot, 1_000);
+    const claim = defeatClaim(pilot);
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
+    assert.equal(ack.enginesOfflineUntilMs, '0');
+    assert.ok(ack.projection);
+    assert.equal(ack.authorityRevision, ack.projection.authorityRevision);
+    assert.equal(await creditsOf(pilot), 650);
+    const ship = await shipOf(pilot);
+    assert.equal(ship.enginesOfflineUntil, null);
+    assert.equal(ship.enginesOfflineStartedAt, null);
+
+    // The relay of the same claim answers with the committed summary and charges nothing more.
+    const body = await settled(pilot, claim);
+    assert.equal(body.replayed, true);
+    assert.equal(body.recoveryMode, 'TOWED');
+    assert.equal(body.towFeeCredits, 350);
+    assert.equal(body.penaltyCreditsCharged, 350);
+    assert.equal(body.enginesOfflineUntilMs, 0);
+    assert.equal(body.credits, 650);
+    assert.equal(app.jwt.decode(body.token).engines_offline_until_ms, 0);
+
+    // A redelivery is a duplicate of the same revision.
+    const again = await deliver(deliveryOf(claim));
+    assert.equal(again.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(again.authorityRevision, ack.authorityRevision);
+    assert.equal(again.enginesOfflineUntilMs, '0');
+    assert.equal(await creditsOf(pilot), 650);
+  });
+
+  test('a pilot who cannot pay is charged nothing and restores in place from the defeat', async () => {
+    const pilot = await newPilot('Stranded');
+    await setCredits(pilot, 349);
+    await app.prisma.pilotShipState.create({
+      data: { playerId: pilot.id, stateOrder: 1n, latitude: 37.7749, longitude: -122.4194, headingDeg: 90 }
+    });
+    const claim = defeatClaim(pilot);
+    const completedAtMs = Number(claim.completedAtMs);
+    const untilMs = completedAtMs + RESTORE_MS;
+
+    const body = await settled(pilot, claim);
+    assert.equal(body.replayed, false);
+    assert.equal(body.recoveryMode, 'DISABLED_RESTORING');
+    assert.equal(body.settledLate, false);
+    assert.equal(body.towFeeCredits, 0);
+    assert.equal(body.enginesOfflineStartedAtMs, completedAtMs);
+    assert.equal(body.enginesOfflineUntilMs, untilMs);
+    assert.equal(body.credits, 349);
+    assert.equal(await creditsOf(pilot), 349);
+
+    // The countdown rides on the token and on the admission, exactly as the engine started it.
+    const token = app.jwt.decode(body.token);
+    assert.equal(token.engines_offline_until_ms, untilMs);
+    assert.equal(token.engines_offline_started_at_ms, completedAtMs);
+    const resume = await admissionOf(pilot);
+    assert.equal(resume.enginesOfflineUntilMs, String(untilMs));
+    assert.equal(resume.enginesOfflineStartedAtMs, String(completedAtMs));
+
+    // The engine's delivery of it is a duplicate carrying the same end.
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(ack.enginesOfflineUntilMs, String(untilMs));
+    assert.equal(await creditsOf(pilot), 349);
+  });
+
+  test('a late settlement is never towed nor charged, within 5 s of the end in the pilot\'s favour', async () => {
+    const pilot = await newPilot('Late');
+    await setCredits(pilot, 5_000);
+    // The restore ends 3 s from now: inside the 5 s tolerance, so late.
+    const late = defeatClaim(pilot, { endsInMs: 3_000 });
+    const ack = await deliver(deliveryOf(late));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
+    assert.equal(ack.enginesOfflineUntilMs, String(Number(late.completedAtMs) + RESTORE_MS));
+    assert.equal(await creditsOf(pilot), 5_000);
+    const body = await settled(pilot, late);
+    assert.equal(body.settledLate, true);
+    assert.equal(body.recoveryMode, 'DISABLED_RESTORING');
+
+    // 30 s ahead is in time: the fee is taken and the ship towed.
+    const inTime = defeatClaim(pilot, { endsInMs: 30_000 });
+    assert.equal((await deliver(deliveryOf(inTime))).enginesOfflineUntilMs, '0');
+    assert.equal(await creditsOf(pilot), 4_650);
+  });
+
+  test('a restore already over is answered with its end and leaves the engines working', async () => {
+    const pilot = await newPilot('Restored');
+    await app.prisma.pilotShipState.create({
+      data: { playerId: pilot.id, stateOrder: 1n, latitude: 37.7749, longitude: -122.4194, headingDeg: 90 }
+    });
+    const claim = defeatClaim(pilot, { endsInMs: -60_000 });
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.enginesOfflineUntilMs, String(Number(claim.completedAtMs) + RESTORE_MS));
+    const body = await settled(pilot, claim);
+    assert.equal(app.jwt.decode(body.token).engines_offline_until_ms, 0);
+    const resume = await admissionOf(pilot);
+    assert.equal(resume.enginesOfflineUntilMs, '0');
+    assert.equal(resume.enginesOfflineStartedAtMs, '0');
+  });
+
+  test('an older defeat settling after a newer one never replaces its countdown', async () => {
+    const pilot = await newPilot('Twice');
+    const newer = defeatClaim(pilot, { endsInMs: 200_000 });
+    const older = defeatClaim(pilot, { endsInMs: 100_000 });
+    await deliver(deliveryOf(newer));
+    await deliver(deliveryOf(older));
+    const ship = await shipOf(pilot);
+    assert.equal(ship.enginesOfflineUntil.getTime(), Number(newer.completedAtMs) + RESTORE_MS);
+    assert.equal(ship.enginesOfflineStartedAt.getTime(), Number(newer.completedAtMs));
+  });
+
+  test('wears components to no less than 10, hurts the injured crew and shocks the rest', async () => {
+    const pilot = await newPilot('Battered');
+    const engineer = await addCrew(pilot, { crewClass: 'ENGINEER', quirkId: MODEST, morale: 70 });
+    const navigator = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: MODEST, morale: 70 });
+    const calm = await addCrew(pilot, { crewClass: 'PILOT', quirkId: COOL_HEADED, morale: 70 });
+    const claim = defeatClaim(pilot, {
+      componentWear: [
+        { componentType: COMPONENT.HULL, wearPct: 95 },
+        { componentType: COMPONENT.ENGINES, wearPct: 30 },
+        { componentType: COMPONENT.SHIELDS, wearPct: 40 } // not installed: no wear
+      ],
+      injuredCrewIds: [engineer.id, 'someone-else']
+    });
+    const body = await settled(pilot, claim);
+    assert.equal(await healthOf(pilot, 'HULL'), 10);
+    assert.equal(await healthOf(pilot, 'ENGINES'), 70);
+    assert.deepEqual(body.componentHealth.map((c) => [c.type, c.healthBefore, c.healthAfter]), [['HULL', 100, 10], ['ENGINES', 100, 70]]);
+
+    const hurt = await crewRow(engineer.id);
+    assert.equal(hurt.traumaUntil.getTime(), Number(claim.completedAtMs) + COMBAT_TRAUMA_DURATION_MS);
+    assert.equal(hurt.traumaType, 'COMBAT_INJURY');
+    // No Doctor or Chef aboard: 12 morale each, none for the Cool-Headed member.
+    assert.equal(hurt.morale, 58);
+    assert.equal((await crewRow(navigator.id)).morale, 58);
+    assert.equal((await crewRow(calm.id)).morale, 70);
+    const update = body.crewUpdates.find((u) => u.crewId === engineer.id);
+    assert.equal(update.moraleShock, 12);
+    assert.equal(update.trauma.type, 'COMBAT_INJURY');
+  });
+
+  test('a working Doctor or Chef aboard halves the morale shock', async () => {
+    const pilot = await newPilot('Cared');
+    const doctor = await addCrew(pilot, { crewClass: 'DOCTOR', quirkId: MODEST, morale: 70 });
+    const gunner = await addCrew(pilot, { crewClass: 'GUNNER', quirkId: MODEST, morale: 70 });
+    await settled(pilot, defeatClaim(pilot));
+    assert.equal((await crewRow(doctor.id)).morale, 64);
+    assert.equal((await crewRow(gunner.id)).morale, 64);
+  });
+
+  test('a defeat that also earned siege relief pays the tow out of it', async () => {
+    const pilot = await newPilot('Relief');
+    const claim = defeatClaim(pilot, { rewardCredits: 600, enemiesDisabled: 1 });
+    const body = await settled(pilot, claim);
+    assert.equal(body.recoveryMode, 'TOWED');
+    assert.equal(body.netCredits, 600);
+    assert.equal(await creditsOf(pilot), 250);
+  });
+});
+
+describe('a victory', () => {
+  test('pays the reward, the captain and the standing, and utilizes the Gunner and the crew it used', async () => {
+    const pilot = await newPilot('Victor');
+    const gunner = await addCrew(pilot, { crewClass: 'GUNNER', quirkId: MODEST, morale: 70 });
+    const navigator = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: MODEST, morale: 70 });
+    const scientist = await addCrew(pilot, { crewClass: 'SCIENCE', quirkId: MODEST, morale: 70 });
+    await armShip(pilot);
+    const claim = combatClaim(pilot, {
+      rewardCredits: 1_000, captainXp: 200, factionRepDelta: 5, repTargetFaction: 'alpha',
+      usedCrewIds: [navigator.id], injuredCrewIds: [scientist.id]
+    });
+    const body = await settled(pilot, claim);
+    assert.equal(body.replayed, false);
+    assert.equal(body.outcome, 'VICTORY_CLEAR');
+    assert.equal(body.recoveryMode, null);
+    assert.equal(body.grossCredits, 1_000);
+    assert.equal(body.netCredits, 1_000 - body.crewShareCredits);
+    assert.ok(body.crewShareCredits > 0);
+    assert.equal(body.credits, body.netCredits);
+    assert.equal(body.captainXp, 200);
+    assert.equal(body.reputation.factionId, 'alpha');
+    assert.equal(body.reputation.delta, 5);
+
+    // combatCrewXp(200) = 50 seniority XP and 4 morale for each utilized member.
+    for (const id of [gunner.id, navigator.id]) {
+      const row = await crewRow(id);
+      assert.equal(row.seniorityXp, 50);
+      assert.equal(row.morale, 74);
+      assert.equal(row.unutilizedStreak, 0);
+    }
+    const idle = await crewRow(scientist.id);
+    assert.equal(idle.seniorityXp, 0);
+    assert.equal(idle.unutilizedStreak, 1);
+    assert.equal(idle.traumaUntil.getTime(), Number(claim.completedAtMs) + COMBAT_TRAUMA_DURATION_MS);
+
+    // The engine's delivery of the same claim is a duplicate: nothing is paid twice.
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(ack.enginesOfflineUntilMs, '0');
+    assert.equal(await creditsOf(pilot), body.netCredits);
+    assert.equal((await crewRow(gunner.id)).seniorityXp, 50);
+    const replay = await settled(pilot, claim);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.netCredits, body.netCredits);
+  });
+
+  test('an unpaid fight credits only the crew who served, and moves no one\'s morale', async () => {
+    const pilot = await newPilot('Unpaid');
+    const used = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: MODEST, morale: 70, unutilizedStreak: 2 });
+    const idle = await addCrew(pilot, { crewClass: 'SCIENCE', quirkId: MODEST, morale: 70 });
+    await settled(pilot, combatClaim(pilot, { outcome: OUTCOME.DISENGAGED, usedCrewIds: [used.id] }));
+    const usedRow = await crewRow(used.id);
+    assert.equal(usedRow.seniorityXp, 30);
+    assert.equal(usedRow.unutilizedStreak, 0);
+    assert.equal(usedRow.morale, 70);
+    const idleRow = await crewRow(idle.id);
+    assert.equal(idleRow.unutilizedStreak, 0);
+    assert.equal(idleRow.morale, 70);
+  });
+
+  test('a parley buyout is taken up to the balance and never beyond', async () => {
+    const pilot = await newPilot('Parley');
+    await setCredits(pilot, 100);
+    const body = await settled(pilot, combatClaim(pilot, { outcome: OUTCOME.PARLEY_ENDED, penaltyCredits: 300 }));
+    assert.equal(body.penaltyCreditsCharged, 100);
+    assert.equal(await creditsOf(pilot), 0);
+  });
+});
+
+describe('refusals', () => {
+  test('the relay refuses a claim not signed for the pilot, a tampered one and a malformed one', async () => {
+    const pilot = await newPilot('Relay');
+    const other = await newPilot('Other');
+    const res = await relay(pilot, combatClaim(other));
+    assert.equal(res.statusCode, 403);
+    assert.equal(json(res).code, 'combat_claim_invalid');
+
+    const tampered = { ...combatClaim(pilot, { rewardCredits: 10 }), rewardCredits: 10_000 };
+    assert.equal((await relay(pilot, tampered)).statusCode, 403);
+
+    const unsettleable = combatClaim(pilot, { restoreDurationMs: 90_000 });
+    const refused = await relay(pilot, unsettleable);
+    assert.equal(refused.statusCode, 403);
+    assert.match(json(refused).problem, /restore_duration_ms/);
+
+    const malformed = await app.inject({
+      method: 'POST', url: '/game/combat/settle', headers: pilot.headers,
+      payload: { claim: { ...CombatOutcomeClaim.toJSON(combatClaim(pilot)), rewardCredits: 'lots' } }
+    });
+    assert.equal(malformed.statusCode, 400);
+    assert.equal(json(malformed).code, 'combat_claim_malformed');
+    assert.equal(await creditsOf(pilot), 0);
+  });
+
+  test('the delivery refuses a mismatched id and a bad signature', async () => {
+    const pilot = await newPilot('Delivery');
+    const claim = defeatClaim(pilot);
+    const mismatched = await deliver(deliveryOf(claim, { deliveryId: `COMBAT_OUTCOME:${pilot.id}:00` }));
+    assert.equal(mismatched.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
+    assert.equal(mismatched.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_DELIVERY_ID_MISMATCH);
+    const forged = await deliver(deliveryOf({ ...claim, penaltyCredits: 1 }));
+    assert.equal(forged.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
+    assert.equal(forged.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF);
+    const wrongKind = await deliver(deliveryOf(claim, { kind: PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE }));
+    assert.equal(wrongKind.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH);
+    assert.equal(await app.prisma.combatLedger.count({ where: { pilotId: pilot.id } }), 0);
+  });
+
+  test('a nonce settled for one pilot is refused for another', async () => {
+    const first = await newPilot('First');
+    const second = await newPilot('Second');
+    const nonce = randomBytes(16);
+    await settled(first, combatClaim(first, { nonce }));
+    const ack = await deliver(deliveryOf(defeatClaim(second, { nonce })));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
+    const res = await relay(second, combatClaim(second, { nonce }));
+    assert.equal(res.statusCode, 409);
+    assert.equal(json(res).code, 'combat_nonce_conflict');
+  });
+
+  test('without COMBAT_ENABLED neither path settles anything', async () => {
+    const pilot = await newPilot('Disabled');
+    env.COMBAT_ENABLED = false;
+    try {
+      const claim = defeatClaim(pilot);
+      const ack = await deliver(deliveryOf(claim));
+      assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
+      assert.equal(ack.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_UNSUPPORTED_KIND);
+      const res = await relay(pilot, claim);
+      assert.equal(res.statusCode, 404);
+      assert.equal(json(res).code, 'combat_disabled');
+      assert.equal(await app.prisma.combatLedger.count({ where: { pilotId: pilot.id } }), 0);
+    } finally {
+      env.COMBAT_ENABLED = true;
+    }
+  });
+});

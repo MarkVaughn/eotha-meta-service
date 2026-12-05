@@ -40,6 +40,7 @@ model Player {
   // same statement that converted a guest by linking an account. Null for guests and dev-login pilots; never granted twice.
   accountCreditsGrantedAt DateTime?
   npcSettlements   NpcSettlement[]
+  combatLedger     CombatLedger[]
   trades       TradeTransaction[]
   activeMissions   PlayerMission[]
   missionCooldowns MissionCooldown[]
@@ -253,6 +254,12 @@ model Spaceship {
   crewPayoutSinceDock Boolean @default(false) // legacy compatibility; timestamps govern new settlements
   lastCrewPayoutAtMs BigInt?
   shoreLeaveStations CrewShoreLeave[]
+  // Combat (eotha-contracts 1.33.0): a ship disabled in place after a defeat it was not towed from, until its engines
+  // restore. Started is the defeat (the claim's completed_at_ms), never the settlement; until is that plus the claim's
+  // restore_duration_ms. Signed into ShipResumeState and the session token while until is ahead, so a reconnect or an
+  // engine restart keeps the exact countdown. Both null when the engines work; additive.
+  enginesOfflineStartedAt DateTime?
+  enginesOfflineUntil     DateTime?
 }
 
 // Recovery is throttled per station, not merely at the most recently visited dock (A-B-A).
@@ -584,6 +591,24 @@ model NpcSettlement {
 
   @@unique([playerId, encounterId])
   @@index([playerId, createdAt])
+}
+
+// One row per settled CombatOutcomeClaim (src/lib/combat-settlement.js), keyed by its nonce: the engine's penalty
+// delivery and the client's relay settle a claim through it once, whichever arrives first, and the other is answered
+// from it. `summaryJson` is the settlement summary as first committed; `authorityRevision` the revision committed with
+// it and `enginesOfflineUntilMs` the PenaltyDeliveryAck.engines_offline_until_ms first answered (0: towed or no defeat).
+model CombatLedger {
+  nonce                 String   @id // lowercase hex of the claim's 16 nonce bytes
+  pilotId               String   @db.Uuid
+  player                Player   @relation(fields: [pilotId], references: [id], onDelete: Cascade)
+  outcome               Int      // eotha.rtse.v1.CombatOutcome number
+  settledAt             DateTime
+  authorityRevision     BigInt   @default(0)
+  enginesOfflineUntilMs BigInt   @default(0)
+  summaryJson           Json
+  createdAt             DateTime @default(now())
+
+  @@index([pilotId, settledAt])
 }
 
 model PlanetChart {

@@ -1,6 +1,6 @@
 // The session token's combat claims (eotha-contracts 1.33.0, design 4.5, 7.2 and 8.3): `combat`, the crew orders
-// and bonuses the engine executes in a fight, and `engines_offline_until_ms`, when a ship disabled in place after a
-// defeat gets its engines back. The engine never reads a crew class, rank, quirk or trait, so everything they mean
+// and bonuses the engine executes in a fight, and `engines_offline_until_ms` and `engines_offline_started_at_ms`, when
+// a ship disabled in place after a defeat gets its engines back and when that restore began. The engine never reads a crew class, rank, quirk or trait, so everything they mean
 // for a fight is computed here, from the ship's components, its active crew and the captain, and signed as numbers.
 // The constants are src/config/combat.js.
 import {
@@ -266,15 +266,28 @@ export function computeCombatClaim({ components = [], crew = [], traits = [], no
 }
 
 /**
- * The two combat claims of a session token for the pilot's active `ship` (a Spaceship row with its `components`, or
- * null before the ship row exists, which flies the default Tier 1 loadout), its active `crew` and its `captain` (a
- * Captain row, or null): `{ engines_offline_until_ms, combat }`. Nothing records a defeat yet (combat settlement
- * does, in a later change), so `engines_offline_until_ms` is always 0.
+ * The restore countdown of a ship disabled in place after a defeat (`ship`, a Spaceship row or null) at `nowMs`, as
+ * combat settlement stored it: `{ startedAtMs, untilMs }` in Unix ms, both 0 when the engines work (no countdown, or
+ * one already over).
+ */
+export function enginesOfflineWindow(ship, nowMs = Date.now()) {
+  const untilMs = ship?.enginesOfflineUntil?.getTime() ?? 0;
+  const startedAtMs = ship?.enginesOfflineStartedAt?.getTime() ?? 0;
+  return untilMs > nowMs ? { startedAtMs, untilMs } : { startedAtMs: 0, untilMs: 0 };
+}
+
+/**
+ * The combat claims of a session token for the pilot's active `ship` (a Spaceship row with its `components`, or null
+ * before the ship row exists, which flies the default Tier 1 loadout), its active `crew` and its `captain` (a Captain
+ * row, or null): `{ engines_offline_until_ms, engines_offline_started_at_ms, combat }`, the restore countdown 0 when
+ * the engines work (enginesOfflineWindow).
  */
 export function combatClaimsFor({ ship, crew = [], captain = null, nowMs = Date.now() }) {
   const components = ship?.components?.length ? ship.components : defaultComponents();
+  const engines = enginesOfflineWindow(ship, nowMs);
   return {
-    engines_offline_until_ms: 0,
+    engines_offline_until_ms: engines.untilMs,
+    engines_offline_started_at_ms: engines.startedAtMs,
     combat: computeCombatClaim({ components, crew, traits: captain ? effectIdsFor(captain) : [], nowMs })
   };
 }

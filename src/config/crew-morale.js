@@ -72,16 +72,19 @@ export function moraleAfterCappedGain(member, raw, cap) {
 // from its signed offer and claim: `sponsorFactionId` is the faction the mission is for, `opposedFactionId`
 // the one a covert mission works against, `speedBonus` as `missionSettlement` in lib/crew.js sets it), a cargo
 // sale (an ore sale) or a chart sale
-// (`{ kind, chart: 'PLANET' | 'SYSTEM' }`).
+// (`{ kind, chart: 'PLANET' | 'SYSTEM' }`), or (combat, eotha-contracts 1.33.0) a fight's signed CombatOutcomeClaim
+// (`{ kind, usedCrewIds }`, the crew whose bridge orders the engine executed).
 export const SETTLEMENT = Object.freeze({
   MISSION: 'MISSION',
   CARGO_SALE: 'CARGO_SALE',
-  CHART_SALE: 'CHART_SALE'
+  CHART_SALE: 'CHART_SALE',
+  COMBAT: 'COMBAT'
 });
 
 const isMission = (settlement) => settlement.kind === SETTLEMENT.MISSION;
 const missionTypeIs = (settlement, type) => isMission(settlement) && settlement.type === type;
 const berths = (settlement) => (isMission(settlement) ? settlement.requiredBerths : 0);
+const isCombat = (settlement) => settlement.kind === SETTLEMENT.COMBAT;
 
 // Each class's utilization predicate: whether the settlement used the member's skills. `ctx` is
 // { weaponsTier, subsystemUse (installed subsystem points / hull budget), activeCrew }. Where the
@@ -96,15 +99,20 @@ const UTILIZED_BY = Object.freeze({
   ENGINEER: (s, ctx) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || ctx.subsystemUse >= 0.8,
   CHEF: (s, ctx) => berths(s) >= 1 || ctx.activeCrew >= 2,
   DOCTOR: (s) => berths(s) >= 1 || (isMission(s) && s.covert),
-  GUNNER: (s, ctx) => (missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE) && ctx.weaponsTier >= 1,
+  GUNNER: (s, ctx) => (missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || isCombat(s)) && ctx.weaponsTier >= 1,
   QUARTERMASTER: (s) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE,
   COMMS_OFFICER: (s) => isMission(s) && s.covert,
   DIPLOMAT: (s) => missionTypeIs(s, 'MISSION_TYPE_PASSAGE') || (isMission(s) && s.reputationChange !== 0),
   SMUGGLER: (s) => isMission(s) && (s.covert || s.factionId === 'gamma')
 });
 
-/** Whether `settlement` used the skills of a `crewClass` member. */
-export const isUtilized = (crewClass, settlement, ctx) => Boolean(UTILIZED_BY[crewClass]?.(settlement, ctx));
+/**
+ * Whether `settlement` used the skills of a `crewClass` member: its class's predicate, or, in a fight, the engine
+ * executing one of its bridge orders (`crewId` among the settlement's `usedCrewIds`), whatever its class.
+ */
+export const isUtilized = (crewClass, settlement, ctx, crewId = null) =>
+  (isCombat(settlement) && crewId !== null && (settlement.usedCrewIds ?? []).includes(crewId))
+  || Boolean(UTILIZED_BY[crewClass]?.(settlement, ctx));
 
 /**
  * Which side of a LOYALIST's home faction `settlement` is on: `'HOME'` when a mission is for it,
@@ -127,7 +135,7 @@ export function loyalty(member, settlement) {
  * `lateMoralePenalty` on a mission that missed the speed bonus; `quirkEffects` (only when there are any) names those that applied.
  */
 export function settleUtilization(member, settlement, ctx, { deferred, traits }) {
-  const utilized = isUtilized(member.crewClass, settlement, ctx);
+  const utilized = isUtilized(member.crewClass, settlement, ctx, member.id ?? null);
   const quirk = QUIRKS[member.quirkId];
   const side = loyalty(member, settlement);
   let unutilizedStreak = 0;

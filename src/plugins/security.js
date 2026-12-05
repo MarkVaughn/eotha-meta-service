@@ -73,9 +73,9 @@ async function securityPlugin(fastify, opts) {
   });
 
   // The resume fields of a `SessionAdmission`, signed with the enforcement key the RTSE already holds in its ring,
-  // under its own domain.
-  fastify.decorate('signShipResume', (row, ids) => {
-    const resumeState = encodeResumeState(row, ids);
+  // under its own domain. `engines` is a disabled ship's restore countdown (see encodeResumeState).
+  fastify.decorate('signShipResume', (row, ids, engines) => {
+    const resumeState = encodeResumeState(row, ids, engines);
     return { resumeState, resumeSignature: signResumeState(resumeState, privateKey) };
   });
 

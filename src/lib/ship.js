@@ -66,10 +66,13 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // The optional covert `active_mission` is reconstructed from the DB on every reissue, never
 // copied from the caller, so an old token cannot restore abandoned/completed mission tracking.
 // `ship_id` (shipIdClaim) is read the same way, so a token minted before the pilot had a ship gains it,
-// and so are `combat` and `engines_offline_until_ms` (combatClaims, only with COMBAT_ENABLED), so the crew orders
-// follow every change to the crew, the components or the captain.
+// and so are `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` (combatClaims, only with
+// COMBAT_ENABLED), so the crew orders follow every change to the crew, the components or the captain, and a disabled
+// ship's restore countdown every combat settlement.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}) {
-  const { iat, iss, cargo, active_mission, ship_id, combat, engines_offline_until_ms, ...claims } = request.user;
+  const {
+    iat, iss, cargo, active_mission, ship_id, combat, engines_offline_until_ms, engines_offline_started_at_ms, ...claims
+  } = request.user;
   const mission = await activeMissionClaim(fastify.prisma, request.user.sub);
   const authority = await fastify.prisma.player.findUnique({
     where: { id: request.user.sub },

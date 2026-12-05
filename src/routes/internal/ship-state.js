@@ -1,6 +1,7 @@
 import { UUID_PATTERN } from '../../config/patterns.js';
 import { SessionAdmission, ShipStateReportAck, ShipStateReportStatus } from '../../lib/contracts/ship-state.js';
 import { buildEnforcementProjection } from '../../lib/enforcement-projection.js';
+import { enginesOfflineWindow } from '../../lib/combat-orders.js';
 import { applyShipStateReport, decodeShipStateReport } from '../../lib/ship-state.js';
 import env from '../../config/env.js';
 
@@ -45,7 +46,10 @@ export default async function rtseShipStateRoutes(fastify) {
   });
 
   // What the engine needs to admit a session: the enforcement projection, as .../authority answers it, and the
-  // stored ship state, signed. A pilot with no stored state gets neither resume field.
+  // stored ship state, signed. A pilot with no stored state gets neither resume field. With COMBAT_ENABLED the resume
+  // state also carries a disabled ship's restore countdown (engines_offline_started_at_ms and _until_ms, as combat
+  // settlement stored them), so a reconnect or an engine restart resumes it exactly; it needs a stored state to ride on,
+  // which a ship that fought in free flight has.
   fastify.get('/players/:pilotId/admission', {
     schema: { params: { type: 'object', required: ['pilotId'], properties: { pilotId: { type: 'string', minLength: 1, maxLength: 256 } } } }
   }, async (request, reply) => {
@@ -53,7 +57,15 @@ export default async function rtseShipStateRoutes(fastify) {
     const projection = UUID_PATTERN.test(pilotId) ? await buildEnforcementProjection(prisma, pilotId) : null;
     if (!projection) return reply.code(404).send({ error: 'PILOT_NOT_FOUND' });
     const row = await prisma.pilotShipState.findUnique({ where: { playerId: pilotId } });
-    const resume = row ? fastify.signShipResume(row, { pilotId, issuerKeyId: env.ENFORCEMENT_ISSUER_KEY_ID }) : {};
+    const ship = row && env.COMBAT_ENABLED
+      ? await prisma.spaceship.findFirst({
+        where: { playerId: pilotId, active: true },
+        orderBy: { createdAt: 'asc' },
+        select: { enginesOfflineStartedAt: true, enginesOfflineUntil: true }
+      })
+      : null;
+    const ids = { pilotId, issuerKeyId: env.ENFORCEMENT_ISSUER_KEY_ID };
+    const resume = row ? fastify.signShipResume(row, ids, enginesOfflineWindow(ship)) : {};
     const admission = SessionAdmission.create({ projection: fastify.signEnforcementProjection(projection), ...resume });
     return reply.type(PROTOBUF_CONTENT_TYPE).send(Buffer.from(SessionAdmission.encode(admission).finish()));
   });
