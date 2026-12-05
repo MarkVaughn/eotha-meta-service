@@ -6,14 +6,13 @@ import {
   maxTierOf,
   maxComponentTierForHull,
   clampPassengers,
-  repairCreditsPerPct,
+  repairQuote,
   computeShipAttributes,
   upgradeCost,
   hullBudget,
   totalSubsystemPoints
 } from '../../config/components.js';
 import { LIQUID_RESOURCE_TYPES, LIQUID_STORAGE_MIN_CARGO_TIER } from '../../config/cargo.js';
-import { repairCost } from '../../config/customs.js';
 import {
   DEFAULT_QUALITY,
   QUALITY_GRADES,
@@ -302,7 +301,8 @@ export default async function shipRoutes(fastify, opts) {
     return { ...loadout, cost: outcome.cost, credits: outcome.credits, qualityGrade: outcome.qualityGrade, standingBand: outcome.standingBand, blackMarket: outcome.blackMarket, token: await reissueToken(fastify, request, loadout.ship_attributes, outcome.factions) };
   });
   // Restores damaged components (customs captures and fights wear them, see config/customs.js) to 100% for
-  // repairCreditsPerPct credits per missing point, which rises with the component's tier, while docked.
+  // repairCreditsPerPct credits per missing point, which rises with the component's tier, while docked. Each part costs
+  // its repairQuote, the same `repairCost` every loadout quotes for it.
   fastify.post('/repair', { schema: repairSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { componentTypes, dockedReceipt } = request.body;
     const playerId = request.user.sub;
@@ -323,7 +323,7 @@ export default async function shipRoutes(fastify, opts) {
     const outcome = await withActiveShip(request, async (tx, ship) => {
       const damaged = ship.components.filter((c) => c.tier > 0 && c.healthPct < 100 && (!componentTypes || componentTypes.includes(c.type)));
       if (damaged.length === 0) return fail(409, 'Nothing needs repair.', { code: 'nothing_to_repair' });
-      const repaired = damaged.map((c) => ({ type: c.type, healthBefore: c.healthPct, cost: repairCost(c.healthPct, repairCreditsPerPct(c.type, c.tier)) }));
+      const repaired = damaged.map((c) => ({ type: c.type, healthBefore: c.healthPct, cost: repairQuote(c.type, c.tier, c.healthPct).repairCost }));
       const cost = repaired.reduce((sum, r) => sum + r.cost, 0);
 
       const { count } = await tx.player.updateMany({

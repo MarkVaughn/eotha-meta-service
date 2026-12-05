@@ -1,5 +1,5 @@
 import { applyShipEffects, traitHullBudgetBonus, traitShipEffects } from './captain.js';
-import { HEALTH_SCALED_ATTRIBUTES, REPAIR_CREDITS_PER_PCT, REPAIR_LIST_PRICE_SHARE, crewCustomsMults, healthFactor } from './customs.js';
+import { HEALTH_SCALED_ATTRIBUTES, REPAIR_CREDITS_PER_PCT, REPAIR_LIST_PRICE_SHARE, crewCustomsMults, healthFactor, repairCost } from './customs.js';
 import {
   QUALITY_ATTRIBUTE_CEILINGS,
   QUALITY_EFFECTIVENESS,
@@ -69,6 +69,17 @@ export function upgradeCost(fromTier, toTier, componentType) {
 export function repairCreditsPerPct(componentType, tier) {
   const listTier = Math.min(maxTierOf(componentType), Math.max(MIN_TIER, Number.isInteger(tier) ? tier : MIN_TIER));
   return Math.max(REPAIR_CREDITS_PER_PCT, Math.round(upgradeCost(0, listTier, componentType) * REPAIR_LIST_PRICE_SHARE));
+}
+
+/**
+ * What POST /ship/repair charges a `componentType` at `tier` and `healthPct` now: `repairCreditsPerPct` credits per
+ * missing point and `repairCost` credits to restore it to 100. An absent part (Tier 0) is never repaired, so both are 0.
+ * The loadout quotes these per component and the repair route charges `repairCost`, so the quote is the charge.
+ */
+export function repairQuote(componentType, tier, healthPct) {
+  if (!(tier > 0)) return { repairCreditsPerPct: 0, repairCost: 0 };
+  const creditsPerPct = repairCreditsPerPct(componentType, tier);
+  return { repairCreditsPerPct: creditsPerPct, repairCost: repairCost(healthPct, creditsPerPct) };
 }
 
 // Components a ship has unless one is installed: a missing or invalid entry means none (Tier 0), not Tier 1.

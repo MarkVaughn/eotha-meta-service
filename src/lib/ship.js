@@ -3,7 +3,8 @@ import {
   ESSENTIAL_COMPONENTS,
   MIN_TIER,
   computeShipAttributes,
-  defaultComponents
+  defaultComponents,
+  repairQuote
 } from '../config/components.js';
 import { normalizeQuality } from '../config/outfitting.js';
 import { activeDoctrineIdsOf, effectIdsFor, ensureCaptain } from './captain.js';
@@ -50,13 +51,17 @@ export async function lockActiveShip(tx, user) {
 
 // `traits` are the effect ids in force and `crew` the active crew (lockActiveShip's `ship.traits` and
 // `ship.crew`).
+// Each component also carries its repair price as POST /ship/repair would charge it now (repairQuote):
+// `repairCreditsPerPct` per missing healthPct point and `repairCost` to restore it to 100.
 export function toLoadout(shipId, components, passengersAboard, traits = [], crew = []) {
   const list = COMPONENT_TYPES.map((type) => {
     const found = components.find((c) => c.type === type);
     const fallbackTier = ESSENTIAL_COMPONENTS.includes(type) ? MIN_TIER : 0;
     return { type, tier: found?.tier ?? fallbackTier, quality: normalizeQuality(found?.quality), healthPct: found?.healthPct ?? 100 };
   });
-  return { ship_id: shipId, components: list, ship_attributes: computeShipAttributes(list, passengersAboard, traits, crew) };
+  const shipAttributes = computeShipAttributes(list, passengersAboard, traits, crew);
+  const priced = list.map((c) => ({ ...c, ...repairQuote(c.type, c.tier, c.healthPct) }));
+  return { ship_id: shipId, components: priced, ship_attributes: shipAttributes };
 }
 
 // Re-sign the caller's claims with fresh ship attributes and `factions` claim (factionsClaim, read
