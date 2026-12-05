@@ -86,12 +86,15 @@ const clampMorale = (morale) => Math.min(MAX_CREW_MORALE, Math.max(0, morale));
 
 // The sponsor and rival of an expedition: those of the mission it was flown for, as the pilot still holds it. A
 // free-roam discovery (no mission), or a mission already completed or abandoned, names no faction: the claim carries
-// reputation deltas but not whose, so there is nothing to apply them to. Null then.
+// reputation deltas but not whose, so there is nothing to apply them to. Null then. A mission tied to no faction has a
+// null sponsor (missionFaction), whose delta moves no standing; with no rival either, it names no faction: null.
 async function expeditionFactions(tx, playerId, missionId) {
   if (!missionId) return null;
   const held = await tx.playerMission.findUnique({ where: { playerId_missionId: { playerId, missionId } } });
   if (!held) return null;
-  return { sponsorId: missionFaction(held.offer), rivalId: held.offer.opposed_faction_id || null };
+  const sponsorId = missionFaction(held.offer);
+  const rivalId = held.offer.opposed_faction_id || null;
+  return sponsorId || rivalId ? { sponsorId, rivalId } : null;
 }
 
 // What a claim that is recorded as refused for good is answered with, the first time and on every repeat.
@@ -341,7 +344,7 @@ export default async function expeditionRoutes(fastify) {
             netCredits: payout.netCredits,
             // The XP the captain was awarded (after doctrines and the cap), which always fits the column.
             captainXp: captain.xpGained,
-            sponsorRepChange: claim.sponsorReputationDelta,
+            sponsorRepChange: factions?.sponsorId ? claim.sponsorReputationDelta : 0,
             rivalRepChange: claim.rivalReputationDelta,
             nonceHex,
             completedAt

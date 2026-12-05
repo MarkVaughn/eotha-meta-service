@@ -68,5 +68,6 @@ export const HOSTAGE_BASE_PENALTY = Object.freeze({
 export const HOSTAGE_MINUTES_PER_POINT = 2;
 export const HOSTAGE_TIME_PENALTY_CAP = 60;
 
-// The faction an offer without one is credited to.
-export const DEFAULT_FACTION_ID = 'independent';
+// The sponsor the engine signs on independent work. With the three factions it is the only sponsor whose standing
+// a mission moves (src/lib/reputation.js, missionFaction).
+export const INDEPENDENT_FACTION_ID = 'independent';

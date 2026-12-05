@@ -291,6 +291,26 @@ describe('POST /game/expeditions/settle', () => {
     assert.equal((await records(p)).length, 1);
   });
 
+  test('an expedition for a mission tied to no faction names no faction and records no sponsor change', async () => {
+    const p = await newPilot('Unsponsored');
+    const team = await anchorTeam(p);
+    await app.prisma.playerMission.create({
+      data: {
+        playerId: p.id,
+        missionId: 'mission-low',
+        originStationId: randomUUID(),
+        offer: { mission_id: 'mission-low', faction_id: 'faction-low' }
+      }
+    });
+    const res = json(await settle(p, anchorClaim(p, team, { missionId: 'mission-low', sponsorReputationDelta: 5 })));
+    assert.equal(res.reputation, null);
+    assert.equal(await standing(p, 'faction-low'), 0);
+    assert.equal((await ledger(p)).length, 0);
+    const [record] = await records(p);
+    assert.equal(record.missionId, 'mission-low');
+    assert.equal(record.sponsorRepChange, 0);
+  });
+
   test('a balance that would overflow refuses the claim whole, so it can be redeemed later', async () => {
     const p = await newPilot('Overflow');
     const team = await anchorTeam(p);

@@ -69,7 +69,7 @@ export function moraleAfterCappedGain(member, raw, cap) {
 
 // What a settlement is, for the utilization predicates: a mission (`{ kind, type, distanceHexes,
 // requiredBerths, covert, reputationChange, factionId, sponsorFactionId, opposedFactionId, speedBonus }`,
-// from its signed offer and claim: `sponsorFactionId` is the faction the mission is for, `opposedFactionId`
+// from its signed offer and claim: `sponsorFactionId` is the faction the mission is for (null for one tied to none), `opposedFactionId`
 // the one a covert mission works against, `speedBonus` as `missionSettlement` in lib/crew.js sets it), a cargo
 // sale (an ore sale) or a chart sale
 // (`{ kind, chart: 'PLANET' | 'SYSTEM' }`), or (combat, eotha-contracts 1.33.0) a fight's signed CombatOutcomeClaim

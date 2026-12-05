@@ -387,7 +387,7 @@ describe('gather missions', () => {
     const res = await call(pilot, 'POST', '/game/missions/abandon', { missionId: active.mission_id });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(json(res).reputation_change, -10);
-    assert.deepEqual(json(res).standings, { 'faction-high': -10 });
+    assert.deepEqual(json(res).standings, { independent: -10 });
     assert.deepEqual((await held(pilot)).lots, lots);
     assert.equal(await credits(pilot), 0);
     const wait = json(await call(pilot, 'GET', `/game/missions/cooldown?originId=${offer.origin_station_id}`));
