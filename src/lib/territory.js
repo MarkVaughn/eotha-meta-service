@@ -4,8 +4,8 @@ import { CONTROLLING_FACTION_IDS } from './docked-receipt.js';
 // The engine's private territory route (eotha-contracts proto/eotha/internal/v1/territory.proto); the cell is the
 // one path segment after it.
 export const TERRITORY_ROUTE = '/internal/v1/territory/';
-// How long a lookup may take before a new player's harbor is created without spawn standing. A sign-in waits
-// this long at most for the engine.
+// How long a lookup may take before it counts as failed: a new player's harbor is then created without spawn
+// standing, and a fight earns no privateering. A sign-in or a settlement waits this long at most for the engine.
 export const TERRITORY_LOOKUP_TIMEOUT_MS = 2000;
 const WORKLOAD_CREDENTIAL_HEADER = 'x-eotha-workload-credential';
 // A ring-1 disk holds 6 neighbors, 5 at a pentagon.
