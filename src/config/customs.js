@@ -51,8 +51,13 @@ export const MAX_SEIZURE_FUTURE_SKEW_MS = 60_000;
 // Damage never takes a component below this, so a wrecked subsystem still works at a trickle and a
 // repair always has something to restore.
 export const MIN_COMPONENT_HEALTH_PCT = 10;
-// Repair: credits per missing healthPct point, restoring a component to 100.
+// Repair: credits per missing healthPct point, restoring a component to 100. A point costs
+// REPAIR_LIST_PRICE_SHARE of the component's list price (every tier step up to its tier, as upgradeCost sums them,
+// before quality and standing), but never less than REPAIR_CREDITS_PER_PCT: 5 / 5 / 6 / 16 / 40 credits a point for
+// tiers 1 to 5 (repairCreditsPerPct in src/config/components.js), so a defeat costs a tier 5 ship more to mend
+// than a starter.
 export const REPAIR_CREDITS_PER_PCT = 5;
+export const REPAIR_LIST_PRICE_SHARE = 0.002;
 
 // The attributes each component's healthPct scales (linearly: 60% health, 60% of the value). Tiers, masses,
 // berths and cooldown/dissipation multipliers are structural and do not change with wear.
@@ -72,8 +77,9 @@ export const HEALTH_SCALED_ATTRIBUTES = Object.freeze({
 export const healthFactor = (healthPct) =>
   Number.isFinite(healthPct) ? Math.min(100, Math.max(0, healthPct)) / 100 : 1;
 
-/** The credits repairing a component at `healthPct` costs. */
-export const repairCost = (healthPct) => REPAIR_CREDITS_PER_PCT * Math.max(0, 100 - Math.min(100, Math.max(0, healthPct)));
+/** The credits repairing a component at `healthPct` costs, at `creditsPerPct` a missing point (repairCreditsPerPct). */
+export const repairCost = (healthPct, creditsPerPct = REPAIR_CREDITS_PER_PCT) =>
+  creditsPerPct * Math.max(0, 100 - Math.min(100, Math.max(0, healthPct)));
 
 // --- Crew mitigation (design-crew report §6.3, design-factions §8.4) ----------------------------------
 

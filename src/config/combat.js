@@ -182,10 +182,13 @@ export const COMBAT_TRAUMA_TYPE = 'COMBAT_INJURY';
 
 // Seniority XP for each crew member a fight utilized (used_crew_ids, and a Gunner on an armed ship):
 // round(captain_xp x COMBAT_CREW_XP_SHARE), held to [COMBAT_CREW_XP_MIN, COMBAT_CREW_XP_MAX], then the member's quirk
-// multiplier (seniorityXpGain).
+// multiplier (seniorityXpGain). It is paid only when the crew fought: on a victory (cleared or routed), or when the
+// fight lasted at least COMBAT_CREW_XP_MIN_BEATS beats. beats_elapsed is the beat the fight ended on, so a fight
+// that ended on its first beat (an instant disengage, a one-beat parley) pays none.
 export const COMBAT_CREW_XP_SHARE = 0.25;
 export const COMBAT_CREW_XP_MIN = 30;
 export const COMBAT_CREW_XP_MAX = 80;
+export const COMBAT_CREW_XP_MIN_BEATS = 2;
 
 // The morale every working crew member aboard loses on a defeat: DEFEAT_MORALE_SHOCK, or
 // DEFEAT_MORALE_SHOCK_CARED while a working Doctor or Chef is aboard; a member with a quirk in

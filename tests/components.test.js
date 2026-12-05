@@ -21,6 +21,7 @@ import {
   upgradeCost,
   TIER_UPGRADE_COST,
   LANDER_TIER_UPGRADE_COST,
+  maxComponentTierForHull,
   maxTierOf
 } from '../src/config/components.js';
 
@@ -256,6 +257,15 @@ describe('upgradeCost', () => {
   });
 });
 
+describe('component tier cap', () => {
+  test('no component may be fitted more than one tier above the hull', () => {
+    assert.deepEqual([1, 2, 3, 4, 5].map(maxComponentTierForHull), [2, 3, 4, 5, 5]);
+    // A missing or out-of-range hull tier is held to the tiers a hull has.
+    assert.equal(maxComponentTierForHull(undefined), 2);
+    assert.equal(maxComponentTierForHull(9), 5);
+  });
+});
+
 describe('ship components over HTTP', () => {
   before(async () => { await app.ready(); });
   after(async () => { await closeApp(); });
@@ -264,6 +274,50 @@ describe('ship components over HTTP', () => {
     call(pilot, 'POST', '/ship/upgrade', { componentType, targetTier, dockedReceipt: dockedReceipt(pilot) });
   const loadout = async (pilot) => json(await call(pilot, 'GET', '/ship/loadout'));
   const tierOf = (lo, type) => lo.components.find((c) => c.type === type).tier;
+
+  test('a component above the hull tier + 1 is refused, and nothing is charged or changed', async () => {
+    const pilot = await newPilot('TierCap');
+    await setCredits(pilot, 100_000);
+    assert.equal((await upgrade(pilot, 'HULL', 2)).statusCode, 200);
+    const balance = await credits(pilot);
+
+    for (const [componentType, targetTier] of [['WEAPONS', 4], ['SHIELDS', 5], ['ENGINES', 4]]) {
+      const res = await upgrade(pilot, componentType, targetTier);
+      assert.equal(res.statusCode, 400, `${componentType} ${targetTier}`);
+      assert.equal(json(res).code, 'tier_above_hull_cap');
+      assert.equal(json(res).maxTier, 3);
+      assert.equal(json(res).hullTier, 2);
+    }
+    assert.equal(await credits(pilot), balance);
+    assert.equal(tierOf(await loadout(pilot), 'WEAPONS'), 0);
+
+    // Tier 3 is within the cap (and the Tier 2 hull's budget: 7 + 3 of 11 points).
+    const capped = await upgrade(pilot, 'WEAPONS', 3);
+    assert.equal(capped.statusCode, 200, capped.body);
+    assert.equal(tierOf(await loadout(pilot), 'WEAPONS'), 3);
+
+    // A bigger hull lifts the cap.
+    assert.equal((await upgrade(pilot, 'HULL', 3)).statusCode, 200);
+    assert.equal((await upgrade(pilot, 'WEAPONS', 4)).statusCode, 200);
+    assert.equal(json(await upgrade(pilot, 'WEAPONS', 5)).code, 'tier_above_hull_cap');
+  });
+
+  test('a part already above the cap stays, but is never bought again at that tier', async () => {
+    const pilot = await newPilot('TierCapLegacy');
+    await setCredits(pilot, 100_000);
+    assert.equal((await upgrade(pilot, 'HULL', 2)).statusCode, 200);
+    const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
+    await app.prisma.shipComponentRecord.update({ where: { spaceshipId_type: { spaceshipId: ship.id, type: 'ENGINES' } }, data: { tier: 4 } });
+    const balance = await credits(pilot);
+
+    const regrade = await call(pilot, 'POST', '/ship/upgrade', { componentType: 'ENGINES', targetTier: 4, qualityGrade: 'ARTISAN', dockedReceipt: dockedReceipt(pilot) });
+    assert.equal(regrade.statusCode, 400);
+    assert.equal(json(regrade).code, 'tier_above_hull_cap');
+    assert.equal(await credits(pilot), balance);
+    const lo = await loadout(pilot);
+    assert.equal(tierOf(lo, 'ENGINES'), 4);
+    assert.equal(lo.ship_attributes.max_speed_mps, 170);
+  });
 
   test('login embeds default ship attributes in the JWT', async () => {
     const pilot = await newPilot('Shipper');

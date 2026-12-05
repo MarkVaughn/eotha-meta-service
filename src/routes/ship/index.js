@@ -4,7 +4,9 @@ import {
   MIN_TIER,
   MAX_TIER,
   maxTierOf,
+  maxComponentTierForHull,
   clampPassengers,
+  repairCreditsPerPct,
   computeShipAttributes,
   upgradeCost,
   hullBudget,
@@ -202,6 +204,17 @@ export default async function shipRoutes(fastify, opts) {
       const currentComponentTier = ship.components.find((c) => c.type === componentType)?.tier ?? (ESSENTIAL_COMPONENTS.includes(componentType) ? MIN_TIER : 0);
       const currentPoints = totalSubsystemPoints(ship.components);
 
+      // No component is fitted more than HULL_TIER_COMPONENT_HEADROOM tiers above the hull. A ship already over it
+      // keeps what it has, but buys nothing above the cap, a regrade at its own tier included.
+      const hullCap = maxComponentTierForHull(currentHullTier);
+      if (componentType !== 'HULL' && targetTier > hullCap) {
+        return fail(400, `${componentType} cannot be fitted above tier ${hullCap} on a Tier ${currentHullTier} hull.`, {
+          code: 'tier_above_hull_cap',
+          maxTier: hullCap,
+          hullTier: currentHullTier
+        });
+      }
+
       if (componentType === 'HULL') {
         const budget = hullBudget(targetTier, ship.traits);
         if (currentPoints > budget) {
@@ -288,8 +301,8 @@ export default async function shipRoutes(fastify, opts) {
     const loadout = toLoadout(outcome.shipId, outcome.components, outcome.passengersAboard, outcome.traits, outcome.crew);
     return { ...loadout, cost: outcome.cost, credits: outcome.credits, qualityGrade: outcome.qualityGrade, standingBand: outcome.standingBand, blackMarket: outcome.blackMarket, token: await reissueToken(fastify, request, loadout.ship_attributes, outcome.factions) };
   });
-  // Restores damaged components (customs captures wear them, see config/customs.js) to 100% for
-  // REPAIR_CREDITS_PER_PCT credits per missing point, while docked.
+  // Restores damaged components (customs captures and fights wear them, see config/customs.js) to 100% for
+  // repairCreditsPerPct credits per missing point, which rises with the component's tier, while docked.
   fastify.post('/repair', { schema: repairSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { componentTypes, dockedReceipt } = request.body;
     const playerId = request.user.sub;
@@ -310,7 +323,7 @@ export default async function shipRoutes(fastify, opts) {
     const outcome = await withActiveShip(request, async (tx, ship) => {
       const damaged = ship.components.filter((c) => c.tier > 0 && c.healthPct < 100 && (!componentTypes || componentTypes.includes(c.type)));
       if (damaged.length === 0) return fail(409, 'Nothing needs repair.', { code: 'nothing_to_repair' });
-      const repaired = damaged.map((c) => ({ type: c.type, healthBefore: c.healthPct, cost: repairCost(c.healthPct) }));
+      const repaired = damaged.map((c) => ({ type: c.type, healthBefore: c.healthPct, cost: repairCost(c.healthPct, repairCreditsPerPct(c.type, c.tier)) }));
       const cost = repaired.reduce((sum, r) => sum + r.cost, 0);
 
       const { count } = await tx.player.updateMany({

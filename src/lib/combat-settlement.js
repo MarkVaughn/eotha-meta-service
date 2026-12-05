@@ -14,6 +14,7 @@ import {
   COMBAT_CLAIM_MAX_STRING,
   COMBAT_CREW_XP_MAX,
   COMBAT_CREW_XP_MIN,
+  COMBAT_CREW_XP_MIN_BEATS,
   COMBAT_CREW_XP_SHARE,
   COMBAT_OUTCOME,
   COMBAT_OUTCOME_NAMES,
@@ -327,6 +328,15 @@ export const combatCrewXp = (captainXp) =>
   Math.min(COMBAT_CREW_XP_MAX, Math.max(COMBAT_CREW_XP_MIN, Math.round(captainXp * COMBAT_CREW_XP_SHARE)));
 
 /**
+ * Whether the crew fought in `claim`'s fight and so learn from it: a victory, or a fight that ran to at least
+ * COMBAT_CREW_XP_MIN_BEATS beats. A fight that ended on its first beat without a win (an instant disengage) was empty.
+ */
+export const crewFoughtIn = (claim) =>
+  claim.outcome === COMBAT_OUTCOME.VICTORY_CLEAR
+  || claim.outcome === COMBAT_OUTCOME.VICTORY_ROUTED
+  || claim.beatsElapsed >= COMBAT_CREW_XP_MIN_BEATS;
+
+/**
  * Whether a defeat settled at `nowMs` is late: later than LATE_SETTLEMENT_TOLERANCE_MS before the end of the restore
  * the engine is already counting down (completed_at_ms + restore_duration_ms). A late defeat is never towed and
  * never charged: the ship has restored itself, or is about to.
@@ -589,9 +599,10 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   const componentHealth = await applyComponentWear(tx, ship, claim.componentWear);
 
   // The crew the fight used, and a Gunner on an armed ship, are utilized and learn from it (SETTLEMENT.COMBAT). A
-  // paid fight settles the whole payroll as any payout does; an unpaid one only credits the crew who served.
+  // paid fight settles the whole payroll as any payout does; an unpaid one only credits the crew who served. They earn
+  // seniority XP only from a fight they fought (crewFoughtIn).
   const settlement = { kind: SETTLEMENT.COMBAT, usedCrewIds: claim.usedCrewIds };
-  const crewXp = combatCrewXp(claim.captainXp);
+  const crewXp = crewFoughtIn(claim) ? combatCrewXp(claim.captainXp) : 0;
   const duty = claim.rewardCredits > 0
     ? await recordCrewSettlement(tx, ship, payroll, { settlement, payout, deferred: false, captainXp: crewXp })
     : await recordCombatDuty(tx, ship, settlement, crewXp);
