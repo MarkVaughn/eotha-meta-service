@@ -7,6 +7,7 @@ import { addCrew, app, closeApp, internalRtseHeaders, json, newPilot, rtseKey, s
 import env from '../src/config/env.js';
 import { COMBAT_TRAUMA_DURATION_MS } from '../src/config/combat.js';
 import { SETTLEMENT, isUtilized } from '../src/config/crew-morale.js';
+import { FLYING_COLORS_MIN_REP } from '../src/config/factions.js';
 import {
   canonicalCombatOutcomePayload,
   claimFromJson,
@@ -733,8 +734,10 @@ describe('war privateering', () => {
     }
   }
 
+  // A pilot flying `colors`, with the standing flying them takes (a standing change below it strikes the colors).
   async function privateer(name, colors = 'alpha') {
     const pilot = await newPilot(name);
+    if (colors) await app.prisma.playerReputation.create({ data: { playerId: pilot.id, factionId: colors, standing: FLYING_COLORS_MIN_REP } });
     await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: colors } });
     return pilot;
   }
