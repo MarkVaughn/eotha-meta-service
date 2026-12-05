@@ -31,8 +31,8 @@ export default async function authRoutes(fastify, opts) {
   const unverifiedEmailEnabled = opts.unverifiedEmail ?? env.NODE_ENV === 'development';
 
   // Embed current ship attributes (Tier 1 defaults if the pilot has no ship yet), with the captain's
-  // traits, the pilot's Legacy Doctrines and the crew aboard folded in, the pilot's factions claim and the
-  // combat claims; a pilot without a captain gets its Level 1
+  // traits, the pilot's Legacy Doctrines and the crew aboard folded in, the pilot's factions claim and (with
+  // COMBAT_ENABLED) the combat claims; a pilot without a captain gets its Level 1
   // starter here. The claims are exactly what the RTSE validates; `ttlSeconds` only overrides the
   // default token lifetime, and `location` (where the client reports it is) only places a harbor
   // the player does not have yet.
@@ -67,7 +67,7 @@ export default async function authRoutes(fastify, opts) {
       factions: await factionsClaim(prisma, player.id),
       authority_revision: Number(player.authorityRevision ?? 0),
       // The crew orders and bonuses a fight runs on, and a disabled ship's engine restore (src/lib/combat-orders.js).
-      ...combatClaimsFor({ ship, crew, captain })
+      ...(env.COMBAT_ENABLED && combatClaimsFor({ ship, crew, captain }))
     };
     const token = ttlSeconds
       ? fastify.signWithExpiry({ ...claims, exp: Math.floor(Date.now() / 1000) + ttlSeconds })

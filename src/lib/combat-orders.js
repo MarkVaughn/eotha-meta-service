@@ -266,25 +266,15 @@ export function computeCombatClaim({ components = [], crew = [], traits = [], no
 }
 
 /**
- * `engines_offline_until_ms`: the Unix ms a ship disabled in place after a defeat gets its engines back, from its
- * `enginesOfflineUntil`, or 0 when its engines work (no such time, or it has passed). Nothing records that time yet
- * (combat settlement does, in a later change), so today every ship signs 0.
- */
-export function enginesOfflineUntilMs(ship, nowMs = Date.now()) {
-  const until = ship?.enginesOfflineUntil;
-  const ms = until instanceof Date ? until.getTime() : 0;
-  return Number.isFinite(ms) && ms > nowMs ? ms : 0;
-}
-
-/**
  * The two combat claims of a session token for the pilot's active `ship` (a Spaceship row with its `components`, or
  * null before the ship row exists, which flies the default Tier 1 loadout), its active `crew` and its `captain` (a
- * Captain row, or null): `{ engines_offline_until_ms, combat }`.
+ * Captain row, or null): `{ engines_offline_until_ms, combat }`. Nothing records a defeat yet (combat settlement
+ * does, in a later change), so `engines_offline_until_ms` is always 0.
  */
 export function combatClaimsFor({ ship, crew = [], captain = null, nowMs = Date.now() }) {
   const components = ship?.components?.length ? ship.components : defaultComponents();
   return {
-    engines_offline_until_ms: enginesOfflineUntilMs(ship, nowMs),
+    engines_offline_until_ms: 0,
     combat: computeCombatClaim({ components, crew, traits: captain ? effectIdsFor(captain) : [], nowMs })
   };
 }

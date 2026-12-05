@@ -7,7 +7,8 @@ import { PASSWORD, addCrew, app, attestationHeaders, closeApp, json, newPilot } 
 import { CLASS_ORDERS, COMBAT_ORDER_ID, RESTORE_MULT_CEILING_MILLI, RESTORE_MULT_FLOOR_MILLI } from '../src/config/combat.js';
 import { defaultComponents } from '../src/config/components.js';
 import { CREW_CLASS_IDS, innateEffectId } from '../src/config/crew.js';
-import { computeCombatClaim, enginesOfflineUntilMs } from '../src/lib/combat-orders.js';
+import env from '../src/config/env.js';
+import { computeCombatClaim } from '../src/lib/combat-orders.js';
 import { reissueToken } from '../src/lib/ship.js';
 
 before(async () => { await app.ready(); });
@@ -314,16 +315,6 @@ describe('engine restore multipliers', () => {
   });
 });
 
-describe('engines_offline_until_ms', () => {
-  test('is the stored restore time while it is ahead, otherwise 0', () => {
-    assert.equal(enginesOfflineUntilMs(null, NOW), 0);
-    assert.equal(enginesOfflineUntilMs({}, NOW), 0);
-    assert.equal(enginesOfflineUntilMs({ enginesOfflineUntil: null }, NOW), 0);
-    assert.equal(enginesOfflineUntilMs({ enginesOfflineUntil: new Date(NOW - 1) }, NOW), 0);
-    assert.equal(enginesOfflineUntilMs({ enginesOfflineUntil: new Date(NOW + 240_000) }, NOW), NOW + 240_000);
-  });
-});
-
 describe('claim size', () => {
   test('the fullest roster stays under 3 KB', () => {
     // A Hull Tier 5 ship with the Fleet Quartermaster's extra slot carries 8 crew, at most 9 orders (a Smuggler gives
@@ -345,6 +336,10 @@ describe('claim size', () => {
 });
 
 describe('session tokens', () => {
+  const combatEnabled = env.COMBAT_ENABLED;
+  before(() => { env.COMBAT_ENABLED = true; });
+  after(() => { env.COMBAT_ENABLED = combatEnabled; });
+
   const login = async (pilot) => {
     const res = await app.inject({
       method: 'POST', url: '/auth/login', headers: attestationHeaders,
@@ -393,5 +388,29 @@ describe('session tokens', () => {
     assert.equal(claims.combat.crew_pool.length, 2);
     assert.equal(claims.combat.aggregates.trauma_chance_mult_milli, 800);
     assert.equal(claims.engines_offline_until_ms, 0);
+  });
+});
+
+describe('session tokens with COMBAT_ENABLED off', () => {
+  const combatEnabled = env.COMBAT_ENABLED;
+  before(() => { env.COMBAT_ENABLED = false; });
+  after(() => { env.COMBAT_ENABLED = combatEnabled; });
+
+  test('neither a login nor a reissue carries the combat claims', async () => {
+    const pilot = await newPilot('Combat');
+    await addCrew(pilot, { crewClass: 'GUNNER', rank: 'MASTER', morale: 90 });
+    const res = await app.inject({
+      method: 'POST', url: '/auth/login', headers: attestationHeaders,
+      payload: { email: pilot.email, password: PASSWORD, deviceId: 'login-test-device-id' }
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    const user = app.jwt.decode(json(res).token);
+    assert.equal('combat' in user, false);
+    assert.equal('engines_offline_until_ms' in user, false);
+
+    const stale = { ...user, combat: { orders: [{ order_id: 1, crew_id: 'forged', strength_milli: 9999 }] }, engines_offline_until_ms: 1 };
+    const claims = app.jwt.decode(await reissueToken(app, { user: stale }, user.ship_attributes, user.factions));
+    assert.equal('combat' in claims, false);
+    assert.equal('engines_offline_until_ms' in claims, false);
   });
 });
