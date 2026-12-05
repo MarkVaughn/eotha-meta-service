@@ -78,7 +78,9 @@ export const SETTLEMENT = Object.freeze({
   MISSION: 'MISSION',
   CARGO_SALE: 'CARGO_SALE',
   CHART_SALE: 'CHART_SALE',
-  COMBAT: 'COMBAT'
+  COMBAT: 'COMBAT',
+  // A repaired merchant's credits (POST /game/npc/rescue): the Engineer helped patch it up.
+  RESCUE: 'RESCUE'
 });
 
 const isMission = (settlement) => settlement.kind === SETTLEMENT.MISSION;
@@ -96,7 +98,8 @@ const UTILIZED_BY = Object.freeze({
     || (s.kind === SETTLEMENT.CHART_SALE && s.chart === 'SYSTEM'),
   SCIENCE: (s) => missionTypeIs(s, 'MISSION_TYPE_RESEARCH') || missionTypeIs(s, 'MISSION_TYPE_CHARTING')
     || s.kind === SETTLEMENT.CHART_SALE,
-  ENGINEER: (s, ctx) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || ctx.subsystemUse >= 0.8,
+  ENGINEER: (s, ctx) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE
+    || s.kind === SETTLEMENT.RESCUE || ctx.subsystemUse >= 0.8,
   CHEF: (s, ctx) => berths(s) >= 1 || ctx.activeCrew >= 2,
   DOCTOR: (s) => berths(s) >= 1 || (isMission(s) && s.covert),
   GUNNER: (s, ctx) => (missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || isCombat(s)) && ctx.weaponsTier >= 1,

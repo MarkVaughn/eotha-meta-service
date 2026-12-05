@@ -1,19 +1,25 @@
-// Settles NPC credit ransoms and merchant trade (eotha-contracts 1.27.0, "Credit ransoms and merchant trade"). The
-// engine owns no credits: it signs what is to be spent or paid, the client relays it, and this service settles it, each
-// request in one transaction under the pilot's lock.
+// Settles NPC credit ransoms and merchant trade (eotha-contracts 1.27.0, "Credit ransoms and merchant trade") and the
+// rewards of rescued merchants (1.35.0, "Rescue outcomes"). The engine owns no credits: it signs what is to be spent or
+// paid, the client relays it, and this service settles it, each request in one transaction under the pilot's lock.
 import { MAX_REWARD_CREDITS } from '../../config/missions.js';
 import { SETTLEMENT } from '../../config/crew-morale.js';
+import { isFactionId } from '../../config/factions.js';
 import { NPC_SETTLEMENT, NPC_SETTLEMENT_KIND, NPC_TRADE_SIDE } from '../../config/npc.js';
+import { RESCUE_CAPTAIN_XP, RESCUE_STANDING_GAIN } from '../../config/rescue.js';
+import { awardCaptainXp } from '../../lib/captain.js';
 import { CARGO_REFUSALS, CARGO_WRITE, applyCargoWrite, currentLease, toStoredLots } from '../../lib/cargo.js';
 import { deductCrewRevenueShare, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
 import {
   ransomReceiptSchema,
+  rescueRewardSchema,
   signSettlementVoucher,
   tradeRecordOf,
   tradeRecordSchema,
   verifyRansomReceipt,
+  verifyRescueReward,
   verifyTradeRecord
 } from '../../lib/npc-settlement.js';
+import { LEDGER_REASONS, adjustReputation, factionsClaim } from '../../lib/reputation.js';
 import { lockActiveShip, lockPilot, reissueToken, toLoadout } from '../../lib/ship.js';
 
 const ransomSchema = {
@@ -24,10 +30,15 @@ const tradeSchema = {
   body: { type: 'object', required: ['tradeRecord'], properties: { tradeRecord: tradeRecordSchema } }
 };
 
+const rescueSchema = {
+  body: { type: 'object', required: ['rescueReward'], properties: { rescueReward: rescueRewardSchema } }
+};
+
 const refusal = (status, error, code, extra = {}) => ({ status, body: { error, code, ...extra } });
 
 const NONCE_CONFLICT = refusal(409, 'This record\'s nonce already settled something else.', 'npc_nonce_conflict');
 const EXPIRED = refusal(409, 'The time to pay this has passed; nothing was debited.', 'npc_payment_expired');
+const OVERFLOW = refusal(409, 'The payment would overflow the credit balance.', 'credit_overflow');
 const PURCHASE_SUPERSEDED = refusal(
   409,
   'A later cargo record of this session is already stored, so the purchase cannot be written; nothing was debited.',
@@ -248,5 +259,104 @@ export default async function npcRoutes(fastify) {
     return record.side === NPC_TRADE_SIDE.BUY
       ? settlePurchase(request, reply, record)
       : settleSale(request, reply, record);
+  });
+
+  // A repaired merchant's reward: its credits, less the crew's share, and the captain XP and standing derived from the
+  // merchant's hull tier and colors, all once per nonce and once per rescue. A gift of trade goods pays no credits here:
+  // the forced cargo manifest has already stored it, and it is sold at a station like any other lot.
+  fastify.post('/npc/rescue', { schema: rescueSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+    const playerId = request.user.sub;
+    const reward = request.body.rescueReward;
+    if (reward.pilotId !== playerId || !verifyRescueReward(reward, fastify.claimKey.key)) {
+      return send(reply, refusal(403, 'The rescue reward is not valid for this pilot.', 'npc_rescue_reward_invalid'));
+    }
+    const nonce = Buffer.from(reward.nonce, 'base64');
+    const { rescueId, credits: grossCredits } = reward;
+
+    const outcome = await transact(async (tx) => {
+      let ship = await lockActiveShip(tx, request.user);
+      const byNonce = await tx.npcSettlement.findUnique({ where: { nonce } });
+      if (byNonce && (byNonce.playerId !== playerId || byNonce.kind !== NPC_SETTLEMENT.RESCUE)) return { refused: NONCE_CONFLICT };
+      const settled = byNonce ?? await tx.npcSettlement.findUnique({ where: { playerId_rescueId: { playerId, rescueId } } });
+      if (settled) {
+        return {
+          body: {
+            credits: await creditsOf(tx, playerId),
+            grossCredits: settled.amountCredits,
+            crewShareCredits: settled.crewShareCredits,
+            netCredits: settled.amountCredits - settled.crewShareCredits,
+            giftItems: settled.items ?? [],
+            captainXp: settled.captainXp,
+            reputation: settled.factionId ? { factionId: settled.factionId, delta: settled.reputationDelta } : null,
+            replayed: true
+          },
+          ship: null
+        };
+      }
+      // No balance holds this, nor can the row store it.
+      if (grossCredits > MAX_REWARD_CREDITS) return { refused: OVERFLOW };
+
+      let split = { grossCredits: 0, crewShareCredits: 0, netCredits: 0, crewPayouts: [] };
+      let crewSettled = null;
+      if (grossCredits > 0) {
+        const payroll = await payrollCrewOf(tx, playerId, ship);
+        split = deductCrewRevenueShare(payroll, ship.traits, grossCredits);
+        const { count } = await tx.player.updateMany({
+          where: { id: playerId, credits: { lte: MAX_REWARD_CREDITS - split.netCredits } },
+          data: { credits: { increment: split.netCredits } }
+        });
+        // Nothing is written yet, so the reward stays creditable once the balance allows.
+        if (count !== 1) return { refused: OVERFLOW };
+        crewSettled = await recordCrewSettlement(tx, ship, payroll, { settlement: { kind: SETTLEMENT.RESCUE }, payout: split });
+        ship = { ...ship, crew: crewSettled.crew };
+      }
+
+      const captain = await awardCaptainXp(tx, ship.captain, RESCUE_CAPTAIN_XP[reward.merchantHullTier], { traits: ship.traits });
+
+      let reputation = null;
+      if (isFactionId(reward.merchantFaction)) {
+        const factionId = reward.merchantFaction;
+        const before = await adjustReputation(tx, playerId, factionId, 0);
+        const standing = await adjustReputation(tx, playerId, factionId, RESCUE_STANDING_GAIN, { reason: LEDGER_REASONS.NPC_RESCUE });
+        reputation = { factionId, delta: standing - before, standing };
+      }
+
+      const giftItems = toStoredLots(reward.giftItems);
+      await tx.npcSettlement.create({
+        data: {
+          playerId, nonce, kind: NPC_SETTLEMENT.RESCUE, systemH3: reward.systemH3, amountCredits: grossCredits,
+          crewShareCredits: split.crewShareCredits, items: giftItems, rescueId,
+          merchantEntityId: reward.merchantEntityId, merchantHullTier: reward.merchantHullTier,
+          factionId: reputation?.factionId ?? null, captainXp: captain.xpGained, reputationDelta: reputation?.delta ?? 0,
+          settledAtMs: BigInt(Date.now())
+        }
+      });
+      // The token carries the standings and the crew, so it is reissued when either moved.
+      const moraleMoved = Boolean(crewSettled?.effects.length);
+      if (reputation?.delta) ship = { ...ship, factions: await factionsClaim(tx, playerId) };
+      return {
+        body: {
+          credits: await creditsOf(tx, playerId),
+          grossCredits: split.grossCredits,
+          crewShareCredits: split.crewShareCredits,
+          netCredits: split.netCredits,
+          crewPayouts: split.crewPayouts,
+          giftItems,
+          captainXp: captain.xpGained,
+          captainLevel: captain.currentLevel,
+          traitPointsAvailable: captain.traitPointsAvailable,
+          reputation,
+          ...(moraleMoved && { crew_morale: crewSettled.effects }),
+          replayed: false
+        },
+        ship: moraleMoved || reputation?.delta ? ship : null
+      };
+    });
+    if (outcome.refused) return send(reply, outcome.refused);
+    const { body, ship } = outcome;
+    if (!ship) return body;
+    const { ship_attributes: shipAttributes } =
+      toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
+    return { ...body, token: await reissueToken(fastify, request, shipAttributes, ship.factions) };
   });
 }
