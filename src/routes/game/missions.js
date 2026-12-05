@@ -39,7 +39,7 @@ import {
 import { fromStoredOffer, toActiveMission } from '../../lib/active-mission.js';
 import { withColorsBonus } from '../../config/factions.js';
 import {
-  LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, missionFaction, standingsOf,
+  LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, isMissionSponsor, missionFaction, standingsOf,
   withCrewReputationBonus, withCrewRivalHarmCut
 } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
@@ -468,7 +468,9 @@ export default async function missionsRoutes(fastify) {
       const reason = atOrigin ? 'in_port_origin' : dockedReceipt ? 'in_port_dock' : 'in_flight';
       const hostage = offer.type === 'MISSION_TYPE_PASSAGE' && !atOrigin && offer.required_berths > 0;
       const terms = offer.type !== 'MISSION_TYPE_PASSAGE' || atOrigin ? ABANDON_TERMS[offer.type] : { reputation: 0, cooldownMs: 0 };
+      // A mission tied to no faction costs no standing to abandon (missionFaction).
       const factionId = missionFaction(offer);
+      const reputationLoss = factionId ? terms.reputation : 0;
 
       await tx.playerMission.delete({ where: { id: row.id } });
       await tx.abandonedMission.create({
@@ -476,9 +478,9 @@ export default async function missionsRoutes(fastify) {
           playerId,
           missionId: row.missionId,
           originStationId: row.originStationId,
-          factionId,
+          factionId: factionId ?? '',
           missionType: typeName(offer),
-          reputationLoss: terms.reputation,
+          reputationLoss,
           reason,
           ...(offer.carries_contraband_or_operative && { offer }),
           abandonedAt: new Date(nowMs),
@@ -490,10 +492,12 @@ export default async function missionsRoutes(fastify) {
           })
         }
       });
-      await adjustReputation(tx, playerId, factionId, terms.reputation, {
-        reason: LEDGER_REASONS.MISSION_ABANDONED,
-        missionId: row.missionId
-      });
+      if (factionId) {
+        await adjustReputation(tx, playerId, factionId, reputationLoss, {
+          reason: LEDGER_REASONS.MISSION_ABANDONED,
+          missionId: row.missionId
+        });
+      }
       if (terms.cooldownMs > 0) await startCooldown(tx, playerId, row.originStationId, nowMs, terms.cooldownMs);
       // The mission's own passengers step off: a passage's party, or a survey's one surveyor. A
       // hostage party stays aboard and keeps its berths.
@@ -509,7 +513,7 @@ export default async function missionsRoutes(fastify) {
         hostage: hostage ? hostageState({ missionId: row.missionId, abandonedAt: new Date(nowMs), hostageBerths: offer.required_berths }, nowMs) : null,
         passengersAboard,
         missionId: row.missionId,
-        reputationChange: terms.reputation,
+        reputationChange: reputationLoss,
         standings: await standingsOf(tx, playerId),
         factions: await factionsClaim(tx, playerId)
       };
@@ -572,11 +576,15 @@ export default async function missionsRoutes(fastify) {
       const minutes = hostageMinutes(row, nowMs);
       const base = basePenalty(place);
       const time = accruedPenalty(minutes);
-      const reputationChange = -(base + time);
-      await adjustReputation(tx, playerId, row.factionId, reputationChange, {
-        reason: LEDGER_REASONS.HOSTAGE_DISEMBARKED,
-        missionId: row.missionId
-      });
+      // Hostages of a passage tied to no faction cost no standing (missionFaction).
+      const sponsored = isMissionSponsor(row.factionId);
+      const reputationChange = sponsored ? -(base + time) : 0;
+      if (sponsored) {
+        await adjustReputation(tx, playerId, row.factionId, reputationChange, {
+          reason: LEDGER_REASONS.HOSTAGE_DISEMBARKED,
+          missionId: row.missionId
+        });
+      }
       await tx.abandonedMission.update({
         where: { id: row.id },
         data: { hostageBerths: 0, hostageMinutes: minutes, reputationLoss: reputationChange, reason: 'hostage_returned' }
@@ -661,7 +669,7 @@ export default async function missionsRoutes(fastify) {
           ? clandestineBonusCredits(ship.crew, claim.rewardCredits, active.offer.clandestine_bonus_credits ?? 0) : 0;
         const rewardCredits = claim.rewardCredits + clandestineBonus;
         await tx.completedMission.create({
-          data: { playerId, missionId, factionId, rewardCredits, reputationChange: claim.reputationChange }
+          data: { playerId, missionId, factionId: factionId ?? '', rewardCredits, reputationChange: factionId ? claim.reputationChange : 0 }
         });
         // The crew aboard take their share of the reward; the pilot is credited the rest.
         // Guarded increment; throwing rolls back the mission delete and payout record.
@@ -682,11 +690,12 @@ export default async function missionsRoutes(fastify) {
         // for the faction whose colors the pilot flies is multiplied (withColorsBonus), and the active
         // Diplomat raises any gain and softens the harm to the rival.
         // A bribed mission earns only BRIBE_SAVED_REP_MULTIPLIER of a gain (a late one's loss is not softened).
+        // A mission tied to no faction (missionFaction null) moves no standing at all.
         const signedReputation = bribe > 0 && claim.reputationChange > 0
           ? Math.round(claim.reputationChange * BRIBE_SAVED_REP_MULTIPLIER) : claim.reputationChange;
         // The Flying Colors bonus is for a clean run: a bribed one (design-factions 4.3) has no C_colors factor.
         const colored = bribe > 0 ? signedReputation : withColorsBonus(signedReputation, factionId, ship.factions.active_colors);
-        const reputationChange = withCrewReputationBonus(colored, ship.crew, factionId);
+        const reputationChange = factionId ? withCrewReputationBonus(colored, ship.crew, factionId) : 0;
         const reason = bribe > 0 ? LEDGER_REASONS.COMPLETE_BRIBED
           : covert
             ? (claim.wasDetected ? LEDGER_REASONS.COMPLETE_COVERT_DETECTED : LEDGER_REASONS.COMPLETE_COVERT_CLEAN)
@@ -696,8 +705,8 @@ export default async function missionsRoutes(fastify) {
           harmsRival ? active.offer.opposed_faction_id : null,
           harmsRival ? withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew) : 0,
           { reason, missionId, bribePaidCredits: bribe });
-        // The ledger always records a paid bribe, even when no standing moved (a capped or zero gain).
-        if (bribe > 0 && !(await tx.reputationLedger.findFirst({ where: { playerId, missionId, reason } }))) {
+        // The ledger always records a paid bribe to a sponsor, even when no standing moved (a capped or zero gain).
+        if (factionId && bribe > 0 && !(await tx.reputationLedger.findFirst({ where: { playerId, missionId, reason } }))) {
           await tx.reputationLedger.create({ data: { playerId, missionId, reason, factionId, bribePaidCredits: bribe } });
         }
         const cooldownMs = Math.round(MISSION_COOLDOWN_MS * (1 - doctorCooldownReduction(ship.crew)));
@@ -721,7 +730,7 @@ export default async function missionsRoutes(fastify) {
         // factions): the sponsor's gain or loss, and the rival's harm when the covert run was detected. A covert
         // run completed undetected moves the crew half as much.
         const factionDeltas = [
-          { factionId, delta: reputationChange },
+          ...(factionId ? [{ factionId, delta: reputationChange }] : []),
           ...(harmsRival ? [{ factionId: active.offer.opposed_faction_id, delta: -Math.abs(withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew)) }] : [])
         ];
         const settledCrew = await recordCrewSettlement(tx, ship, payroll, {

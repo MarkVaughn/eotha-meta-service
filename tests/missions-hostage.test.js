@@ -322,16 +322,34 @@ describe('POST /game/missions/disembark', () => {
     assert.equal(body.base_penalty, 10);
     assert.equal(body.time_penalty, 0);
     assert.equal(body.reputation_change, -10);
-    assert.deepEqual(body.standings, { 'faction-high': -10 });
+    assert.deepEqual(body.standings, { independent: -10 });
     assert.equal(body.docking.applied, true);
     assert.equal(tokenAboard(res), 0);
     assert.equal(await aboard(pilot), 0);
-    assert.equal(await standingOf(pilot, 'faction-high'), -10);
+    assert.equal(await standingOf(pilot, 'independent'), -10);
 
     const row = await abandonedRow(pilot, offer.mission_id);
     assert.deepEqual([row.hostageBerths, row.reputationLoss, row.reason, row.hostageMinutes], [0, -10, 'hostage_returned', 0]);
     const ledger = await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: 'HOSTAGE_DISEMBARKED' } });
-    assert.deepEqual(ledger.map((e) => [e.missionId, e.factionId, e.factionDelta]), [[offer.mission_id, 'faction-high', -10]]);
+    assert.deepEqual(ledger.map((e) => [e.missionId, e.factionId, e.factionDelta]), [[offer.mission_id, 'independent', -10]]);
+  });
+
+  test('hostages of a passage tied to no faction cost no standing', async () => {
+    for (const factionId of ['', 'faction-low']) {
+      const pilot = await newPilot('Unsponsored');
+      const offer = await holdHostages(pilot, { faction_id: factionId });
+      assert.equal((await abandonedRow(pilot, offer.mission_id)).factionId, '');
+      const res = await disembark(pilot, offer.mission_id, at(pilot, offer.destination_station_id, offer.destination_system_h3));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).base_penalty, 10);
+      assert.equal(json(res).reputation_change, 0);
+      assert.deepEqual(json(res).standings, {});
+      assert.equal(await aboard(pilot), 0);
+      assert.equal(await app.prisma.playerReputation.count({ where: { playerId: pilot.id } }), 0);
+      assert.equal(await app.prisma.reputationLedger.count({ where: { playerId: pilot.id } }), 0);
+      const row = await abandonedRow(pilot, offer.mission_id);
+      assert.deepEqual([row.hostageBerths, row.reputationLoss, row.reason], [0, 0, 'hostage_returned']);
+    }
   });
 
   test('at the origin the base is 12, anywhere else 20', async () => {
@@ -350,7 +368,7 @@ describe('POST /game/missions/disembark', () => {
     const other = await holdHostages(pilot, { required_berths: 1 });
     const wrongSystem = await disembark(pilot, other.mission_id, at(pilot, other.destination_station_id, '8828308281fffff'));
     assert.equal(json(wrongSystem).place, 'DISEMBARK_PLACE_ELSEWHERE');
-    assert.equal(await standingOf(pilot, 'faction-high'), -12 - 20 - 20);
+    assert.equal(await standingOf(pilot, 'independent'), -12 - 20 - 20);
   });
 
   test('the time penalty is 0.5 a minute since the abandon, capped at 60', async () => {
@@ -364,7 +382,7 @@ describe('POST /game/missions/disembark', () => {
       assert.equal(json(res).time_penalty, time, `${agoMs} ms`);
       assert.equal(json(res).reputation_change, -(10 + time));
       assert.equal(json(res).hostage_minutes, Math.floor(agoMs / MIN));
-      assert.equal(await standingOf(pilot, 'faction-high'), -(10 + time));
+      assert.equal(await standingOf(pilot, 'independent'), -(10 + time));
       const row = await abandonedRow(pilot, offer.mission_id);
       assert.deepEqual([row.reputationLoss, row.hostageMinutes], [-(10 + time), Math.floor(agoMs / MIN)]);
     }
@@ -488,7 +506,7 @@ describe('POST /game/missions/disembark', () => {
     const replay = await disembark(pilot, offer.mission_id);
     assert.equal(replay.statusCode, 409);
     assert.equal(json(replay).result, 'DISEMBARK_RESULT_NOT_HOSTAGE');
-    assert.equal(await standingOf(pilot, 'faction-high'), -20);
+    assert.equal(await standingOf(pilot, 'independent'), -20);
 
     const held = await hold(pilot, research(pilot));
     assert.equal(json(await disembark(pilot, held.mission_id)).result, 'DISEMBARK_RESULT_NOT_HOSTAGE');
@@ -532,7 +550,7 @@ describe('POST /game/missions/disembark', () => {
       assert.equal(json(res).result, result);
     }
     assert.equal(await aboard(pilot), 2);
-    assert.equal(await standingOf(pilot, 'faction-high'), 0);
+    assert.equal(await standingOf(pilot, 'independent'), 0);
     assert.equal((await abandonedRow(pilot, offer.mission_id)).hostageBerths, 2);
 
     const configured = app.claimKey;

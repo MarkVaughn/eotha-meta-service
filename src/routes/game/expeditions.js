@@ -86,7 +86,8 @@ const clampMorale = (morale) => Math.min(MAX_CREW_MORALE, Math.max(0, morale));
 
 // The sponsor and rival of an expedition: those of the mission it was flown for, as the pilot still holds it. A
 // free-roam discovery (no mission), or a mission already completed or abandoned, names no faction: the claim carries
-// reputation deltas but not whose, so there is nothing to apply them to. Null then.
+// reputation deltas but not whose, so there is nothing to apply them to. Null then. A mission tied to no faction has a
+// null sponsor (missionFaction), whose delta moves no standing.
 async function expeditionFactions(tx, playerId, missionId) {
   if (!missionId) return null;
   const held = await tx.playerMission.findUnique({ where: { playerId_missionId: { playerId, missionId } } });

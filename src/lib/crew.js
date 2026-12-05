@@ -318,7 +318,7 @@ export const missionSettlement = (offer, { speedBonus } = {}) => ({
   distanceHexes: offer.distance_hexes ?? 0,
   requiredBerths: offer.required_berths ?? 0,
   covert: isCovert(offer),
-  reputationChange: offer.reputation_change ?? 0,
+  reputationChange: missionFaction(offer) ? offer.reputation_change ?? 0 : 0,
   factionId: offer.faction_id ?? '',
   sponsorFactionId: missionFaction(offer),
   opposedFactionId: offer.opposed_faction_id ?? '',

@@ -135,12 +135,15 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) 
     const station = isFactionId(claim.controllingFactionId) ? claim.controllingFactionId : null;
     // What the abandon already charged the sponsor is returned, so the capture replaces it.
     const abandonRefund = abandoned && abandoned.reason !== 'hostage_returned' ? Math.max(0, -abandoned.reputationLoss) : 0;
-    const losses = new Map([[sponsor, abandonRefund - Math.round(tier.sponsorRepMult * base)]]);
+    // A mission tied to no faction (missionFaction null) costs only the station.
+    const losses = new Map(sponsor ? [[sponsor, abandonRefund - Math.round(tier.sponsorRepMult * base)]] : []);
     if (station) losses.set(station, (losses.get(station) ?? 0) - Math.round(tier.stationRepMult * base));
-    const [[sponsorId, sponsorDelta], second] = [...losses.entries()];
-    await adjustMissionReputation(tx, playerId, sponsorId, sponsorDelta, second?.[0] ?? null, second?.[1] ?? 0, {
-      reason: LEDGER_REASONS.CUSTOMS_CAUGHT, missionId: claim.missionId
-    });
+    const [first, second] = [...losses.entries()];
+    if (first) {
+      await adjustMissionReputation(tx, playerId, first[0], first[1], second?.[0] ?? null, second?.[1] ?? 0, {
+        reason: LEDGER_REASONS.CUSTOMS_CAUGHT, missionId: claim.missionId
+      });
+    }
     for (const [factionId, delta] of losses) reputationChanges.push({ faction_id: factionId, delta });
   }
 

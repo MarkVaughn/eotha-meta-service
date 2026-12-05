@@ -237,10 +237,10 @@ describe('faction routes and settlement', () => {
 
   test('other factions keep their uncapped standings', async () => {
     const pilot = await newPilot();
-    await setStandings(pilot, { gamma: 900, 'faction-high': 850 });
-    const res = await settleMission(pilot, 'faction-high', 5);
-    assert.deepEqual(json(res).standings, { 'faction-high': 855, gamma: 900 });
+    await setStandings(pilot, { gamma: 900, independent: 850 });
+    const res = await settleMission(pilot, 'independent', 5);
+    assert.deepEqual(json(res).standings, { independent: 855, gamma: 900 });
     const [row] = await ledger(pilot);
-    assert.deepEqual([row.factionId, row.factionDelta, row.gammaDelta], ['faction-high', 5, 0]);
+    assert.deepEqual([row.factionId, row.factionDelta, row.gammaDelta], ['independent', 5, 0]);
   });
 });

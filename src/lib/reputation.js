@@ -7,7 +7,7 @@ import {
   clampStandingsWithCaps,
   isFactionId
 } from '../config/factions.js';
-import { DEFAULT_FACTION_ID } from '../config/missions.js';
+import { INDEPENDENT_FACTION_ID } from '../config/missions.js';
 import { CREW_PERK, QUIRKS, crewPerk } from '../config/crew.js';
 
 // What a ReputationLedger row's `reason` records.
@@ -29,8 +29,13 @@ export const LEDGER_REASONS = Object.freeze({
   SPAWN_TERRITORY: 'SPAWN_TERRITORY'
 });
 
-// The faction a mission's reputation goes to: its signed sponsor, else DEFAULT_FACTION_ID.
-export const missionFaction = (offer) => offer.faction_id || DEFAULT_FACTION_ID;
+// Whether `factionId` is a sponsor a mission's standing goes to: one of the three factions or INDEPENDENT_FACTION_ID.
+export const isMissionSponsor = (factionId) => isFactionId(factionId) || factionId === INDEPENDENT_FACTION_ID;
+
+// The faction a mission's reputation goes to: its signed sponsor, or null for a mission tied to no faction. An empty
+// id and any id that is not a sponsor (the engine's placeholder `faction-<security>` on charting, convoy escort and
+// civilian hidden missions) name none, so such a mission gains or loses no standing with anyone.
+export const missionFaction = (offer) => (isMissionSponsor(offer.faction_id) ? offer.faction_id : null);
 
 // The share a gain with `factionId` is raised by the active `crew`'s LOYALISTs: the best `homeReputationBonus`
 // among the working members whose home faction it is (it does not stack).
@@ -130,7 +135,8 @@ export async function grantSpawnStandings(prisma, playerId, gains, { factionId =
 
 // A completion can change sponsor and rival together. Apply both before the faction caps so
 // rival harm that frees a cap in this same event does not prematurely truncate sponsor gains.
-// The ledger records the combined capped deltas with the sponsor as its primary faction.
+// The ledger records the combined capped deltas with the sponsor as its primary faction. A null sponsor (missionFaction
+// of a mission tied to no faction) moves no standing of its own.
 export async function adjustMissionReputation(tx, playerId, factionId, sponsorDelta, opposedFactionId, opposedDelta, entry) {
   if (isFactionId(factionId) && isFactionId(opposedFactionId) && opposedDelta !== 0) {
     return rewriteFactionStandings(tx, playerId, (previous) => {
@@ -140,7 +146,7 @@ export async function adjustMissionReputation(tx, playerId, factionId, sponsorDe
       return next;
     }, { ...entry, factionId });
   }
-  await adjustReputation(tx, playerId, factionId, sponsorDelta, entry);
+  if (factionId) await adjustReputation(tx, playerId, factionId, sponsorDelta, entry);
   if (opposedFactionId && opposedDelta !== 0) {
     await adjustReputation(tx, playerId, opposedFactionId, opposedDelta, entry);
   }

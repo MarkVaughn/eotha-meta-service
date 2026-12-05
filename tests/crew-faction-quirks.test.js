@@ -85,10 +85,16 @@ describe('LOYALIST (pure)', () => {
     assert.equal(settle(loyalist, mission({ sponsorFactionId: 'gamma' })).morale, 79);
   });
 
-  test('an independent loyalist is loyal to independent sponsors, which an offer without a faction names', () => {
+  test('an independent loyalist is loyal to independent sponsors, which an offer tied to no faction does not name', () => {
     const independent = member({ quirkId: LOYALIST, homeFactionId: 'independent' });
-    assert.equal(loyalty(independent, missionSettlement({ type: 'MISSION_TYPE_PASSAGE' })), 'HOME');
+    assert.equal(loyalty(independent, missionSettlement({ type: 'MISSION_TYPE_PASSAGE', faction_id: 'independent' })), 'HOME');
     assert.equal(loyalty(independent, missionSettlement({ type: 'MISSION_TYPE_PASSAGE', faction_id: 'alpha' })), null);
+    for (const factionId of [undefined, '', 'faction-low']) {
+      const settlement = missionSettlement({ type: 'MISSION_TYPE_CHARTING', faction_id: factionId, reputation_change: 5 });
+      assert.equal(settlement.sponsorFactionId, null);
+      assert.equal(settlement.reputationChange, 0);
+      assert.equal(loyalty(independent, settlement), null);
+    }
   });
 
   test('+10% reputation gain for the home faction only, beside the Diplomat and never stacked', () => {

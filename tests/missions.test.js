@@ -589,7 +589,7 @@ describe('engine-signed missions', () => {
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(json(res).outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED');
       assert.equal(json(res).reputation_change, -8);
-      assert.deepEqual(json(res).standings, { 'faction-high': -8 });
+      assert.deepEqual(json(res).standings, { independent: -8 });
       assert.equal(await activeMission(pilot), null);
       assert.deepEqual((await abandonRows(pilot)).map((row) => [row.missionType, row.reputationLoss]), [['CHARTING', -8]]);
       const { remaining_ms } = await cooldown(pilot, offer.origin_station_id);
@@ -909,7 +909,7 @@ describe('engine-signed missions', () => {
         netCredits: claim.rewardCredits,
         crewPayouts: [],
         reputation_change: 5,
-        standings: { 'faction-high': 5 },
+        standings: { independent: 5 },
         // The claim earned the speed bonus (paid above the offer): (100 + 40 x 2 + 10 x 2) x 1.25.
         xpGained: 250,
         currentLevel: 2,
@@ -1144,7 +1144,7 @@ describe('engine-signed missions', () => {
       assert.equal(results.filter((r) => r.statusCode === 200).length, 1);
       assert.equal(await credits(pilot), claim.rewardCredits);
       assert.equal(await aboard(pilot), 1);
-      assert.deepEqual(await standings(pilot), { 'faction-high': 5 });
+      assert.deepEqual(await standings(pilot), { independent: 5 });
     });
   });
   describe('late completion', () => {
@@ -1162,7 +1162,7 @@ describe('engine-signed missions', () => {
       assert.equal(res.statusCode, 200, res.body);
       const { token, ...body } = json(res);
       assert.deepEqual(body, {
-        success: true, credits: 500, payout: 500, grossCredits: 500, crewShareCredits: 0, netCredits: 500, crewPayouts: [], reputation_change: -10, standings: { 'faction-high': -10 },
+        success: true, credits: 500, payout: 500, grossCredits: 500, crewShareCredits: 0, netCredits: 500, crewPayouts: [], reputation_change: -10, standings: { independent: -10 },
         xpGained: 200, currentLevel: 2, traitPointsAvailable: 1
       });
       assert.equal(app.jwt.verify(token).ship_attributes.passengers_aboard, 0);
@@ -1172,13 +1172,13 @@ describe('engine-signed missions', () => {
 
       const row = await app.prisma.completedMission.findFirst({ where: { playerId: pilot.id } });
       assert.equal(row.missionId, offer.mission_id);
-      assert.equal(row.factionId, 'faction-high');
+      assert.equal(row.factionId, 'independent');
       assert.equal(row.rewardCredits, 500);
       assert.equal(row.reputationChange, -10);
       const rep = await app.prisma.playerReputation.findMany({ where: { playerId: pilot.id } });
-      assert.deepEqual(rep.map((r) => [r.factionId, r.standing]), [['faction-high', -10]]);
+      assert.deepEqual(rep.map((r) => [r.factionId, r.standing]), [['independent', -10]]);
       assert.equal((await complete(pilot, claim)).statusCode, 404);
-      assert.deepEqual(await standings(pilot), { 'faction-high': -10 });
+      assert.deepEqual(await standings(pilot), { independent: -10 });
     });
 
     test('the cutoff is the deadline plus three duration limits: at it the claim pays, a millisecond beyond it is refused', async () => {
@@ -1228,25 +1228,17 @@ describe('engine-signed missions', () => {
 
     test('standing is clamped to [-1000, 1000]', async () => {
       const pilot = await newPilot();
-      await setStanding(pilot, 'faction-high', -995);
+      await setStanding(pilot, 'independent', -995);
       const late = await acceptedAgo(pilot, await acceptOk(pilot), 25 * MIN);
       const sunk = await complete(pilot, signedClaim(pilot, late, { completedAtMs: late.deadline_ms + 15 * MIN, rewardCredits: 500, reputationChange: -10 }));
-      assert.deepEqual(json(sunk).standings, { 'faction-high': -1000 });
+      assert.deepEqual(json(sunk).standings, { independent: -1000 });
       // The ledger keeps the signed change, not the clamped one.
       assert.equal((await app.prisma.completedMission.findFirst({ where: { playerId: pilot.id } })).reputationChange, -10);
 
-      await setStanding(pilot, 'faction-high', 998);
+      await setStanding(pilot, 'independent', 998);
       const active = await acceptOk(pilot);
       const raised = await complete(pilot, signedClaim(pilot, active));
-      assert.deepEqual(json(raised).standings, { 'faction-high': 1000 });
-    });
-
-    test('an offer without a faction credits the independent standing', async () => {
-      const pilot = await newPilot();
-      const active = await acceptOk(pilot, signedOffer(pilot, { faction_id: '' }));
-      const res = await complete(pilot, signedClaim(pilot, active));
-      assert.deepEqual(json(res).standings, { independent: 5 });
-      assert.equal((await app.prisma.completedMission.findFirst({ where: { playerId: pilot.id } })).factionId, 'independent');
+      assert.deepEqual(json(raised).standings, { independent: 1000 });
     });
 
     test('concurrent late completions pay and apply reputation once', async () => {
@@ -1256,8 +1248,94 @@ describe('engine-signed missions', () => {
       const results = await Promise.all([1, 2, 3, 4].map(() => complete(pilot, claim)));
       assert.equal(results.filter((r) => r.statusCode === 200).length, 1);
       assert.equal(await credits(pilot), 1700);
-      assert.deepEqual(await standings(pilot), { 'faction-high': -1 });
+      assert.deepEqual(await standings(pilot), { independent: -1 });
       assert.equal(await app.prisma.completedMission.count({ where: { playerId: pilot.id } }), 1);
+    });
+  });
+
+  // The engine signs charting, convoy escort and civilian hidden missions with a placeholder sponsor,
+  // `faction-<security>`, that is no faction: such a mission, like one with no sponsor at all, is tied to no faction
+  // and moves no standing, while its pay and experience are untouched.
+  describe('missions tied to no faction', () => {
+    const unsponsored = (pilot, type, factionId) => {
+      const origin = randomUUID();
+      return signedOffer(pilot, {
+        type,
+        origin_station_id: origin,
+        destination_station_id: type === 'MISSION_TYPE_CHARTING' ? origin : randomUUID(),
+        required_berths: 0,
+        duration_limit_ms: 7_200_000,
+        reward_credits: 3000,
+        faction_id: factionId
+      });
+    };
+    const CASES = [
+      ['MISSION_TYPE_CHARTING', 'faction-low'],
+      ['MISSION_TYPE_CONVOY_ESCORT', 'faction-low'],
+      ['MISSION_TYPE_CHARTING', 'faction-high'],
+      ['MISSION_TYPE_CONVOY_ESCORT', 'faction-null'],
+      ['MISSION_TYPE_PASSAGE', '']
+    ];
+    const reputationRows = async (pilot) => [
+      await app.prisma.playerReputation.count({ where: { playerId: pilot.id } }),
+      await app.prisma.reputationLedger.count({ where: { playerId: pilot.id } })
+    ];
+
+    for (const [type, factionId] of CASES) {
+      test(`completing a ${type} signed for '${factionId}' pays in full and moves no standing`, async () => {
+        const pilot = await newPilot();
+        const offer = unsponsored(pilot, type, factionId);
+        const active = await acceptOk(pilot, offer);
+        const res = await complete(pilot, signedClaim(pilot, active, { rewardCredits: offer.reward_credits }));
+        assert.equal(res.statusCode, 200, res.body);
+        const body = json(res);
+        assert.equal(body.payout, 3000);
+        assert.ok(body.xpGained > 0, String(body.xpGained));
+        assert.equal(body.reputation_change, 0);
+        assert.deepEqual(body.standings, {});
+        assert.equal(await credits(pilot), 3000);
+        assert.deepEqual(await reputationRows(pilot), [0, 0]);
+        const row = await app.prisma.completedMission.findFirst({ where: { playerId: pilot.id } });
+        assert.deepEqual([row.missionId, row.factionId, row.rewardCredits, row.reputationChange], [offer.mission_id, '', 3000, 0]);
+        assert.equal(await activeMission(pilot), null);
+      });
+
+      test(`abandoning a ${type} signed for '${factionId}' costs no standing but still cools the origin down`, async () => {
+        const pilot = await newPilot();
+        const offer = unsponsored(pilot, type, factionId);
+        await acceptOk(pilot, offer);
+        const res = await abandonAtOrigin(pilot, offer);
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(json(res).outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED');
+        assert.equal(json(res).reputation_change, 0);
+        assert.deepEqual(json(res).standings, {});
+        assert.deepEqual(await reputationRows(pilot), [0, 0]);
+        const [row] = await abandonRows(pilot);
+        assert.deepEqual([row.missionId, row.factionId, row.reputationLoss], [offer.mission_id, '', 0]);
+        assert.equal(await credits(pilot), 0);
+        assert.equal((await cooldown(pilot, offer.origin_station_id)).active, true);
+      });
+    }
+
+    test('a late completion tied to no faction loses no standing either', async () => {
+      const pilot = await newPilot();
+      const late = await acceptedAgo(pilot, await acceptOk(pilot, unsponsored(pilot, 'MISSION_TYPE_CHARTING', 'faction-low')), 3 * 60 * 60_000);
+      const res = await complete(pilot, signedClaim(pilot, late, { completedAtMs: late.deadline_ms + 30 * 60_000, rewardCredits: 1500, reputationChange: -10 }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).reputation_change, 0);
+      assert.deepEqual(json(res).standings, {});
+      assert.deepEqual(await reputationRows(pilot), [0, 0]);
+    });
+
+    test('a sponsor that is one of the factions or independent still moves its standing', async () => {
+      for (const factionId of ['alpha', 'independent']) {
+        const pilot = await newPilot();
+        const active = await acceptOk(pilot, unsponsored(pilot, 'MISSION_TYPE_CHARTING', factionId));
+        const res = await complete(pilot, signedClaim(pilot, active));
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(json(res).reputation_change, 5);
+        assert.deepEqual(json(res).standings, { [factionId]: 5 });
+      }
     });
   });
 
@@ -1278,7 +1356,7 @@ describe('engine-signed missions', () => {
         mission_id: offer.mission_id,
         outcome: 'MISSION_ABANDON_OUTCOME_CANCELLED',
         reputation_change: -8,
-        standings: { 'faction-high': -8 }
+        standings: { independent: -8 }
       });
       assert.ok(app.jwt.verify(token));
       assert.equal(await credits(pilot), 0);
@@ -1287,7 +1365,7 @@ describe('engine-signed missions', () => {
       const [row] = await abandonRows(pilot);
       assert.equal(row.missionId, offer.mission_id);
       assert.equal(row.originStationId, offer.origin_station_id);
-      assert.equal(row.factionId, 'faction-high');
+      assert.equal(row.factionId, 'independent');
       assert.equal(row.missionType, 'RESEARCH');
       assert.equal(row.reputationLoss, -8);
       assert.equal(row.hostageMinutes, 0);
@@ -1298,7 +1376,7 @@ describe('engine-signed missions', () => {
       const there = await abandonAt(pilot, docked.mission_id, dockedReceipt(pilot));
       assert.equal(there.statusCode, 200, there.body);
       assert.equal(json(there).reputation_change, -8);
-      assert.deepEqual(json(there).standings, { 'faction-high': -16 });
+      assert.deepEqual(json(there).standings, { independent: -16 });
       assert.equal((await abandonRows(pilot)).find((r) => r.missionId === docked.mission_id).reason, 'in_port_dock');
     });
 
@@ -1312,7 +1390,7 @@ describe('engine-signed missions', () => {
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(json(res).outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED');
       assert.equal(json(res).reputation_change, -2);
-      assert.deepEqual(json(res).standings, { 'faction-high': -2 });
+      assert.deepEqual(json(res).standings, { independent: -2 });
       assert.equal(tokenAboard(res), 0);
       assert.equal(await aboard(pilot), 0);
       const wait = await cooldown(pilot, offer.origin_station_id);
@@ -1406,7 +1484,7 @@ describe('engine-signed missions', () => {
         const churn = await acceptOk(pilot, research(pilot));
         assert.equal((await abandon(pilot, churn.mission_id)).statusCode, 200);
       }
-      assert.deepEqual(await standings(pilot), { 'faction-high': -32 });
+      assert.deepEqual(await standings(pilot), { independent: -32 });
       assert.equal((await abandonRows(pilot)).length, 4);
     });
 
@@ -1434,11 +1512,11 @@ describe('engine-signed missions', () => {
 
     test('the standing floor is -1000', async () => {
       const pilot = await newPilot();
-      await setStanding(pilot, 'faction-high', -995);
+      await setStanding(pilot, 'independent', -995);
       const active = await acceptOk(pilot, research(pilot));
       const res = await abandon(pilot, active.mission_id);
       assert.equal(json(res).reputation_change, -8);
-      assert.deepEqual(json(res).standings, { 'faction-high': -1000 });
+      assert.deepEqual(json(res).standings, { independent: -1000 });
     });
 
     test('concurrent abandons of one mission penalise once', async () => {
@@ -1446,7 +1524,7 @@ describe('engine-signed missions', () => {
       const active = await acceptOk(pilot, research(pilot));
       const results = await Promise.all([1, 2, 3, 4].map(() => abandon(pilot, active.mission_id)));
       assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 404, 404, 404]);
-      assert.deepEqual(await standings(pilot), { 'faction-high': -8 });
+      assert.deepEqual(await standings(pilot), { independent: -8 });
       assert.equal((await abandonRows(pilot)).length, 1);
     });
 
@@ -1459,7 +1537,7 @@ describe('engine-signed missions', () => {
         const abandoned = quit.statusCode === 200;
         assert.notEqual(abandoned, done.statusCode === 200, `${quit.statusCode} ${done.statusCode}`);
         assert.equal(await credits(pilot), abandoned ? 0 : claim.rewardCredits);
-        assert.deepEqual(await standings(pilot), { 'faction-high': abandoned ? -8 : 5 });
+        assert.deepEqual(await standings(pilot), { independent: abandoned ? -8 : 5 });
         assert.equal((await abandonRows(pilot)).length, abandoned ? 1 : 0);
         assert.equal(await app.prisma.completedMission.count({ where: { playerId: pilot.id } }), abandoned ? 0 : 1);
         assert.deepEqual(await activeIds(pilot), []);

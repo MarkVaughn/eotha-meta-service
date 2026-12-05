@@ -285,7 +285,7 @@ export function signedOffer(pilot, overrides = {}, signer = rtseKey) {
     duration_limit_ms: 600_000,
     reward_credits: 2500,
     reputation_change: 5,
-    faction_id: 'faction-high',
+    faction_id: 'independent',
     expires_at_ms: offeredAtMs + OFFER_WINDOW_MS,
     offered_at_ms: offeredAtMs,
     pilot_id: typeof pilot === 'string' ? pilot : pilot.id,
