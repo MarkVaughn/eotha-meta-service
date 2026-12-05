@@ -13,7 +13,10 @@ import {
   claimFromProto,
   combatClaimProblem,
   combatCrewXp,
+  combatQuirkReactions,
+  isContestedBorder,
   isLateDefeatSettlement,
+  privateeringFaction,
   verifyCombatOutcomeClaim
 } from '../src/lib/combat-settlement.js';
 import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
@@ -37,10 +40,14 @@ after(async () => {
 });
 
 const OUTCOME = Object.freeze({ VICTORY_CLEAR: 1, VICTORY_ROUTED: 2, DEFEAT_DISABLED: 3, DISENGAGED: 4, PARLEY_ENDED: 5 });
-const ROLE = Object.freeze({ PIRATE: 3, RAIDER: 4 });
+const ROLE = Object.freeze({ MERCHANT: 1, SENTINEL: 2, PIRATE: 3, RAIDER: 4, MINER: 5 });
 const COMPONENT = Object.freeze({ HULL: 1, SHIELDS: 5, WEAPONS: 6, ENGINES: 9 });
 const MODEST = 'Q02'; // moves neither morale nor seniority XP, so the numbers below are exact
 const COOL_HEADED = 'Q04';
+const SPARTAN = 'Q14';
+const PERFECTIONIST = 'Q15';
+const LOYALIST = 'Q16';
+const BY_THE_BOOK = 'Q19';
 
 // --- The contract's fixed vectors (eotha-contracts scripts/check-combat-outcome-vector.js) ---------------------------
 
@@ -609,6 +616,199 @@ describe('a victory', () => {
     const body = await settled(pilot, combatClaim(pilot, { outcome: OUTCOME.PARLEY_ENDED, penaltyCredits: 300 }));
     assert.equal(body.penaltyCreditsCharged, 100);
     assert.equal(await creditsOf(pilot), 0);
+  });
+});
+
+// --- Post-combat quirk reactions and war privateering (phase M-2B) ---------------------------------------------------
+
+describe('quirk reactions to a fight', () => {
+  // The claim fields combatQuirkReactions and privateeringFaction read; a cleared pirate fight unless overridden.
+  const fight = (overrides = {}) => ({
+    outcome: OUTCOME.VICTORY_CLEAR, primaryEnemyRole: ROLE.PIRATE, primaryEnemyFaction: 'independent',
+    playerInitiated: true, hullEndPct: 80, ...overrides
+  });
+  const member = (quirkId, homeFactionId = 'independent') => ({ quirkId, homeFactionId });
+  const lossOf = (m, claim) => combatQuirkReactions(m, claim).map((r) => [r.effect, -(r.moraleLoss ?? 0) + (r.moraleGain ?? 0)]);
+
+  test('a By-the-Book member minds the pilot attacking a merchant or a barge, however it ended', () => {
+    const book = member(BY_THE_BOOK);
+    for (const role of [ROLE.MERCHANT, ROLE.MINER]) {
+      for (const outcome of [OUTCOME.VICTORY_ROUTED, OUTCOME.DEFEAT_DISABLED, OUTCOME.DISENGAGED]) {
+        assert.deepEqual(lossOf(book, fight({ primaryEnemyRole: role, outcome })), [['ATTACKED_CIVILIAN', -8]]);
+      }
+    }
+    // Not a fight the NPC opened, and not a pirate, a raider or a sentinel.
+    assert.deepEqual(lossOf(book, fight({ primaryEnemyRole: ROLE.MERCHANT, playerInitiated: false })), []);
+    for (const role of [ROLE.PIRATE, ROLE.RAIDER, ROLE.SENTINEL]) assert.deepEqual(lossOf(book, fight({ primaryEnemyRole: role })), []);
+  });
+
+  test('a Loyalist minds any fight against its home faction and is glad of a win over its rival', () => {
+    const alpha = member(LOYALIST, 'alpha');
+    for (const outcome of [OUTCOME.VICTORY_CLEAR, OUTCOME.DEFEAT_DISABLED, OUTCOME.DISENGAGED]) {
+      assert.deepEqual(lossOf(alpha, fight({ primaryEnemyFaction: 'alpha', outcome, playerInitiated: false })), [['FOUGHT_HOME_FACTION', -12]]);
+    }
+    assert.deepEqual(lossOf(alpha, fight({ primaryEnemyFaction: 'beta' })), [['BEAT_RIVAL_FACTION', 6]]);
+    assert.deepEqual(lossOf(alpha, fight({ primaryEnemyFaction: 'beta', outcome: OUTCOME.VICTORY_ROUTED })), [['BEAT_RIVAL_FACTION', 6]]);
+    // No win over the rival, or an enemy of no great faction's side: nothing.
+    for (const outcome of [OUTCOME.DEFEAT_DISABLED, OUTCOME.DISENGAGED, OUTCOME.PARLEY_ENDED]) {
+      assert.deepEqual(lossOf(alpha, fight({ primaryEnemyFaction: 'beta', outcome })), []);
+    }
+    for (const faction of ['gamma', 'independent', '']) assert.deepEqual(lossOf(alpha, fight({ primaryEnemyFaction: faction })), []);
+    // gamma has no rival; an independent loyalist minds no great faction's fights.
+    assert.deepEqual(lossOf(member(LOYALIST, 'gamma'), fight({ primaryEnemyFaction: 'gamma' })), [['FOUGHT_HOME_FACTION', -12]]);
+    assert.deepEqual(lossOf(member(LOYALIST, 'gamma'), fight({ primaryEnemyFaction: 'alpha' })), []);
+    assert.deepEqual(lossOf(member(LOYALIST, 'independent'), fight({ primaryEnemyFaction: 'independent' })), []);
+  });
+
+  test('a Spartan is glad of a damaged win, a Perfectionist minds breaking off', () => {
+    const spartan = member(SPARTAN);
+    assert.deepEqual(lossOf(spartan, fight({ hullEndPct: 69 })), [['DAMAGED_WIN', 3]]);
+    assert.deepEqual(lossOf(spartan, fight({ hullEndPct: 0, outcome: OUTCOME.VICTORY_ROUTED })), [['DAMAGED_WIN', 3]]);
+    assert.deepEqual(lossOf(spartan, fight({ hullEndPct: 70 })), []);
+    assert.deepEqual(lossOf(spartan, fight({ hullEndPct: 20, outcome: OUTCOME.DISENGAGED })), []);
+    const perfectionist = member(PERFECTIONIST);
+    assert.deepEqual(lossOf(perfectionist, fight({ outcome: OUTCOME.DISENGAGED })), [['DISENGAGED', -6]]);
+    for (const outcome of [OUTCOME.VICTORY_CLEAR, OUTCOME.DEFEAT_DISABLED, OUTCOME.PARLEY_ENDED]) {
+      assert.deepEqual(lossOf(perfectionist, fight({ outcome })), []);
+    }
+    assert.deepEqual(lossOf(member(MODEST), fight({ outcome: OUTCOME.DISENGAGED, primaryEnemyRole: ROLE.MERCHANT })), []);
+  });
+
+  test('settles each reaction on the crew aboard, after the rest of the fight, and reports it', async () => {
+    const pilot = await newPilot('Reactions');
+    const book = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: BY_THE_BOOK, morale: 70 });
+    const loyalist = await addCrew(pilot, { crewClass: 'SCIENCE', quirkId: LOYALIST, homeFactionId: 'beta', morale: 70 });
+    const spartan = await addCrew(pilot, { crewClass: 'PILOT', quirkId: SPARTAN, morale: 70 });
+    // A Quartermaster, never utilized by a fight (a Chef would be, with two crew aboard).
+    const perfectionist = await addCrew(pilot, { crewClass: 'QUARTERMASTER', quirkId: PERFECTIONIST, morale: 70 });
+    const resigned = await addCrew(pilot, { crewClass: 'DOCTOR', quirkId: BY_THE_BOOK, morale: 0 });
+    // An unpaid damaged win over a beta merchant the pilot attacked: nothing else moves morale.
+    const body = await settled(pilot, combatClaim(pilot, {
+      primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta', hullEndPct: 40
+    }));
+    assert.equal((await crewRow(book.id)).morale, 62);
+    assert.equal((await crewRow(loyalist.id)).morale, 58);
+    assert.equal((await crewRow(spartan.id)).morale, 73);
+    assert.equal((await crewRow(perfectionist.id)).morale, 70);
+    assert.equal((await crewRow(resigned.id)).morale, 0);
+    const update = (id) => body.crewUpdates.find((u) => u.crewId === id);
+    assert.deepEqual(update(book.id).quirkEffects, [{ quirk: 'BY_THE_BOOK', effect: 'ATTACKED_CIVILIAN', moraleLoss: 8 }]);
+    assert.equal(update(book.id).moraleBefore, 70);
+    assert.equal(update(book.id).morale, 62);
+    assert.deepEqual(update(loyalist.id).quirkEffects, [{ quirk: 'LOYALIST', effect: 'FOUGHT_HOME_FACTION', moraleLoss: 12 }]);
+    assert.deepEqual(update(spartan.id).quirkEffects, [{ quirk: 'SPARTAN', effect: 'DAMAGED_WIN', moraleGain: 3 }]);
+    assert.equal(update(perfectionist.id), undefined);
+    assert.equal(update(resigned.id), undefined);
+
+    // Broke off: only the Perfectionist minds it.
+    await settled(pilot, combatClaim(pilot, { outcome: OUTCOME.DISENGAGED }));
+    assert.equal((await crewRow(perfectionist.id)).morale, 64);
+    assert.equal((await crewRow(spartan.id)).morale, 73);
+  });
+
+  test('a reaction comes on top of a defeat\'s morale shock', async () => {
+    const pilot = await newPilot('Shocked');
+    const loyalist = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: LOYALIST, homeFactionId: 'alpha', morale: 70 });
+    const body = await settled(pilot, defeatClaim(pilot, { primaryEnemyRole: ROLE.SENTINEL, primaryEnemyFaction: 'alpha', playerInitiated: false }));
+    assert.equal((await crewRow(loyalist.id)).morale, 46);
+    const update = body.crewUpdates.find((u) => u.crewId === loyalist.id);
+    assert.equal(update.moraleBefore, 70);
+    assert.equal(update.moraleShock, 12);
+    assert.deepEqual(update.quirkEffects, [{ quirk: 'LOYALIST', effect: 'FOUGHT_HOME_FACTION', moraleLoss: 12 }]);
+  });
+});
+
+describe('war privateering', () => {
+  const CONTESTED = Object.freeze({ controllingFactionId: '', neighborFactionIds: ['alpha', '', 'beta', '', '', ''] });
+
+  // Answers every territory lookup from `answer` for the length of `run`, recording the cells asked about.
+  async function withTerritory(answer, run) {
+    const original = app.territory.lookup;
+    const asked = [];
+    app.territory.lookup = async (h3Index) => { asked.push(h3Index); return answer; };
+    try {
+      return await run(asked);
+    } finally {
+      app.territory.lookup = original;
+    }
+  }
+
+  async function privateer(name, colors = 'alpha') {
+    const pilot = await newPilot(name);
+    await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: colors } });
+    return pilot;
+  }
+  // A won raid on a merchant of beta, the rival of alpha.
+  const raid = (pilot, overrides = {}) => combatClaim(pilot, {
+    primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta', factionRepDelta: -50, repTargetFaction: 'beta', ...overrides
+  });
+  const ledgerOf = (pilot) => app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: 'COMBAT_PRIVATEERING' } });
+
+  test('which fights could pay it, and which systems are contested borders', () => {
+    const won = { outcome: OUTCOME.VICTORY_CLEAR, primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta', playerInitiated: true };
+    assert.equal(privateeringFaction(won), 'alpha');
+    assert.equal(privateeringFaction({ ...won, primaryEnemyRole: ROLE.MINER, primaryEnemyFaction: 'alpha', outcome: OUTCOME.VICTORY_ROUTED }), 'beta');
+    for (const other of [
+      { playerInitiated: false },
+      { primaryEnemyRole: ROLE.PIRATE },
+      { primaryEnemyRole: ROLE.SENTINEL },
+      { primaryEnemyFaction: 'gamma' },
+      { primaryEnemyFaction: 'independent' },
+      { primaryEnemyFaction: '' },
+      { outcome: OUTCOME.DISENGAGED },
+      { outcome: OUTCOME.DEFEAT_DISABLED }
+    ]) assert.equal(privateeringFaction({ ...won, ...other }), null, JSON.stringify(other));
+
+    assert.equal(isContestedBorder(CONTESTED), true);
+    assert.equal(isContestedBorder({ controllingFactionId: '', neighborFactionIds: ['alpha', 'alpha', 'gamma'] }), false);
+    assert.equal(isContestedBorder({ controllingFactionId: 'alpha', neighborFactionIds: ['alpha', 'beta'] }), false);
+    assert.equal(isContestedBorder({ controllingFactionId: '', neighborFactionIds: [] }), false);
+    assert.equal(isContestedBorder(null), false);
+  });
+
+  test('a won raid on the rival in a contested border pays the colors +10, once', async () => {
+    const pilot = await privateer('Privateer');
+    await withTerritory(CONTESTED, async (asked) => {
+      const claim = raid(pilot);
+      const body = await settled(pilot, claim);
+      assert.deepEqual(asked, [claim.systemH3]);
+      assert.equal(body.reputation.factionId, 'beta');
+      assert.equal(body.reputation.delta, -50);
+      assert.equal(body.privateering.factionId, 'alpha');
+      assert.equal(body.privateering.delta, 10);
+      const [entry, ...more] = await ledgerOf(pilot);
+      assert.equal(more.length, 0);
+      assert.equal(entry.factionId, 'alpha');
+      assert.equal(entry.alphaDelta, 10);
+
+      // Delivered again by the engine: a duplicate, paid nothing more.
+      const ack = await deliver(deliveryOf(claim));
+      assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+      assert.equal((await ledgerOf(pilot)).length, 1);
+    });
+  });
+
+  test('pays nothing outside a contested border, without the colors, or for a fight that could not earn it', async () => {
+    const pilot = await privateer('NoPrize');
+    await withTerritory({ controllingFactionId: 'beta', neighborFactionIds: ['alpha', 'beta'] }, async () => {
+      assert.equal((await settled(pilot, raid(pilot))).privateering, null);
+    });
+    await withTerritory(null, async () => {
+      assert.equal((await settled(pilot, raid(pilot))).privateering, null);
+    });
+    await withTerritory(CONTESTED, async (asked) => {
+      // Flying beta's colors, the colors of the merchant's own faction.
+      const turncoat = await privateer('Turncoat', 'beta');
+      assert.equal((await settled(turncoat, raid(turncoat))).privateering, null);
+      const unflagged = await privateer('Unflagged', null);
+      assert.equal((await settled(unflagged, raid(unflagged))).privateering, null);
+      asked.length = 0;
+      // A raid broken off, or one the merchant did not lose, never asks the engine.
+      assert.equal((await settled(pilot, raid(pilot, { outcome: OUTCOME.DISENGAGED }))).privateering, null);
+      assert.equal((await settled(pilot, raid(pilot, { primaryEnemyRole: ROLE.PIRATE }))).privateering, null);
+      assert.deepEqual(asked, []);
+    });
+    assert.equal((await ledgerOf(pilot)).length, 0);
   });
 });
 

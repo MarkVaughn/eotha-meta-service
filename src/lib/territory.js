@@ -35,7 +35,7 @@ export function decodeTerritory(body, h3Index) {
  * A client of the engine's territory lookup: `{ lookup(h3Index) }`, which resolves to the cell's territory (see
  * `decodeTerritory`) or null when it cannot be had: no `url` or `credential` configured, the engine unreachable,
  * slower than `timeoutMs`, answering anything but 200, or with a body that does not describe the cell. It never
- * rejects, so a lookup can never fail a sign-in; a failure is logged as a warning on `log`.
+ * rejects, so a lookup can never fail a sign-in or a combat settlement; a failure is logged as a warning on `log`.
  */
 export function createTerritoryClient({ url, credential, timeoutMs = TERRITORY_LOOKUP_TIMEOUT_MS, log, fetch: fetchImpl = fetch } = {}) {
   const configured = Boolean(url && credential);
@@ -48,14 +48,14 @@ export function createTerritoryClient({ url, credential, timeoutMs = TERRITORY_L
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (res.status !== 200) {
-        log?.warn({ h3Index, status: res.status }, 'territory lookup refused; the new harbor gets no spawn standing');
+        log?.warn({ h3Index, status: res.status }, 'territory lookup refused');
         return null;
       }
       const territory = decodeTerritory(new Uint8Array(await res.arrayBuffer()), h3Index);
-      if (!territory) log?.warn({ h3Index }, 'territory lookup answered for another cell; the new harbor gets no spawn standing');
+      if (!territory) log?.warn({ h3Index }, 'territory lookup answered for another cell');
       return territory;
     } catch (err) {
-      log?.warn({ h3Index, err: err?.message }, 'territory lookup failed; the new harbor gets no spawn standing');
+      log?.warn({ h3Index, err: err?.message }, 'territory lookup failed');
       return null;
     }
   }

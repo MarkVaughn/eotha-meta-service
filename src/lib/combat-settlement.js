@@ -8,6 +8,7 @@
 // from a claim: a forfeit or loaded salvage reaches it only through the signed CargoManifest (POST /game/cargo/manifest).
 import { verify } from 'node:crypto';
 import {
+  BY_THE_BOOK_PIRACY_MORALE_LOSS,
   COMBAT_CLAIM_MAX_FUTURE_SKEW_MS,
   COMBAT_CLAIM_MAX_LIST,
   COMBAT_CLAIM_MAX_STRING,
@@ -23,16 +24,24 @@ import {
   DEFEAT_MORALE_SHOCK_CARED,
   DEFEAT_MORALE_SHOCK_IMMUNE_QUIRKS,
   LATE_SETTLEMENT_TOLERANCE_MS,
+  LOYALIST_HOME_FIGHT_MORALE_LOSS,
+  LOYALIST_RIVAL_WIN_MORALE_GAIN,
+  PERFECTIONIST_DISENGAGE_MORALE_LOSS,
+  PRIVATEERING_STANDING_GAIN,
   RECOVERY_MODE,
   RESTORE_DURATION_MAX_MS,
-  RESTORE_DURATION_MIN_MS
+  RESTORE_DURATION_MIN_MS,
+  SPARTAN_DAMAGED_WIN_HULL_PCT,
+  SPARTAN_DAMAGED_WIN_MORALE_GAIN
 } from '../config/combat.js';
 import { QUIRKS } from '../config/crew.js';
-import { SETTLEMENT, moraleAfterLoss, moraleBand } from '../config/crew-morale.js';
+import { SETTLEMENT, moraleAfterGain, moraleAfterLoss, moraleBand } from '../config/crew-morale.js';
 import { MIN_COMPONENT_HEALTH_PCT } from '../config/customs.js';
+import { FACTION_IDS, RIVALS } from '../config/factions.js';
 import { MAX_REWARD_CREDITS } from '../config/missions.js';
 import { awardCaptainXp } from './captain.js';
 import { lotsPayload } from './cargo.js';
+import { rivalFaction } from './combat-orders.js';
 import { CombatOutcome, ComponentType, NpcRole } from './contracts/combat.js';
 import {
   activeCrewOf,
@@ -325,6 +334,60 @@ export const combatCrewXp = (captainXp) =>
 export const isLateDefeatSettlement = (claim, nowMs) =>
   nowMs > claim.completedAtMs + claim.restoreDurationMs - LATE_SETTLEMENT_TOLERANCE_MS;
 
+const isVictory = (outcome) => outcome === COMBAT_OUTCOME.VICTORY_CLEAR || outcome === COMBAT_OUTCOME.VICTORY_ROUTED;
+// The peaceful NPCs a pilot can turn on: a merchant and a mining barge.
+const CIVILIAN_ROLES = Object.freeze([NpcRole.NPC_ROLE_MERCHANT, NpcRole.NPC_ROLE_MINER]);
+/** Whether the pilot of `claim` attacked a merchant or a mining barge (one the claim names as its primary enemy). */
+export const attackedCivilian = (claim) => claim.playerInitiated && CIVILIAN_ROLES.includes(claim.primaryEnemyRole);
+
+/**
+ * How `member`'s quirk reacts to the fight `claim` settles (see BY_THE_BOOK_PIRACY_MORALE_LOSS in
+ * src/config/combat.js): `[{ quirk, effect, moraleGain }]` or `[{ quirk, effect, moraleLoss }]`, empty when its quirk
+ * has nothing to say. The primary enemy's faction (primary_enemy_faction) is the side a LOYALIST sees fought; only a
+ * great faction is a home it minds, as only one is a home it refuses to fire on (src/lib/combat-orders.js).
+ */
+export function combatQuirkReactions(member, claim) {
+  const react = (effect, change) => [{ quirk: QUIRKS[member.quirkId].key, effect, ...change }];
+  switch (QUIRKS[member.quirkId]?.key) {
+    case 'BY_THE_BOOK':
+      return attackedCivilian(claim) ? react('ATTACKED_CIVILIAN', { moraleLoss: BY_THE_BOOK_PIRACY_MORALE_LOSS }) : [];
+    case 'LOYALIST': {
+      const home = member.homeFactionId;
+      if (!FACTION_IDS.includes(home) || !claim.primaryEnemyFaction) return [];
+      if (claim.primaryEnemyFaction === home) return react('FOUGHT_HOME_FACTION', { moraleLoss: LOYALIST_HOME_FIGHT_MORALE_LOSS });
+      return isVictory(claim.outcome) && claim.primaryEnemyFaction === rivalFaction(home)
+        ? react('BEAT_RIVAL_FACTION', { moraleGain: LOYALIST_RIVAL_WIN_MORALE_GAIN })
+        : [];
+    }
+    case 'SPARTAN':
+      return isVictory(claim.outcome) && claim.hullEndPct < SPARTAN_DAMAGED_WIN_HULL_PCT
+        ? react('DAMAGED_WIN', { moraleGain: SPARTAN_DAMAGED_WIN_MORALE_GAIN })
+        : [];
+    case 'PERFECTIONIST':
+      return claim.outcome === COMBAT_OUTCOME.DISENGAGED
+        ? react('DISENGAGED', { moraleLoss: PERFECTIONIST_DISENGAGE_MORALE_LOSS })
+        : [];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The faction a privateer earns standing with for `claim` if it flies that faction's colors in a contested border
+ * system (see PRIVATEERING_STANDING_GAIN), or null: for a victory in a fight the pilot started against a merchant or
+ * mining barge of a faction with a rival, that rival.
+ */
+export const privateeringFaction = (claim) =>
+  (attackedCivilian(claim) && isVictory(claim.outcome) ? rivalFaction(claim.primaryEnemyFaction) : null);
+
+/**
+ * Whether `territory` (as src/lib/territory.js looks it up, or null when it could not be) is a contested border: an
+ * uncontrolled cell with both factions of a rival pair among its ring-1 neighbors.
+ */
+export const isContestedBorder = (territory) =>
+  Boolean(territory) && territory.controllingFactionId === ''
+  && RIVALS.some((pair) => pair.every((factionId) => territory.neighborFactionIds.includes(factionId)));
+
 const refusal = (status, error, code) => ({ status, body: { error, code } });
 const PILOT_NOT_FOUND = refusal(404, 'Pilot does not exist.', 'pilot_not_found');
 const NONCE_CONFLICT = refusal(409, 'This claim\'s nonce already settled another pilot\'s fight.', 'combat_nonce_conflict');
@@ -438,9 +501,40 @@ export async function applyDefeatOutcome(tx, { playerId, ship, claim, nowMs }) {
   };
 }
 
+// Inside `tx`, after every other effect on the crew: each working member's quirk reaction to the fight
+// (combatQuirkReactions) moves its morale from where those left it, a gain like any other and a loss scaled by the
+// captain's traits like any other. Returns `[{ crewId, crewClass, moraleBefore, morale, quirkEffects }]`.
+async function applyQuirkReactions(tx, ship, claim) {
+  const effects = [];
+  for (const member of await activeCrewOf(tx, ship.id)) {
+    if (member.morale <= 0 || member.detained) continue;
+    const quirkEffects = combatQuirkReactions(member, claim);
+    if (quirkEffects.length === 0) continue;
+    const morale = quirkEffects.reduce((current, { moraleGain, moraleLoss }) => (moraleGain
+      ? moraleAfterGain({ ...member, morale: current }, moraleGain)
+      : moraleAfterLoss({ ...member, morale: current }, moraleLoss, ship.traits)), member.morale);
+    if (morale !== member.morale) await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
+    effects.push({ crewId: member.id, crewClass: member.crewClass, moraleBefore: member.morale, morale, quirkEffects });
+  }
+  return effects;
+}
+
+// Inside `tx`, holding the pilot's lock: war privateering (PRIVATEERING_STANDING_GAIN) for a claim fought in a
+// contested border system (`contested`, decided before the transaction), paid only while the pilot flies the colors
+// of privateeringFaction(claim). Returns `{ factionId, delta, standing }`, or null.
+async function applyPrivateering(tx, playerId, claim, contested) {
+  const factionId = privateeringFaction(claim);
+  if (!contested || !factionId) return null;
+  const { activeColorsFactionId } = await tx.player.findUnique({ where: { id: playerId }, select: { activeColorsFactionId: true } });
+  if (activeColorsFactionId !== factionId) return null;
+  const before = await adjustReputation(tx, playerId, factionId, 0);
+  const standing = await adjustReputation(tx, playerId, factionId, PRIVATEERING_STANDING_GAIN, { reason: LEDGER_REASONS.COMBAT_PRIVATEERING });
+  return { factionId, delta: standing - before, standing };
+}
+
 // One entry per crew member a settlement changed, merging what each step did to it, with its morale as it is stored
 // after all of them (`crew`, the active crew now; a member on Harbor Standby keeps what its payout step reported).
-function crewUpdatesOf({ duty, traumas, moraleShock }, crew) {
+function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
   const byId = new Map();
   const entry = ({ crewId, crewClass, moraleBefore }) => {
     if (!byId.has(crewId)) byId.set(crewId, { crewId, crewClass, moraleBefore });
@@ -453,6 +547,11 @@ function crewUpdatesOf({ duty, traumas, moraleShock }, crew) {
     update.moraleBefore ??= shock.moraleBefore;
     update.moraleShock = loss;
   }
+  for (const { crewId, crewClass, moraleBefore, quirkEffects } of reactions) {
+    const update = entry({ crewId, crewClass, moraleBefore });
+    update.moraleBefore ??= moraleBefore;
+    update.quirkEffects = [...(update.quirkEffects ?? []), ...quirkEffects];
+  }
   return [...byId.values()].map((update) => {
     const member = crew.find((m) => m.id === update.crewId);
     if (!member) return update;
@@ -464,9 +563,11 @@ function crewUpdatesOf({ duty, traumas, moraleShock }, crew) {
 // `nowMs`, to the pilot and its active ship (the only ship a pilot flies; the claim's ship_id is the one the session
 // token named, which is the same ship). Returns the settlement summary CombatLedger keeps.
 //
+// `contested` is whether the fight was in a contested border system, for war privateering (applyPrivateering).
+//
 // Not applied: station_lockout_min and issue_customs_citation. A lockout is held per station and the claim names
 // none, and no engine of this phase signs either (crimes against merchants arrive with a later phase).
-async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs }) {
+async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested }) {
   // The pay first, so a defeat that also earned siege relief can pay its tow out of it.
   const payroll = await payrollCrewOf(tx, playerId, ship);
   const payout = deductCrewRevenueShare(payroll, ship.traits, claim.rewardCredits);
@@ -483,6 +584,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs }) {
     const standing = await adjustReputation(tx, playerId, factionId, claim.factionRepDelta, { reason: LEDGER_REASONS.COMBAT_SETTLED });
     reputation = { factionId, delta: standing - before, standing };
   }
+  const privateering = await applyPrivateering(tx, playerId, claim, contested);
 
   const componentHealth = await applyComponentWear(tx, ship, claim.componentWear);
 
@@ -504,8 +606,10 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs }) {
     ? defeat.towFeeCredits
     : (claim.penaltyCredits > 0 ? await takeCredits(tx, playerId, claim.penaltyCredits) : 0);
 
+  const reactions = await applyQuirkReactions(tx, ship, claim);
+
   const crewUpdates = crewUpdatesOf(
-    { duty: duty.effects, traumas, moraleShock: defeat?.moraleShock ?? [] },
+    { duty: duty.effects, traumas, moraleShock: defeat?.moraleShock ?? [], reactions },
     await activeCrewOf(tx, ship.id)
   );
 
@@ -528,6 +632,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs }) {
     captainXp: captain.xpGained,
     captainLevel: captain.currentLevel,
     reputation,
+    privateering,
     componentHealth,
     crewUpdates
   };
@@ -540,13 +645,20 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs }) {
  * defaults to this service's clock once the lock is held, so waiting for the lock cannot make a settlement look
  * earlier than it is.
  *
+ * War privateering needs to know whether the fight's system is a contested border, which only the engine's territory
+ * lookup (`territory`, by default fastify.territory) can say. It is asked before the transaction, so the pilot's lock
+ * is never held across a network call, and only for a claim privateering could pay (privateeringFaction); a lookup that
+ * fails or is not configured counts as not contested, so the standing is never paid on a guess.
+ *
  * Returns `{ failure }` (pilot_not_found, or a nonce that settled another pilot's claim), or `{ replayed, ledger,
  * authorityRevision, projection, credits, ship }`: `ledger` the CombatLedger row (its `summaryJson` the settlement
  * summary, as first committed when `replayed`), `projection` the signed enforcement projection at the committed
  * revision and `ship` the active ship as it stands now, for the token the relay reissues.
  */
-export async function settleCombatOutcome({ prisma, fastify, playerId, claim, nowMs }) {
+export async function settleCombatOutcome({ prisma, fastify, playerId, claim, nowMs, territory = fastify.territory }) {
   const nonce = claim.nonce.toString('hex');
+  const contested = privateeringFaction(claim) !== null
+    && isContestedBorder(await territory?.lookup(claim.systemH3));
   return retryOnUniqueViolation(() => prisma.$transaction(async (tx) => {
     const ship = await lockedShipForPlayer(tx, playerId);
     if (!ship) return { failure: PILOT_NOT_FOUND };
@@ -568,7 +680,7 @@ export async function settleCombatOutcome({ prisma, fastify, playerId, claim, no
       return { replayed: true, ledger: previous, authorityRevision: previous.authorityRevision, projection, ...(await current()) };
     }
 
-    const summary = await applyCombatOutcome(tx, { playerId, ship, claim, nowMs: settledAtMs });
+    const summary = await applyCombatOutcome(tx, { playerId, ship, claim, nowMs: settledAtMs, contested });
     await tx.combatLedger.create({
       data: {
         nonce,

@@ -195,6 +195,26 @@ export const DEFEAT_MORALE_SHOCK_CARED = 6;
 export const DEFEAT_MORALE_CARE_CLASSES = Object.freeze(['DOCTOR', 'CHEF']);
 export const DEFEAT_MORALE_SHOCK_IMMUNE_QUIRKS = Object.freeze(['COOL_HEADED']);
 
+// How the crew's quirks react to a fight once it is settled (design 4.5, 6 and 7.1), on top of everything above. Each
+// applies to every working crew member aboard (morale above 0, not held by customs) whose quirk it names:
+// - BY_THE_BOOK loses BY_THE_BOOK_PIRACY_MORALE_LOSS when the pilot attacked a merchant or a mining barge, in any zone
+//   and however the fight ended.
+// - LOYALIST, homed in a great faction, loses LOYALIST_HOME_FIGHT_MORALE_LOSS for any fight against its home faction,
+//   and gains LOYALIST_RIVAL_WIN_MORALE_GAIN for a victory over that faction's rival.
+// - SPARTAN gains SPARTAN_DAMAGED_WIN_MORALE_GAIN for a victory that left the hull below SPARTAN_DAMAGED_WIN_HULL_PCT.
+// - PERFECTIONIST loses PERFECTIONIST_DISENGAGE_MORALE_LOSS when the pilot broke off (DISENGAGED).
+export const BY_THE_BOOK_PIRACY_MORALE_LOSS = 8;
+export const LOYALIST_HOME_FIGHT_MORALE_LOSS = 12;
+export const LOYALIST_RIVAL_WIN_MORALE_GAIN = 6;
+export const SPARTAN_DAMAGED_WIN_MORALE_GAIN = 3;
+export const SPARTAN_DAMAGED_WIN_HULL_PCT = 70;
+export const PERFECTIONIST_DISENGAGE_MORALE_LOSS = 6;
+
+// War privateering (design 6): a pilot flying a great faction's colors who wins a fight it started against a merchant
+// or mining barge of that faction's rival, in a contested border system (an uncontrolled cell whose ring-1 neighbors
+// include both rivals), gains this much standing with the faction whose colors it flies.
+export const PRIVATEERING_STANDING_GAIN = 10;
+
 // Bounds on a relayed claim's lists and strings, far above anything the engine signs.
 export const COMBAT_CLAIM_MAX_LIST = 64;
 export const COMBAT_CLAIM_MAX_STRING = 256;

@@ -4,7 +4,8 @@ import { createTerritoryClient } from '../lib/territory.js';
 
 /**
  * `fastify.territory`: the engine's territory lookup (src/lib/territory.js), which decides a new player's spawn
- * standing. Off when RTSE_INTERNAL_URL or INTERNAL_RTSE_CREDENTIAL is unset; new players then start with none.
+ * standing and whether a won fight earns war privateering standing (src/lib/combat-settlement.js). Off when
+ * RTSE_INTERNAL_URL or INTERNAL_RTSE_CREDENTIAL is unset; new players then start with none, and no fight earns it.
  * `opts.territory` replaces the client (tests).
  */
 async function territoryPlugin(fastify, opts) {
