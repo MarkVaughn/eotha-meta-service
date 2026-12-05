@@ -10,6 +10,7 @@ import { activeDoctrineIdsOf, effectIdsFor, ensureCaptain } from './captain.js';
 import { activeCrewOf } from './crew.js';
 import { factionsClaim } from './reputation.js';
 import { activeMissionClaim } from './active-mission.js';
+import { combatClaims } from './combat-orders.js';
 
 // Inside transaction `tx`: the per-player advisory lock, held until the transaction ends.
 export const lockPilot = (tx, playerId) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${playerId}))`;
@@ -63,9 +64,11 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // would load a stale hold); only POST /game/cargo/lease adds one, through `extraClaims`.
 // The optional covert `active_mission` is reconstructed from the DB on every reissue, never
 // copied from the caller, so an old token cannot restore abandoned/completed mission tracking.
-// `ship_id` (shipIdClaim) is read the same way, so a token minted before the pilot had a ship gains it.
+// `ship_id` (shipIdClaim) is read the same way, so a token minted before the pilot had a ship gains it,
+// and so are `combat` and `engines_offline_until_ms` (combatClaims), so the crew orders follow every
+// change to the crew, the components or the captain.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}) {
-  const { iat, iss, cargo, active_mission, ship_id, ...claims } = request.user;
+  const { iat, iss, cargo, active_mission, ship_id, combat, engines_offline_until_ms, ...claims } = request.user;
   const mission = await activeMissionClaim(fastify.prisma, request.user.sub);
   const authority = await fastify.prisma.player.findUnique({
     where: { id: request.user.sub },
@@ -75,6 +78,7 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
     ...claims, ship_attributes: shipAttributes, factions, ...extraClaims,
     authority_revision: Number(authority?.authorityRevision ?? 0),
     ...(await shipIdClaim(fastify.prisma, request.user.sub)),
+    ...(await combatClaims(fastify.prisma, request.user.sub)),
     ...(mission && { active_mission: mission })
   });
 }
