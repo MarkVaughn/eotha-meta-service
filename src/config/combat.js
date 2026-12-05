@@ -146,3 +146,55 @@ export const LAZY_ENGINEER_RESTORE_MULT = 1.1;
 // The captain's traits that shorten the restore, and a captain promoted from an Engineer.
 export const RESTORE_TRAIT_MULT = Object.freeze({ H1_TRIM_THRUSTERS: 0.9, H5_DEAD_RECKONING: 0.85 });
 export const INNATE_ENGINEER_RESTORE_MULT = 0.85;
+
+// --- Settlement (design 7, 8.4): what this service does with the engine's signed CombatOutcomeClaim. ----------------
+
+// The eotha.rtse.v1.CombatOutcome numbers the claim signs. They never change.
+export const COMBAT_OUTCOME = Object.freeze({
+  VICTORY_CLEAR: 1,
+  VICTORY_ROUTED: 2,
+  DEFEAT_DISABLED: 3,
+  DISENGAGED: 4,
+  PARLEY_ENDED: 5,
+  STALEMATE_BREAK: 6
+});
+export const COMBAT_OUTCOME_NAMES = Object.freeze(Object.fromEntries(Object.entries(COMBAT_OUTCOME).map(([name, n]) => [n, name])));
+
+// On DEFEAT_DISABLED the claim's restore_duration_ms is in this range; on every other outcome it is 0.
+export const RESTORE_DURATION_MIN_MS = 90_000;
+export const RESTORE_DURATION_MAX_MS = 600_000;
+
+// A defeat settled later than this before the claim's completed_at_ms + restore_duration_ms is late: the ship has
+// already restored itself (or is about to), so no tow fee is charged and it is not towed. A clock-skew tolerance in
+// the pilot's favour (eotha-contracts PenaltyDeliveryAck.engines_offline_until_ms).
+export const LATE_SETTLEMENT_TOLERANCE_MS = 5_000;
+
+// The engine signs the end of the fight, so a claim from further ahead than this of our clock is refused.
+export const COMBAT_CLAIM_MAX_FUTURE_SKEW_MS = 60_000;
+
+// How a defeated ship recovered: towed for the fee, or disabled in place until its engines restore.
+export const RECOVERY_MODE = Object.freeze({ TOWED: 'TOWED', DISABLED_RESTORING: 'DISABLED_RESTORING' });
+
+// A crew member the engine reports hurt (injured_crew_ids) is incapacitated this long from the end of the fight, as
+// an expedition trauma is; treated at an infirmary like one.
+export const COMBAT_TRAUMA_DURATION_MS = 45 * 60_000;
+export const COMBAT_TRAUMA_TYPE = 'COMBAT_INJURY';
+
+// Seniority XP for each crew member a fight utilized (used_crew_ids, and a Gunner on an armed ship):
+// round(captain_xp x COMBAT_CREW_XP_SHARE), held to [COMBAT_CREW_XP_MIN, COMBAT_CREW_XP_MAX], then the member's quirk
+// multiplier (seniorityXpGain).
+export const COMBAT_CREW_XP_SHARE = 0.25;
+export const COMBAT_CREW_XP_MIN = 30;
+export const COMBAT_CREW_XP_MAX = 80;
+
+// The morale every working crew member aboard loses on a defeat: DEFEAT_MORALE_SHOCK, or
+// DEFEAT_MORALE_SHOCK_CARED while a working Doctor or Chef is aboard; a member with a quirk in
+// DEFEAT_MORALE_SHOCK_IMMUNE_QUIRKS loses none.
+export const DEFEAT_MORALE_SHOCK = 12;
+export const DEFEAT_MORALE_SHOCK_CARED = 6;
+export const DEFEAT_MORALE_CARE_CLASSES = Object.freeze(['DOCTOR', 'CHEF']);
+export const DEFEAT_MORALE_SHOCK_IMMUNE_QUIRKS = Object.freeze(['COOL_HEADED']);
+
+// Bounds on a relayed claim's lists and strings, far above anything the engine signs.
+export const COMBAT_CLAIM_MAX_LIST = 64;
+export const COMBAT_CLAIM_MAX_STRING = 256;

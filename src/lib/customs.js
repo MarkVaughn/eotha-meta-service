@@ -37,7 +37,7 @@ export function planComponentDamage(tier, components, nonceHex) {
 
 // Inside a transaction holding the pilot's lock: takes `wanted` credits from the pilot, or all they have if
 // that is less (a balance never goes below zero), and returns what was taken.
-async function takeCredits(tx, playerId, wanted) {
+export async function takeCredits(tx, playerId, wanted) {
   for (;;) {
     const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
     const take = Math.min(wanted, player?.credits ?? 0);

@@ -11,6 +11,14 @@ import {
   PenaltyKind,
   PenaltyRejectionReason
 } from '../../lib/contracts/penalty.js';
+import env from '../../config/env.js';
+import {
+  claimFromProto,
+  combatClaimProblem,
+  combatDeliveryId,
+  settleCombatOutcome,
+  verifyCombatOutcomeClaim
+} from '../../lib/combat-settlement.js';
 import { buildEnforcementProjection } from '../../lib/enforcement-projection.js';
 import { verifyMiningViolation } from '../../lib/mining-violation.js';
 import { settleCustomsSeizure, settleMiningViolation } from '../../lib/penalty-settlement.js';
@@ -62,18 +70,45 @@ function deliveryId(kind, pilotId, nonce) {
   return `${name}:${pilotId}:${nonce.toString('hex')}`;
 }
 
+// The kinds this service settles. A combat outcome only with COMBAT_ENABLED: until then it is refused as unsupported,
+// exactly as a meta-service older than eotha-contracts 1.33.0 refuses it.
+const supportedKinds = () => [
+  PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE,
+  PenaltyKind.PENALTY_KIND_MINING_VIOLATION,
+  ...(env.COMBAT_ENABLED ? [PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME] : [])
+];
+
+// A combat outcome delivery (PENALTY_KIND_COMBAT_OUTCOME): the engine-signed CombatOutcomeClaim, checked exactly as
+// the client's relay checks it (src/lib/combat-settlement.js).
+function validateCombatDelivery(delivery, claimKey, nowMs) {
+  const claim = claimFromProto(delivery.combatOutcome);
+  if (!claim || !UUID_PATTERN.test(claim.pilotId) || claim.nonce.length !== 16) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  if (delivery.deliveryId !== combatDeliveryId(claim)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_DELIVERY_ID_MISMATCH };
+  }
+  if (combatClaimProblem(claim, nowMs) || !verifyCombatOutcomeClaim(claim, claimKey)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  return { kind: 'combat', playerId: claim.pilotId, claim };
+}
+
 function validateDelivery(delivery, claimKey, nowMs) {
-  const proofCount = Number(Boolean(delivery.customsSeizure)) + Number(Boolean(delivery.miningViolation));
+  const proofCount = Number(Boolean(delivery.customsSeizure)) + Number(Boolean(delivery.miningViolation))
+    + Number(Boolean(delivery.combatOutcome));
   if (proofCount !== 1) return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_MALFORMED_ENVELOPE };
   const customs = delivery.customsSeizure;
   const mining = delivery.miningViolation;
-  if (![PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE, PenaltyKind.PENALTY_KIND_MINING_VIOLATION].includes(delivery.kind)) {
+  if (!supportedKinds().includes(delivery.kind)) {
     return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_UNSUPPORTED_KIND };
   }
   if ((delivery.kind === PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE && !customs)
-      || (delivery.kind === PenaltyKind.PENALTY_KIND_MINING_VIOLATION && !mining)) {
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_MINING_VIOLATION && !mining)
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME && !delivery.combatOutcome)) {
     return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH };
   }
+  if (delivery.combatOutcome) return validateCombatDelivery(delivery, claimKey, nowMs);
 
   const proof = customs ?? mining;
   const nonce = Buffer.from(proof.nonce);
@@ -146,9 +181,12 @@ export default async function rtseInternalRoutes(fastify) {
     if (checked.rejectionReason) return sendAck(reply, reject(delivery, proofHash, checked.rejectionReason));
 
     try {
-      const outcome = checked.kind === 'customs'
-        ? await settleCustomsSeizure({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
-        : await settleMiningViolation({ prisma: fastify.prisma, fastify, playerId: checked.playerId, notice: checked.notice });
+      const settle = {
+        customs: () => settleCustomsSeizure({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
+        mining: () => settleMiningViolation({ prisma: fastify.prisma, fastify, playerId: checked.playerId, notice: checked.notice }),
+        combat: () => settleCombatOutcome({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
+      }[checked.kind];
+      const outcome = await settle();
       if (outcome.failure) {
         if (outcome.failure.body.code === 'pilot_not_found') return sendAck(reply, retry(delivery, proofHash));
         return sendAck(reply, reject(delivery, proofHash, PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH));
@@ -160,7 +198,9 @@ export default async function rtseInternalRoutes(fastify) {
         authorityRevision: outcome.authorityRevision.toString(),
         projection: outcome.projection,
         rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_UNSPECIFIED,
-        retryAfterMs: '0'
+        retryAfterMs: '0',
+        // A combat defeat: 0 when towed (the fee was taken), else the end of the in-place restore, as first committed.
+        enginesOfflineUntilMs: outcome.ledger?.enginesOfflineUntilMs?.toString() ?? '0'
       });
     } catch (err) {
       request.log.error(err, 'Penalty delivery settlement failed before commit.');
