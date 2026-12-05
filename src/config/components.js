@@ -1,5 +1,5 @@
 import { applyShipEffects, traitHullBudgetBonus, traitShipEffects } from './captain.js';
-import { HEALTH_SCALED_ATTRIBUTES, crewCustomsMults, healthFactor } from './customs.js';
+import { HEALTH_SCALED_ATTRIBUTES, REPAIR_CREDITS_PER_PCT, REPAIR_LIST_PRICE_SHARE, crewCustomsMults, healthFactor } from './customs.js';
 import {
   QUALITY_ATTRIBUTE_CEILINGS,
   QUALITY_EFFECTIVENESS,
@@ -39,6 +39,16 @@ export function maxTierOf(componentType) {
   return MAX_TIER_BY_TYPE[componentType] ?? MAX_TIER;
 }
 
+// No component other than the hull may be fitted more than this many tiers above the hull: a hull 2 ship tops out at
+// tier 3 weapons and shields, a hull 4 one at tier 5.
+export const HULL_TIER_COMPONENT_HEADROOM = 1;
+
+/** The highest tier any component other than the hull may be fitted at on a hull of `hullTier`. */
+export function maxComponentTierForHull(hullTier) {
+  const tier = Math.min(MAX_TIER, Math.max(MIN_TIER, Math.round(hullTier || MIN_TIER)));
+  return Math.min(MAX_TIER, tier + HULL_TIER_COMPONENT_HEADROOM);
+}
+
 // Credits to take `componentType` from `fromTier` to `toTier`; a type without its own table uses the flat one.
 // A tier the component does not have is a programming error, never a price.
 export function upgradeCost(fromTier, toTier, componentType) {
@@ -49,6 +59,16 @@ export function upgradeCost(fromTier, toTier, componentType) {
     cost += table[tier];
   }
   return cost;
+}
+
+/**
+ * The credits a missing healthPct point of a `componentType` at `tier` costs to repair: REPAIR_LIST_PRICE_SHARE of
+ * its list price (upgradeCost from tier 0, before quality and standing), at least REPAIR_CREDITS_PER_PCT. A tier the
+ * component does not have is held to the ones it has.
+ */
+export function repairCreditsPerPct(componentType, tier) {
+  const listTier = Math.min(maxTierOf(componentType), Math.max(MIN_TIER, Number.isInteger(tier) ? tier : MIN_TIER));
+  return Math.max(REPAIR_CREDITS_PER_PCT, Math.round(upgradeCost(0, listTier, componentType) * REPAIR_LIST_PRICE_SHARE));
 }
 
 // Components a ship has unless one is installed: a missing or invalid entry means none (Tier 0), not Tier 1.

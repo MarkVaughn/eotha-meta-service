@@ -9,7 +9,7 @@ import { missionOfferVersion } from '../src/lib/mission-offer.js';
 import { canonicalCustomsSeizurePayload, verifyCustomsSeizure } from '../src/lib/customs-seizure.js';
 import { CAPTURE_TIERS, crewCustomsMults, healthFactor, repairCost } from '../src/config/customs.js';
 import { SUCCESSOR_TYPES } from '../src/config/captain.js';
-import { computeShipAttributes } from '../src/config/components.js';
+import { computeShipAttributes, repairCreditsPerPct } from '../src/config/components.js';
 import { engineerJuryRigTypes } from '../src/config/crew.js';
 import { doctorCooldownReduction, restedMoraleCap } from '../src/config/crew-morale.js';
 import { shoreLeaveTerms } from '../src/lib/crew-docking.js';
@@ -65,6 +65,18 @@ describe('component health and crew customs mitigation', () => {
     assert.equal(repairCost(100), 0);
     assert.equal(repairCost(80), 100);
     assert.equal(repairCost(10), 450);
+  });
+
+  test('a repair point costs 0.2% of the part\'s list price at its tier, at least 5 credits', () => {
+    assert.deepEqual([1, 2, 3, 4, 5].map((tier) => repairCreditsPerPct('WEAPONS', tier)), [5, 5, 6, 16, 40]);
+    assert.deepEqual([1, 2, 3, 4, 5].map((tier) => repairCreditsPerPct('HULL', tier)), [5, 5, 6, 16, 40]);
+    // The lander has its own price table and three tiers.
+    assert.deepEqual([1, 2, 3].map((tier) => repairCreditsPerPct('LANDER', tier)), [5, 5, 17]);
+    // A tier the part does not have is held to the ones it has.
+    assert.equal(repairCreditsPerPct('LANDER', 5), 17);
+    assert.equal(repairCreditsPerPct('WEAPONS', 0), 5);
+    assert.equal(repairCost(80, repairCreditsPerPct('WEAPONS', 5)), 800);
+    assert.equal(repairCost(100, 40), 0);
   });
 
   test('a ship with no mitigating crew signs 1.0 for both customs multipliers', () => {
@@ -425,6 +437,26 @@ describe('POST /ship/repair', () => {
     assert.ok(body.components.every((c) => c.healthPct === 100));
     assert.equal(app.jwt.verify(body.token).ship_attributes.max_hull_hp, body.ship_attributes.max_hull_hp);
     assert.equal((await repair(pilot)).statusCode, 409);
+  });
+
+  test('a higher-tier part costs more to repair, by its own tier', async () => {
+    const pilot = await newPilot();
+    await setCredits(pilot, 10_000);
+    await call(pilot, 'GET', '/ship/loadout');
+    const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
+    for (const [type, tier] of [['HULL', 5], ['WEAPONS', 4], ['ENGINES', 3]]) {
+      await app.prisma.shipComponentRecord.updateMany({ where: { spaceshipId: ship.id, type }, data: { tier } });
+    }
+    await wear(pilot, { HULL: 60, WEAPONS: 90, ENGINES: 50, RADAR: 80 });
+    const response = await repair(pilot);
+    assert.equal(response.statusCode, 200, response.body);
+    const body = json(response);
+    assert.deepEqual(body.repaired.map((r) => [r.type, r.cost]).sort(), [
+      ['ENGINES', 50 * 6], ['HULL', 40 * 40], ['RADAR', 20 * 5], ['WEAPONS', 10 * 16]
+    ]);
+    assert.equal(body.cost, 1600 + 160 + 300 + 100);
+    assert.equal(body.credits, 10_000 - body.cost);
+    assert.equal(await credits(pilot), 10_000 - body.cost);
   });
 
   test('repairs only the components asked for', async () => {

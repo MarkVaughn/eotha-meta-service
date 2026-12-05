@@ -320,21 +320,22 @@ describe('dev login starting credits', () => {
     const first = await devLogin(callsign);
     assert.equal(first.player.ship.ship_attributes.max_speed_mps, 20);
 
-    // Tier 1 hull budgets only the default loadout, so the hull is raised before the engines.
+    // Tier 1 hull budgets only the default loadout, so the hull is raised before the engines, which a Tier 2 hull
+    // takes up to Tier 3.
     const hull = await upgrade(first.token, first.player.id, 'HULL', 2);
     assert.equal(hull.statusCode, 200);
-    const engines = await upgrade(first.token, first.player.id, 'ENGINES', 4);
+    const engines = await upgrade(first.token, first.player.id, 'ENGINES', 3);
     assert.equal(engines.statusCode, 200);
     const upgraded = json(engines);
-    const cost = upgradeCost(1, 2) + upgradeCost(1, 4);
+    const cost = upgradeCost(1, 2) + upgradeCost(1, 3);
     assert.equal(upgraded.credits, DEV_STARTING_CREDITS - cost);
-    assert.equal(app.jwt.verify(upgraded.token).ship_attributes.max_speed_mps, 170);
+    assert.equal(app.jwt.verify(upgraded.token).ship_attributes.max_speed_mps, 85);
 
     const second = await devLogin(callsign);
     assert.equal(second.player.id, first.player.id);
-    assert.equal(second.player.ship.ship_attributes.max_speed_mps, 170);
-    assert.equal(server.jwt.verify(second.token).ship_attributes.max_speed_mps, 170);
-    assert.equal(second.player.ship.components.find((c) => c.type === 'ENGINES').tier, 4);
+    assert.equal(second.player.ship.ship_attributes.max_speed_mps, 85);
+    assert.equal(server.jwt.verify(second.token).ship_attributes.max_speed_mps, 85);
+    assert.equal(second.player.ship.components.find((c) => c.type === 'ENGINES').tier, 3);
     assert.equal((await row(first.player.id)).credits, DEV_STARTING_CREDITS - cost); // not re-credited
   });
 });

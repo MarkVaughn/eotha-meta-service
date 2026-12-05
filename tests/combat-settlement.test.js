@@ -14,6 +14,7 @@ import {
   claimFromProto,
   combatClaimProblem,
   combatCrewXp,
+  crewFoughtIn,
   combatQuirkReactions,
   isContestedBorder,
   isLateDefeatSettlement,
@@ -256,6 +257,13 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     assert.equal(combatCrewXp(0), 30);
     assert.equal(combatCrewXp(200), 50);
     assert.equal(combatCrewXp(350), 80);
+    // Only a fight the crew fought teaches them: a win, or one that ran past its first beat.
+    assert.equal(crewFoughtIn({ outcome: OUTCOME.DISENGAGED, beatsElapsed: 1 }), false);
+    assert.equal(crewFoughtIn({ outcome: OUTCOME.DISENGAGED, beatsElapsed: 2 }), true);
+    assert.equal(crewFoughtIn({ outcome: OUTCOME.DEFEAT_DISABLED, beatsElapsed: 1 }), false);
+    assert.equal(crewFoughtIn({ outcome: OUTCOME.PARLEY_ENDED, beatsElapsed: 1 }), false);
+    assert.equal(crewFoughtIn({ outcome: OUTCOME.VICTORY_CLEAR, beatsElapsed: 1 }), true);
+    assert.equal(crewFoughtIn({ outcome: OUTCOME.VICTORY_ROUTED, beatsElapsed: 1 }), true);
     const fight = { kind: SETTLEMENT.COMBAT, usedCrewIds: ['used'] };
     const armed = { weaponsTier: 1, subsystemUse: 0, activeCrew: 1 };
     assert.equal(isUtilized('GUNNER', fight, armed, 'gunner'), true);
@@ -609,6 +617,22 @@ describe('a victory', () => {
     const idleRow = await crewRow(idle.id);
     assert.equal(idleRow.unutilizedStreak, 0);
     assert.equal(idleRow.morale, 70);
+  });
+
+  test('an instant disengage teaches the crew nothing; a one-beat win still does', async () => {
+    const pilot = await newPilot('Instant');
+    const used = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: MODEST, morale: 70, unutilizedStreak: 2 });
+    const body = await settled(pilot, combatClaim(pilot, {
+      outcome: OUTCOME.DISENGAGED, beatsElapsed: 1, enemiesDisabled: 0, usedCrewIds: [used.id]
+    }));
+    assert.equal(body.outcome, 'DISENGAGED');
+    const row = await crewRow(used.id);
+    assert.equal(row.seniorityXp, 0);
+    assert.equal(row.unutilizedStreak, 0);
+    assert.equal(row.morale, 70);
+
+    await settled(pilot, combatClaim(pilot, { outcome: OUTCOME.VICTORY_CLEAR, beatsElapsed: 1, usedCrewIds: [used.id] }));
+    assert.equal((await crewRow(used.id)).seniorityXp, 30);
   });
 
   test('a parley buyout is taken up to the balance and never beyond', async () => {
