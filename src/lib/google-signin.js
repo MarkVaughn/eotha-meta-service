@@ -86,19 +86,16 @@ export function createGoogleSignIn({ prisma, auth, publicBaseUrl }) {
     let response;
     if (linkPlayerId) {
       // Better Auth links to the player of a session, and the browser holds none (the game's access
-      // token is not one), so a short-lived session for the guest carries the request and is removed.
+      // token is not one), so a short-lived session for the guest carries the request. Better Auth
+      // re-checks it when Google returns, so it stays until the callback removes it.
       const context = await contextPromise;
       const session = await context.internalAdapter.createSession(linkPlayerId, true);
-      try {
-        const headers = new Headers({
-          cookie: `${context.authCookies.sessionToken.name}=${signedCookieValue(session.token, context.secret)}`
-        });
-        response = await auth.api.linkSocialAccount({
-          body: { provider: 'google', disableRedirect: true, ...urls }, headers, asResponse: true
-        });
-      } finally {
-        await context.internalAdapter.deleteSession(session.token);
-      }
+      const headers = new Headers({
+        cookie: `${context.authCookies.sessionToken.name}=${signedCookieValue(session.token, context.secret)}`
+      });
+      response = await auth.api.linkSocialAccount({
+        body: { provider: 'google', disableRedirect: true, ...urls }, headers, asResponse: true
+      });
     } else {
       response = await auth.api.signInSocial({
         body: { provider: 'google', disableRedirect: true, ...urls }, headers: new Headers(), asResponse: true
@@ -171,7 +168,10 @@ export function createGoogleSignIn({ prisma, auth, publicBaseUrl }) {
     if (error) return fail(error);
 
     let playerId = done.searchParams.get('l');
-    if (!playerId) {
+    if (playerId) {
+      // Drops the link session `start` made; the game's own login begins at the exchange.
+      await prisma.authSession.deleteMany({ where: { userId: playerId } });
+    } else {
       const sessionToken = sessionCookie && decodeURIComponent(sessionCookie.split(';')[0].slice(sessionCookieName.length + 1)).split('.')[0];
       const session = sessionToken && await prisma.authSession.findUnique({ where: { token: sessionToken } });
       if (!session) return fail('server_error');
