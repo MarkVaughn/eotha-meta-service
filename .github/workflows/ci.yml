@@ -59,8 +59,9 @@ jobs:
         run: pnpm exec prisma migrate deploy
 
       # Fails (exit code 2) if the migrations leave the database different from prisma/schema.prisma.
+      # The database is DATABASE_URL, through prisma.config.js.
       - name: Check Schema Drift
-        run: pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+        run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
       # Tests sign with a throwaway Ed25519 keypair and run against the Postgres service above.
       - name: Run Test Suite
