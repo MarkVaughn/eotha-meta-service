@@ -34,6 +34,14 @@ export const RESCUE_PASSAGE_ACCEPT_WINDOW_MS = 120_000;
 const ACCEPTED_IN_FLIGHT_TYPES = new Set(['MISSION_TYPE_RESCUE_PASSAGE']);
 export const isAcceptedInFlight = (type) => ACCEPTED_IN_FLIGHT_TYPES.has(type);
 
+// A convoy escort is flown to defend the convoy, so only an armed ship may accept one: its working weapon damage, the
+// `weapon_dps` computeShipAttributes derives from the WEAPONS tier, quality and health with the crew and captain effects
+// in force (the attribute the session token signs for the engine's combat), must be above 0. No WEAPONS fitted, or a
+// WEAPONS component at 0 % health, leaves it at 0. The other types need no weapons.
+const ARMED_SHIP_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT']);
+export const requiresArmedShip = (type) => ARMED_SHIP_TYPES.has(type);
+export const isArmed = (attributes) => attributes.weapon_dps > 0;
+
 // The most a claim may pay over its offer's signed reward, for a type whose early completion earns the
 // engine's speed bonus (a clean covert completion's clandestine bonus comes on top). A convoy escort has
 // none, as the convoy sets the pace, and nor does a survivor passage, so their claims never pay more than the offer.

@@ -188,6 +188,18 @@ const setStanding = (pilot, factionId, standing) =>
     create: { playerId: pilot.id, factionId, standing }
   });
 const abandonRows = (pilot) => app.prisma.abandonedMission.findMany({ where: { playerId: pilot.id } });
+// Fits the pilot's ship with WEAPONS at `tier` and `healthPct`. A new ship has none, and a convoy escort is refused
+// to a ship without working weapons.
+async function fitWeapons(pilot, { tier = 1, healthPct = 100 } = {}) {
+  await call(pilot, 'GET', '/ship/loadout'); // creates the ship row
+  await app.prisma.shipComponentRecord.updateMany({ where: { spaceship: { playerId: pilot.id }, type: 'WEAPONS' }, data: { tier, healthPct } });
+}
+// A pilot whose ship is fitted with working tier 1 weapons.
+async function armedPilot() {
+  const pilot = await newPilot();
+  await fitWeapons(pilot);
+  return pilot;
+}
 // Moves a held mission's acceptance `agoMs` into the past, so a claim completed by now can be late.
 async function acceptedAgo(pilot, active, agoMs) {
   const acceptedAt = new Date(Date.now() - agoMs);
@@ -641,8 +653,8 @@ describe('engine-signed missions', () => {
       assert.equal(verifyMissionOffer({ ...offer, type: 'MISSION_TYPE_CHARTING' }, app.claimKey.key), false);
     });
 
-    test('is accepted, boards no one, and only one is held at a time', async () => {
-      const pilot = await newPilot();
+    test('is accepted by an armed ship, boards no one, and only one is held at a time', async () => {
+      const pilot = await armedPilot();
       const offer = escort(pilot);
       const active = await acceptOk(pilot, offer);
       assert.deepEqual(active.offer, offer);
@@ -659,7 +671,7 @@ describe('engine-signed missions', () => {
     });
 
     test('abandoning costs 8 reputation and cools the origin down for 15 minutes', async () => {
-      const pilot = await newPilot();
+      const pilot = await armedPilot();
       const offer = escort(pilot);
       await acceptOk(pilot, offer);
 
@@ -673,7 +685,7 @@ describe('engine-signed missions', () => {
     });
 
     test('pays at most the offered reward, as there is no speed bonus', async () => {
-      const pilot = await newPilot();
+      const pilot = await armedPilot();
       const offer = escort(pilot);
       const active = await acceptOk(pilot, offer);
 
@@ -690,7 +702,7 @@ describe('engine-signed missions', () => {
 
     test('a Perfectionist minds a late escort only', async () => {
       for (const [reward, morale] of [[3000, 74], [2000, 66]]) {
-        const pilot = await newPilot();
+        const pilot = await armedPilot();
         // Q15 is the Perfectionist; a Pilot is utilized by any mission of a hex or more.
         const perfectionist = await addCrew(pilot, { crewClass: 'PILOT', quirkId: 'Q15' });
         const offer = escort(pilot);
@@ -700,6 +712,50 @@ describe('engine-signed missions', () => {
         assert.equal(res.statusCode, 200, res.body);
         assert.equal((await app.prisma.crewMember.findUnique({ where: { id: perfectionist.id } })).morale, morale, String(reward));
       }
+    });
+
+    const ARMED_SHIP_REQUIRED = { error: 'Escort missions need an armed ship.', code: 'armed_ship_required' };
+    const weaponDps = async (pilot) => json(await call(pilot, 'GET', '/ship/loadout')).ship_attributes.weapon_dps;
+    const refusedUnarmed = async (pilot) => {
+      const offer = escort(pilot);
+      const res = await accept(pilot, offer);
+      assert.equal(res.statusCode, 403, res.body);
+      assert.deepEqual(json(res), ARMED_SHIP_REQUIRED);
+      // The refusal changes nothing: no mission is held and the origin is not cooled down.
+      assert.deepEqual(await activeIds(pilot), []);
+      assert.equal((await cooldown(pilot, offer.origin_station_id)).active, false);
+      return offer;
+    };
+
+    test('is refused to a ship with no weapons fitted, with armed_ship_required', async () => {
+      const pilot = await newPilot();
+      assert.equal(await weaponDps(pilot), 0);
+      await refusedUnarmed(pilot);
+    });
+
+    test('is refused when the weapons are destroyed, whatever their tier or the Gunner aboard', async () => {
+      const pilot = await newPilot();
+      await fitWeapons(pilot, { tier: 3, healthPct: 0 });
+      await addCrew(pilot, { crewClass: 'GUNNER' });
+      assert.equal(await weaponDps(pilot), 0);
+      await refusedUnarmed(pilot);
+    });
+
+    test('reads the ship at accept time: weapons destroyed after arming refuse it, damaged working ones take it', async () => {
+      const pilot = await armedPilot();
+      await fitWeapons(pilot, { tier: 1, healthPct: 0 });
+      const offer = await refusedUnarmed(pilot);
+      await fitWeapons(pilot, { tier: 1, healthPct: 10 });
+      assert.ok(await weaponDps(pilot) > 0);
+      await acceptOk(pilot, offer);
+    });
+
+    test('the other types need no weapons: an unarmed ship accepts a passage, research and charting', async () => {
+      const pilot = await newPilot();
+      await acceptOk(pilot, signedOffer(pilot));
+      await acceptOk(pilot, research(pilot));
+      await acceptOk(pilot, signedOffer(pilot, { type: 'MISSION_TYPE_CHARTING', required_berths: 0 }));
+      assert.equal((await activeIds(pilot)).length, 3);
     });
   });
 
@@ -1462,7 +1518,7 @@ describe('engine-signed missions', () => {
 
     for (const [type, factionId] of CASES) {
       test(`completing a ${type} signed for '${factionId}' pays in full and moves no standing`, async () => {
-        const pilot = await newPilot();
+        const pilot = await armedPilot(); // a convoy escort needs working weapons
         const offer = unsponsored(pilot, type, factionId);
         const active = await acceptOk(pilot, offer);
         const res = await complete(pilot, signedClaim(pilot, active, { rewardCredits: offer.reward_credits }));

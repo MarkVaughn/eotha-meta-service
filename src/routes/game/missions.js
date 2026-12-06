@@ -8,8 +8,10 @@ import {
   RESCUE_PASSAGE_ACCEPT_WINDOW_MS,
   hasSpeedBonus,
   isAcceptedInFlight,
+  isArmed,
   lateCutoffMs,
   maxRewardCredits,
+  requiresArmedShip,
   underMissionLimit
 } from '../../config/missions.js';
 import { CARGO_MAX_LOTS } from '../../config/cargo.js';
@@ -388,6 +390,10 @@ export default async function missionsRoutes(fastify) {
 
       // Active crew occupy berths too, as the engine counts them.
       const attributes = computeShipAttributes(ship.components, ship.passengersAboard, ship.traits, ship.crew);
+      // A convoy escort needs working weapons, read from the ship as it stands now, never from the offer.
+      if (requiresArmedShip(offer.type) && !isArmed(attributes)) {
+        return fail(403, 'Escort missions need an armed ship.', { code: 'armed_ship_required' });
+      }
       const available = freeBerths(attributes);
       if (offer.required_berths > available) {
         return fail(400, 'Ship has insufficient free passenger berths for this mission.', {
