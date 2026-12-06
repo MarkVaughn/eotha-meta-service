@@ -25,9 +25,9 @@ contracts_penalty_closure() {
   printf '%s\n%s\n' "$penalty" "$ship_state" | LC_ALL=C sort -u
 }
 
-# contracts_install <contracts-src-dir>: install the contracts repo's dependencies from its pnpm lockfile.
+# contracts_install <contracts-src-dir>: install the contracts repo's dependencies with pnpm (it may not have a pnpm-lock.yaml yet; pnpm imports package-lock.json).
 contracts_install() {
-  (cd "$1" && pnpm install --frozen-lockfile --reporter=silent)
+  (cd "$1" && pnpm install --no-frozen-lockfile --config.dangerouslyAllowAllBuilds=true --reporter=silent)
 }
 
 # contracts_generate <contracts-src-dir>: run the contracts repo's `generate` script with pnpm.
