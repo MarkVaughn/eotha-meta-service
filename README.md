@@ -433,7 +433,7 @@ The engine is the only source of world data, so it alone decides which docks off
 
 It then stores the offer (`accepted_at_ms` is never earlier than `offered_at_ms`) and boards its passengers. The offer is proto-JSON: snake_case fields, `type` as its enum name, `signature` as standard base64; zero-valued fields may be omitted and 64-bit integers may be strings. Fields the engine did not sign are dropped.
 
-The engine verifies its own signature again when the pilot claims the mission, so `GET /game/missions/active` hands the offer back bit-exact. The JSON column moves some doubles by an ulp, so the coordinates are also stored as text (`exact_destination`) and restored from it.
+The engine verifies its own signature again when the pilot claims the mission, so `GET /game/missions/active` hands the offer back bit-exact. The coordinates are also stored as text (`exact_destination`) and restored from it, because rows written under Prisma 6 can hold JSON numbers an ulp off.
 
 A **gather** offer (`MISSION_TYPE_GATHER`: deliver a quantity of a rare ore to another dock) carries eight more signed fields, `resource_type`, `min_grade`, `quantity_m3`, `source_body_id`, `source_system_h3`, `source_node_h3`, `source_lat` and `source_lng`, appended to the payload for that type only; passage and research payloads are unchanged. The source coordinates are stored as text too (`exact_source`) and restored like the destination's. An offer of that type missing one of them never verifies.
 

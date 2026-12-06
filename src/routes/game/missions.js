@@ -199,10 +199,9 @@ const completeSchema = {
   }
 };
 
-// The JSON column does not keep every double exactly (it moved four in five destination
-// coordinates by an ulp), and the offer's signature covers the coordinates' exact bits, so they
-// are stored as text beside the offer and restored on the way out. A gather offer's source
-// coordinates are signed doubles too.
+// The offer's signature covers the coordinates' exact bits, so they are also stored as text beside
+// the offer and restored on the way out: rows written under Prisma 6 can hold JSON numbers an ulp
+// off. A gather offer's source coordinates are signed doubles too.
 const toStoredOffer = (offer) => ({
   ...offer,
   exact_destination: [String(offer.destination_lat), String(offer.destination_lng)],

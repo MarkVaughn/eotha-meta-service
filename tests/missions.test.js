@@ -239,17 +239,18 @@ describe('engine-signed missions', () => {
       assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')), { missions: [active], limits: LIMITS, active, standings: {} });
     });
 
-    test('the stored coordinates are exact where the JSON column alone would move them', async () => {
+    test('a row whose JSON coordinates Prisma 6 moved is still served exactly as signed', async () => {
       const pilot = await newPilot();
       const offer = signedOffer(pilot);
       await acceptOk(pilot, offer);
       const row = await app.prisma.playerMission.findFirst({ where: { playerId: pilot.id } });
-      // The precondition: the column moved these coordinates.
-      assert.notEqual(row.offer.destination_lat, offer.destination_lat);
-      assert.notEqual(row.offer.destination_lng, offer.destination_lng);
-      assert.deepEqual(row.offer.exact_destination, [String(offer.destination_lat), String(offer.destination_lng)]);
-      assert.equal((await activeMission(pilot)).offer.destination_lat, offer.destination_lat);
-      assert.equal((await activeMission(pilot)).offer.destination_lng, offer.destination_lng);
+      // Prisma 6 could store a coordinate an ulp off, and such rows outlive the upgrade.
+      const moved = { ...row.offer, destination_lat: nextUp(offer.destination_lat), destination_lng: nextUp(offer.destination_lng) };
+      await app.prisma.playerMission.update({ where: { id: row.id }, data: { offer: moved } });
+      const stored = await activeMission(pilot);
+      assert.equal(stored.offer.destination_lat, offer.destination_lat);
+      assert.equal(stored.offer.destination_lng, offer.destination_lng);
+      assert.equal(verifyMissionOffer(stored.offer, app.claimKey.key), true);
     });
 
     test('proto-JSON offers are accepted: zero fields omitted, 64-bit integers as strings', async () => {
