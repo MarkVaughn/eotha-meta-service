@@ -362,8 +362,8 @@ describe('Sign in with Google: linking a guest in place', () => {
     const profile = newProfile();
     const startRes = await start({}, bearer(guest));
     assert.equal(startRes.statusCode, 200, startRes.body);
-    assert.equal(await app.prisma.authSession.count({ where: { userId: guest.player.id } }), 1, 'the temporary link session is removed');
     const { callback } = await visitGoogle(startRes, profile);
+    assert.equal(await app.prisma.authSession.count({ where: { userId: guest.player.id } }), 1, 'the temporary link session is removed once the callback completes');
     const code = fragmentOf(callback).get('eotha_auth_code');
     assert.ok(code, callback.headers.location);
     const res = await exchange(code);
