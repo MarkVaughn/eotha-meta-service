@@ -52,9 +52,12 @@ async function securityPlugin(fastify, opts) {
     }
   });
 
-  // Signs claims that already carry their own `exp`. A configured `expiresIn` would override it, and
-  // per-call sign options replace the defaults, so the key id is restated here.
-  fastify.decorate('signWithExpiry', (claims) => fastify.jwt.sign(claims, { kid }));
+  // Signs claims that already carry their own `exp`. Per-call sign options merge over the defaults, so the
+  // configured `expiresIn` would replace it; pin `iat` and pass the remaining lifetime so `exp` comes out unchanged.
+  fastify.decorate('signWithExpiry', ({ exp, ...claims }) => {
+    const iat = Math.floor(Date.now() / 1000);
+    return fastify.jwt.sign({ ...claims, iat }, { kid, expiresIn: Math.max(exp - iat, 1) });
+  });
 
   // RTSE verifies these from a separately provisioned key ring. The canonical protobuf encoding
   // contains no maps and the projection builder sorts repeated fields, making the generated codec
