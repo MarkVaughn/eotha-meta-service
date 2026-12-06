@@ -1536,7 +1536,7 @@ describe('engine-signed missions', () => {
       });
 
       test(`abandoning a ${type} signed for '${factionId}' costs no standing but still cools the origin down`, async () => {
-        const pilot = await newPilot();
+        const pilot = await armedPilot();
         const offer = unsponsored(pilot, type, factionId);
         await acceptOk(pilot, offer);
         const res = await abandonAtOrigin(pilot, offer);
