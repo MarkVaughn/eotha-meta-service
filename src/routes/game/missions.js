@@ -5,7 +5,9 @@ import {
   MAX_REWARD_CREDITS,
   MISSION_COOLDOWN_MS,
   MISSION_LIMITS,
+  RESCUE_PASSAGE_ACCEPT_WINDOW_MS,
   hasSpeedBonus,
+  isAcceptedInFlight,
   lateCutoffMs,
   maxRewardCredits,
   underMissionLimit
@@ -116,7 +118,7 @@ const offerSchema = {
 };
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
-// `docked_receipt_required` rather than a generic schema 400.
+// `docked_receipt_required` rather than a generic schema 400. A survivor passage needs none (isAcceptedInFlight).
 const acceptSchema = {
   body: {
     type: 'object',
@@ -213,7 +215,8 @@ const LEGACY_MESSAGE = 'Your previous mission was cancelled because the mission 
 const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
 
 // Passengers the ship carries once a mission's `berths` disembark (never below zero). A passage
-// boards its party and a survey its one surveyor; a gather, charting or convoy escort mission boards no one.
+// boards its party, a survivor passage its survivors and a survey its one surveyor; a gather, charting or
+// convoy escort mission boards no one.
 const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
 
 const isGather = (offer) => offer.type === 'MISSION_TYPE_GATHER';
@@ -298,31 +301,37 @@ export default async function missionsRoutes(fastify) {
     if (offer.pilot_id !== playerId || !verifyMissionOffer(offer, fastify.claimKey.key)) {
       return reply.code(403).send({ error: 'The mission offer is not valid for this pilot.', code: 'mission_offer_invalid' });
     }
-    // 2. The offer is current.
-    if (offer.offered_at_ms > nowMs + MAX_OFFER_FUTURE_SKEW_MS || nowMs > offer.expires_at_ms) {
+    // A survivor passage is offered at the wreck, so it is accepted in flight (isAcceptedInFlight).
+    const inFlight = isAcceptedInFlight(offer.type);
+    // 2. The offer is current; a survivor passage only within its accept window, whatever expiry it carries.
+    if (offer.offered_at_ms > nowMs + MAX_OFFER_FUTURE_SKEW_MS || nowMs > offer.expires_at_ms
+        || (inFlight && nowMs > offer.offered_at_ms + RESCUE_PASSAGE_ACCEPT_WINDOW_MS)) {
       return reply.code(410).send({ error: 'The mission offer has expired.', code: 'mission_offer_expired' });
     }
-    // 3. The pilot is docked at the offer's origin right now, as the engine vouches.
-    if (!dockedReceipt) {
-      return reply.code(403).send({
-        error: 'Accepting a mission requires a docked receipt from the engine.',
-        code: 'docked_receipt_required'
+    // 3. The pilot is docked at the offer's origin right now, as the engine vouches. A survivor passage's
+    // origin is the wreck, no dock: it needs no receipt, any one sent is not read, and no station locks it out.
+    if (!inFlight) {
+      if (!dockedReceipt) {
+        return reply.code(403).send({
+          error: 'Accepting a mission requires a docked receipt from the engine.',
+          code: 'docked_receipt_required'
+        });
+      }
+      const refusal = dockedReceiptRefusal(dockedReceipt, {
+        pilotId: playerId,
+        publicKey: fastify.claimKey.key,
+        nowMs,
+        log: request.log
       });
-    }
-    const refusal = dockedReceiptRefusal(dockedReceipt, {
-      pilotId: playerId,
-      publicKey: fastify.claimKey.key,
-      nowMs,
-      log: request.log
-    });
-    if (refusal) return reply.code(403).send(refusal);
-    if (dockedReceipt.dockedEntityId !== offer.origin_station_id || dockedReceipt.systemH3 !== offer.origin_system_h3) {
-      return reply.code(403).send({ error: 'Missions can only be accepted while docked where they are offered.', code: 'not_docked_at_origin' });
-    }
+      if (refusal) return reply.code(403).send(refusal);
+      if (dockedReceipt.dockedEntityId !== offer.origin_station_id || dockedReceipt.systemH3 !== offer.origin_system_h3) {
+        return reply.code(403).send({ error: 'Missions can only be accepted while docked where they are offered.', code: 'not_docked_at_origin' });
+      }
 
-    // A station that has locked the pilot out after a customs capture offers it nothing.
-    const lockout = await stationLockoutRefusal(prisma, playerId, offer.origin_station_id, nowMs);
-    if (lockout) return reply.code(403).send(lockout);
+      // A station that has locked the pilot out after a customs capture offers it nothing.
+      const lockout = await stationLockoutRefusal(prisma, playerId, offer.origin_station_id, nowMs);
+      if (lockout) return reply.code(403).send(lockout);
+    }
 
     // Never earlier than the offer was made: the engine refuses the claim otherwise.
     const acceptedAt = new Date(Math.max(nowMs, offer.offered_at_ms));
@@ -363,7 +372,7 @@ export default async function missionsRoutes(fastify) {
           limit
         });
       }
-      const remainingMs = await cooldownRemainingMs(tx, playerId, offer.origin_station_id, nowMs);
+      const remainingMs = inFlight ? 0 : await cooldownRemainingMs(tx, playerId, offer.origin_station_id, nowMs);
       if (remainingMs > 0) return fail(409, 'Station is on cooldown.', { code: 'origin_on_cooldown', remaining_ms: remainingMs });
       const completed = await tx.completedMission.findUnique({
         where: { playerId_missionId: { playerId, missionId: offer.mission_id } }
@@ -388,7 +397,8 @@ export default async function missionsRoutes(fastify) {
         });
       }
 
-      const dock = await recordCrewDock(tx, ship, dockedReceipt);
+      // Accepted in flight, the ship docked nowhere.
+      const dock = inFlight ? { ship, docking: { applied: false } } : await recordCrewDock(tx, ship, dockedReceipt);
       await deleteRows(tx, legacy);
       await tx.playerMission.create({
         data: {
@@ -435,7 +445,9 @@ export default async function missionsRoutes(fastify) {
 
   // Abandoning costs the sponsoring faction's reputation and starts a cooldown at the origin, by type
   // (ABANDON_TERMS), docked or not, and pays nothing, and the mission's berths (a survey's surveyor
-  // too) empty. A passage is the exception: only cancelling it
+  // too) empty. A survivor passage costs nothing and starts no cooldown: its survivors step off, at the next
+  // dock as the engine sees it (it adopts the reissued token only while docked), never as hostages.
+  // A passage is the exception: only cancelling it
   // while docked at its origin, where the passengers step back off, has those terms. Abandoned
   // anywhere else its passengers stay aboard as hostages, still in their berths and so blocking new
   // crew, at no cost and with no cooldown until POST /missions/disembark drops them. Either way the
@@ -709,8 +721,11 @@ export default async function missionsRoutes(fastify) {
         if (factionId && bribe > 0 && !(await tx.reputationLedger.findFirst({ where: { playerId, missionId, reason } }))) {
           await tx.reputationLedger.create({ data: { playerId, missionId, reason, factionId, bribePaidCredits: bribe } });
         }
-        const cooldownMs = Math.round(MISSION_COOLDOWN_MS * (1 - doctorCooldownReduction(ship.crew)));
-        await startCooldown(tx, playerId, stationId, Date.now(), cooldownMs);
+        // A survivor passage's origin is the wreck, no dock with a board to cool down.
+        if (!isAcceptedInFlight(active.offer.type)) {
+          const cooldownMs = Math.round(MISSION_COOLDOWN_MS * (1 - doctorCooldownReduction(ship.crew)));
+          await startCooldown(tx, playerId, stationId, Date.now(), cooldownMs);
+        }
         const passengersAboard = unboarded(ship, active.offer.required_berths);
         await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
         const standings = await standingsOf(tx, playerId);

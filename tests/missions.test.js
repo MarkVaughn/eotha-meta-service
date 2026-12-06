@@ -140,7 +140,8 @@ async function acceptOk(pilot, offer = signedOffer(pilot)) {
 
 // Written out rather than imported, so a cap removed or changed in the table fails these tests.
 const LIMITS = {
-  MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1, MISSION_TYPE_CONVOY_ESCORT: 1
+  MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1, MISSION_TYPE_CONVOY_ESCORT: 1,
+  MISSION_TYPE_RESCUE_PASSAGE: 1
 };
 const NO_MISSIONS = { missions: [], limits: LIMITS, active: null, standings: {} };
 
@@ -697,6 +698,183 @@ describe('engine-signed missions', () => {
         const res = await complete(pilot, signedClaim(pilot, active, paid(reward)));
         assert.equal(res.statusCode, 200, res.body);
         assert.equal((await app.prisma.crewMember.findUnique({ where: { id: perfectionist.id } })).morale, morale, String(reward));
+      }
+    });
+  });
+
+  describe('survivor passage', () => {
+    // As the engine signs one when a rescued merchant can't be saved: offered at the wreck (its entity id is the
+    // origin), to the nearest safe dock 0 or 1 hex away, with an accept window of 120 s. Pay 400 + 250 per
+    // survivor + 500 per hex; +2 standing with the merchant's faction.
+    const survivors = (pilot, overrides = {}) => {
+      const offeredAtMs = overrides.offered_at_ms ?? Date.now();
+      return signedOffer(pilot, {
+        type: 'MISSION_TYPE_RESCUE_PASSAGE',
+        title: 'Survivors to SYS-3082A9 I Station',
+        description: 'Three survivors of a wrecked merchant need a ride to SYS-3082A9 I Station.',
+        distance_hexes: 1,
+        required_berths: 3,
+        duration_limit_ms: 900_000,
+        reward_credits: 1650,
+        reputation_change: 2,
+        faction_id: 'alpha',
+        offered_at_ms: offeredAtMs,
+        expires_at_ms: offeredAtMs + 120_000,
+        ...overrides
+      });
+    };
+    const acceptInFlight = (pilot, offer) => accept(pilot, offer, null);
+    async function acceptInFlightOk(pilot, offer) {
+      const res = await acceptInFlight(pilot, offer);
+      assert.equal(res.statusCode, 200, res.body);
+      return json(res);
+    }
+
+    test('the offer verifies under type number 7, and its signed type cannot be changed', () => {
+      const offer = survivors('pilot-1');
+      assert.equal(verifyMissionOffer(offer, app.claimKey.key), true);
+      // u32le(type) follows lp(mission_id): 22 domain + lp("pilot-1") + u64 + lp(36-byte id).
+      assert.equal(canonicalMissionOfferPayload(offer).readUInt32LE(22 + 11 + 8 + 40), 7);
+      assert.equal(verifyMissionOffer({ ...offer, type: 'MISSION_TYPE_PASSAGE' }, app.claimKey.key), false);
+    });
+
+    test('is accepted in flight with no docked receipt, and boards the survivors', async () => {
+      const pilot = await newPilot();
+      const offer = survivors(pilot);
+      const body = await acceptInFlightOk(pilot, offer);
+      assert.deepEqual(body.active.offer, offer);
+      assert.equal(body.docking, undefined);
+      assert.equal(app.jwt.verify(body.token).ship_attributes.passengers_aboard, 3);
+      assert.equal(await aboard(pilot), 3);
+      assert.deepEqual(await activeIds(pilot), [offer.mission_id]);
+    });
+
+    test('a receipt sent along is not read: the wreck is no dock', async () => {
+      const pilot = await newPilot();
+      const offer = survivors(pilot, { required_berths: 1 });
+      // Signed by the wrong key, which would refuse any other type's accept.
+      const res = await accept(pilot, offer, dockedReceipt(pilot, {}, loginKey));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(await aboard(pilot), 1);
+    });
+
+    test('is refused once the 120 s accept window has passed, whatever expiry it carries', async () => {
+      const pilot = await newPilot();
+      const late = survivors(pilot, { offered_at_ms: Date.now() - 121_000, expires_at_ms: Date.now() + 60_000 });
+      const res = await acceptInFlight(pilot, late);
+      assert.equal(res.statusCode, 410, res.body);
+      assert.equal(json(res).code, 'mission_offer_expired');
+
+      const expired = survivors(pilot, { offered_at_ms: Date.now() - 100_000, expires_at_ms: Date.now() - 1 });
+      assert.equal(json(await acceptInFlight(pilot, expired)).code, 'mission_offer_expired');
+
+      // Still inside the window.
+      await acceptInFlightOk(pilot, survivors(pilot, { offered_at_ms: Date.now() - 100_000 }));
+    });
+
+    test('other types still need a docked receipt at their origin', async () => {
+      const pilot = await newPilot();
+      const res = await accept(pilot, signedOffer(pilot), null);
+      assert.equal(res.statusCode, 403);
+      assert.equal(json(res).code, 'docked_receipt_required');
+    });
+
+    test('too few free berths is refused with insufficient_berths; passengers already aboard count', async () => {
+      const pilot = await newPilot();
+      // Tier 1 life support has 3 berths.
+      const big = await acceptInFlight(pilot, survivors(pilot, { required_berths: 4 }));
+      assert.equal(big.statusCode, 400);
+      assert.deepEqual([json(big).code, json(big).available_berths], ['insufficient_berths', 3]);
+
+      await call(pilot, 'GET', '/ship/loadout'); // creates the ship row
+      await setAboard(pilot, 2);
+      const full = await acceptInFlight(pilot, survivors(pilot, { required_berths: 2 }));
+      assert.equal(full.statusCode, 400);
+      assert.deepEqual([json(full).code, json(full).available_berths], ['insufficient_berths', 1]);
+      assert.deepEqual(await activeIds(pilot), []);
+      assert.equal(await aboard(pilot), 2);
+    });
+
+    test('only one is held at a time, beside the other types', async () => {
+      const pilot = await newPilot();
+      await acceptInFlightOk(pilot, survivors(pilot, { required_berths: 1 }));
+
+      const second = await acceptInFlight(pilot, survivors(pilot, { required_berths: 1 }));
+      assert.equal(second.statusCode, 409);
+      assert.deepEqual(
+        (({ error, ...rest }) => rest)(json(second)),
+        { code: 'mission_limit_reached', type: 'MISSION_TYPE_RESCUE_PASSAGE', limit: 1 }
+      );
+      // A board passage is a type of its own: its two passengers take the other free berths.
+      await acceptOk(pilot, signedOffer(pilot));
+      assert.equal(await aboard(pilot), 3);
+    });
+
+    test('pays at most the offered reward, as there is no speed bonus, with XP 60 + 40/hex + 10/survivor and +2 standing', async () => {
+      const pilot = await newPilot();
+      const offer = survivors(pilot);
+      const { active } = await acceptInFlightOk(pilot, offer);
+
+      const over = await complete(pilot, signedClaim(pilot, active, { rewardCredits: offer.reward_credits + 1 }));
+      assert.equal(over.statusCode, 400, over.body);
+      assert.deepEqual(await activeIds(pilot), [offer.mission_id]);
+
+      const res = await complete(pilot, signedClaim(pilot, active, { rewardCredits: offer.reward_credits }));
+      assert.equal(res.statusCode, 200, res.body);
+      const body = json(res);
+      assert.equal(body.payout, 1650);
+      assert.equal(body.xpGained, 130); // 60 + 40 x 1 + 10 x 3
+      assert.equal(body.reputation_change, 2);
+      assert.deepEqual(body.standings, { alpha: 2 });
+      // The survivors step off at the destination.
+      assert.equal(tokenAboard(res), 0);
+      assert.equal(await aboard(pilot), 0);
+      assert.equal(await activeMission(pilot), null);
+      // The wreck has no board to cool down.
+      assert.equal((await cooldown(pilot, offer.origin_station_id)).active, false);
+      assert.equal(await app.prisma.missionCooldown.count({ where: { playerId: pilot.id } }), 0);
+    });
+
+    test('XP grows by 10 a survivor and 40 a hex', async () => {
+      for (const [hexes, berths, xp] of [[0, 1, 70], [1, 1, 110], [0, 2, 80]]) {
+        const pilot = await newPilot();
+        const offer = survivors(pilot, { distance_hexes: hexes, required_berths: berths, reward_credits: 400 + 250 * berths + 500 * hexes });
+        const { active } = await acceptInFlightOk(pilot, offer);
+        const res = await complete(pilot, signedClaim(pilot, active, { rewardCredits: offer.reward_credits }));
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(json(res).xpGained, xp, `${hexes} hexes, ${berths} survivors`);
+      }
+    });
+
+    test('abandoning costs nothing: the survivors step off, never as hostages, and no cooldown starts', async () => {
+      for (const receipt of [undefined, 'elsewhere']) {
+        const pilot = await newPilot();
+        const offer = survivors(pilot, { required_berths: 2 });
+        await acceptInFlightOk(pilot, offer);
+        assert.equal(await aboard(pilot), 2);
+
+        const res = await call(pilot, 'POST', '/game/missions/abandon', {
+          missionId: offer.mission_id, ...(receipt && { dockedReceipt: dockedReceipt(pilot) })
+        });
+        assert.equal(res.statusCode, 200, res.body);
+        const body = json(res);
+        assert.equal(body.outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED', String(receipt));
+        assert.equal(body.reputation_change, 0);
+        assert.equal(body.hostage, undefined);
+        assert.deepEqual(body.standings, {});
+        assert.equal(tokenAboard(res), 0);
+        assert.equal(await aboard(pilot), 0);
+        const [row] = await abandonRows(pilot);
+        assert.deepEqual(
+          [row.missionType, row.reputationLoss, row.hostageBerths, row.reason],
+          ['RESCUE_PASSAGE', 0, 0, receipt ? 'in_port_dock' : 'in_flight']
+        );
+        assert.equal(json(await call(pilot, 'GET', '/game/missions/active')).hostages, undefined);
+        assert.equal(await app.prisma.missionCooldown.count({ where: { playerId: pilot.id } }), 0);
+        assert.equal(await app.prisma.reputationLedger.count({ where: { playerId: pilot.id } }), 0);
+
+        // An abandoned offer stays abandoned.
+        assert.equal(json(await acceptInFlight(pilot, offer)).code, 'mission_abandoned');
       }
     });
   });
