@@ -40,10 +40,10 @@ mkdir "$SCRATCH/src" "$SCRATCH/js"
 git -C "$CONTRACTS" archive "$SHA" | tar -x -C "$SCRATCH/src"
 
 echo "contract-drift: regenerating from eotha-contracts $REF ($SHA)"
-(cd "$SCRATCH/src" && npm ci --silent && npm run --silent generate >/dev/null)
-
 # shellcheck source=lib/contracts-lib.sh
 . "$ROOT/scripts/lib/contracts-lib.sh"
+contracts_install "$SCRATCH/src"
+contracts_generate "$SCRATCH/src" >/dev/null
 TOOLS="$ROOT/scripts/lib/contracts-tools.mjs"
 contracts_compile "$SCRATCH/src" "$SCRATCH/js"
 

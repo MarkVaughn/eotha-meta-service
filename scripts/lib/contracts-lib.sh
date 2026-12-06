@@ -25,6 +25,25 @@ contracts_penalty_closure() {
   printf '%s\n%s\n' "$penalty" "$ship_state" | LC_ALL=C sort -u
 }
 
+# contracts_install <contracts-src-dir>: install the contracts repo's dependencies from its lockfile. pnpm when it
+# carries pnpm-lock.yaml; npm until eotha-contracts has migrated, so a checkout from before that still works.
+contracts_install() {
+  if [ -f "$1/pnpm-lock.yaml" ]; then
+    (cd "$1" && pnpm install --frozen-lockfile --reporter=silent)
+  else
+    (cd "$1" && npm ci --silent)
+  fi
+}
+
+# contracts_generate <contracts-src-dir>: run the contracts repo's `generate` script with its own package manager.
+contracts_generate() {
+  if [ -f "$1/pnpm-lock.yaml" ]; then
+    (cd "$1" && pnpm run generate)
+  else
+    (cd "$1" && npm run generate)
+  fi
+}
+
 # contracts_compile <contracts-src-dir> <out-dir>: compile every gen/ts/eotha binding to ESM with ".js"
 # import specifiers. --noCheck: the generated code has Node-typing errors under bare tsc
 # (Buffer/globalThis) but emits valid JS.

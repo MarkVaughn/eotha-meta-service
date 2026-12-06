@@ -7,7 +7,7 @@ The **Eotha Meta-Game Service** (`eotha-meta-service`) is the core orchestration
 - **Asymmetric Authentication (Ed25519 / EdDSA)**: Mints cryptographic JWT tokens signed by a private key. The public key is shared out-of-band with the Rust RTSE cluster for zero-latency local verification without database queries.
 - **Better Auth identity layer**: [Better Auth](https://better-auth.com) owns users, sessions, linked accounts and the anonymous-guest flow inside this Fastify app and database. Its `user` is the existing `Player` model, so the player id stays the one stable identity across guest, email and Google (Apple later) accounts. See [Authentication model](#authentication-model).
 - **Dev Login (`GET /auth/dev-login`)**: Development-only (`NODE_ENV=development`; not routed otherwise). Creates or reuses a persisted pilot with the given callsign and mints the same Ed25519 token a normal login would, for rapid CLI and integration testing. A pilot created by dev login (and an existing dev pilot that has never been granted, holds 0 credits and has no upgraded components) receives `DEV_STARTING_CREDITS` (default 20,000) exactly once, recorded in `Player.devCreditsGrantedAt`, so ship upgrades can be bought; later logins never add more, and guests, linked and registered accounts never get it (they have their own `ACCOUNT_STARTING_CREDITS`, see [Starting credits](#starting-credits)). The first dev login of `Pilot-2-Hamburg` to `Pilot-5-Sydney` also outfits the active ship and sets faction standings once (recorded in `Player.devSeededAt`, ledger reason `DEV_SEED`); `Pilot-1-NY` and other callsigns keep the plain start. The per-callsign tiers and standings are in `DEV_SEED_PILOTS` (`src/config/dev.js`).
-- **`NODE_ENV`**: Defaults to `production` when unset. `npm run dev` and `.env.example` set it to `development`, the only value that enables `/auth/dev-login`. For what `production` turns off, see [Running the demo with `NODE_ENV=production`](#running-the-demo-with-node_envproduction).
+- **`NODE_ENV`**: Defaults to `production` when unset. `pnpm run dev` and `.env.example` set it to `development`, the only value that enables `/auth/dev-login`. For what `production` turns off, see [Running the demo with `NODE_ENV=production`](#running-the-demo-with-node_envproduction).
 - **Fail-Closed Signing Keys**: The service refuses to start if `keys/private.pem` or `keys/public.pem` is missing (there is no fallback secret). `KEYS_DIR` overrides the `keys/` directory.
 - **Separate engine claim key**: Engine-signed claims are verified with a dedicated public key, `CLAIM_PUBLIC_KEY`, never with the login key in `keys/`. See [Engine claim key](#engine-claim-key).
 - **Password Hashing**: argon2id. Legacy unsalted SHA-256 hashes still verify and are upgraded to argon2id on the next successful login.
@@ -118,11 +118,12 @@ eotha-meta-service/
 
 ### 1. Prerequisites
 - **Node.js 24+** (configured in `.nvmrc`)
+- **pnpm** (the version is pinned by `packageManager` in `package.json`; run `corepack enable` and it is fetched on first use)
 - **PostgreSQL 15+** (required; the service does not start without a database)
 
 ### 2. Installation
 ```bash
-npm install
+pnpm install
 ```
 
 ### 3. Environment Configuration
@@ -175,66 +176,66 @@ HOST="0.0.0.0"
 ### 4. Generate Asymmetric Cryptographic Keys
 Generate the Ed25519 keypair inside `./keys/`:
 ```bash
-npm run keys:generate
+pnpm run keys:generate
 ```
 
 ### 5. Generate Prisma Client
 ```bash
-npm run build
+pnpm run build
 ```
 
 ### 6. Run the Service
 For local development with hot reload:
 ```bash
-npm run dev
+pnpm run dev
 ```
 For production:
 ```bash
-npm start
+pnpm start
 ```
 
 ### 7. Run Test Suite
 Tests run against a real PostgreSQL database through Prisma and sign with throwaway Ed25519 keypairs (a login key and a separate claim key), so they need no `keys/` files and no `CLAIM_PUBLIC_KEY`. Use a dedicated database whose name ends in `_test` (the suite refuses to run against any other):
 ```bash
 export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/eotha_meta_test?schema=public"
-npx prisma migrate deploy
-npm test
+pnpm exec prisma migrate deploy
+pnpm test
 ```
 
 #### Local checks and pre-commit hook
-- `npm run check` runs what CI runs after `npm ci`, fastest first: syntax check, Prisma schema validation, the contract drift check, `npm run build`, `prisma migrate deploy`, the schema drift check and `npm test`. It needs `DATABASE_URL` set to a `_test` database (it refuses any other), names the failing step and exits non-zero.
+- `pnpm run check` runs what CI runs after `pnpm install --frozen-lockfile`, fastest first: syntax check, Prisma schema validation, the contract drift check, `pnpm run build`, `prisma migrate deploy`, the schema drift check and `pnpm test`. It needs `DATABASE_URL` set to a `_test` database (it refuses any other), names the failing step and exits non-zero.
 - `scripts/check-contract-drift.sh` regenerates the contract bindings from `eotha-contracts` main and fails if the vendored copies under `src/lib/contracts/` differ. Point `CONTRACTS_DIR` at a checkout (default `../eotha-contracts`); locally it skips when none exists, and CI (job `Contract Drift`) requires it: the job needs the `CONTRACTS_READ_TOKEN` secret and fails without it, except on fork PRs and Dependabot runs, where GitHub provides no secrets and it skips. The check covers `exploration.js` and the whole `penalty/` tree, which must be exactly the relative-import closure of `penalty_delivery` and `ship_state`, so a newly required generated file that is not vendored (or a vendored file no longer needed) is drift. It also requires the DockedReceipt golden fixtures under `tests/fixtures/contracts/` (`docked_receipt_v3_golden.json`, `docked_receipt_body.schema.json`; `tests/docked-receipt-golden.test.js` loads them) and the ship state vectors (`ship_state_vectors.json`; `tests/ship-state.test.js` loads them) to equal contracts' `testdata/` byte for byte, and `src/lib/contracts/commodities.json` (the base commodity prices) to equal contracts' `commodities.json` byte for byte. Fix drift with `scripts/sync-contracts.sh`, which re-vendors all of it from the sibling checkout.
-- `npm run check:fast` is the quick subset (syntax check and schema validation); it needs no database and writes no files.
-- `npm run hooks:install` opts in to `.githooks/pre-commit`, which runs `check:fast` before each commit (it sets `core.hooksPath`; nothing installs it automatically). Skip it for one commit with `git commit --no-verify`; undo with `git config --unset core.hooksPath`.
+- `pnpm run check:fast` is the quick subset (syntax check and schema validation); it needs no database and writes no files.
+- `pnpm run hooks:install` opts in to `.githooks/pre-commit`, which runs `check:fast` before each commit (it sets `core.hooksPath`; nothing installs it automatically). Skip it for one commit with `git commit --no-verify`; undo with `git config --unset core.hooksPath`.
 
 ### Database migrations
 `prisma/migrations` builds a database from empty: `20261027000000_baseline` creates the whole schema as it stood before the customs release, and the later migrations apply on top of it. Create or update a database with:
 ```bash
-npx prisma migrate deploy
+pnpm exec prisma migrate deploy
 ```
-`npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code` exits 0 when the database matches `schema.prisma`.
+`pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code` exits 0 when the database matches `schema.prisma`.
 
-**An environment already built with `prisma db push`** has tables but no migration history, so `migrate deploy` would try to create them again. Tell Prisma which migrations the database already contains, then deploy the rest. A migration counts as contained when the database already has everything it adds (its tables and columns), whichever release created it. List them with `npx prisma migrate status` and compare against the migration SQL.
+**An environment already built with `prisma db push`** has tables but no migration history, so `migrate deploy` would try to create them again. Tell Prisma which migrations the database already contains, then deploy the rest. A migration counts as contained when the database already has everything it adds (its tables and columns), whichever release created it. List them with `pnpm exec prisma migrate status` and compare against the migration SQL.
 
 - **Database already up to date with the current `schema.prisma`** (the usual case: `db push` has been run on every release). Mark **all** migrations as applied and do not run `migrate deploy` over them:
   ```bash
   for dir in prisma/migrations/*/; do
-    npx prisma migrate resolve --applied "$(basename "$dir")"
+    pnpm exec prisma migrate resolve --applied "$(basename "$dir")"
   done
-  npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code   # expect no difference
+  pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code   # expect no difference
   ```
-- **Database from an older release** (it stops before some of the later migrations). Mark the baseline and every later migration it already contains as applied, then `npx prisma migrate deploy` applies the remainder in order. For a database from before the customs release that is only `npx prisma migrate resolve --applied 20261027000000_baseline`.
+- **Database from an older release** (it stops before some of the later migrations). Mark the baseline and every later migration it already contains as applied, then `pnpm exec prisma migrate deploy` applies the remainder in order. For a database from before the customs release that is only `pnpm exec prisma migrate resolve --applied 20261027000000_baseline`.
 
 **Do not let `20261030000000_penalty_delivery_authority` run over a database that already has `Player.authorityRevision`.** Its table and column changes are guarded and harmless to repeat, but its backfill is not: it sets `authorityRevision = 1` and `authorityNotBeforeMs` to the current time for every pilot that has a customs seizure, mining violation or station lockout, or a customs flag. On a database that already carries authority state this lowers revisions already issued and invalidates those pilots' unexpired access tokens. The backfill is intended only for the one-time move from a database without authority columns, where it fences existing penalised pilots at revision 1 and logs them out of old tokens. Check first with `SELECT 1 FROM information_schema.columns WHERE table_name = 'Player' AND column_name = 'authorityRevision';` and mark the migration applied if a row comes back.
 
-Never edit an applied migration; add a new one with `npx prisma migrate dev`.
+Never edit an applied migration; add a new one with `pnpm exec prisma migrate dev`.
 
 ### Release image
 Pushing a release (checkpoint) tag, CalVer `YYYYMMDD` or `YYYYMMDD.N` such as `20261115` or `20261115.1`, runs `.github/workflows/release-image.yml`. It builds the `Dockerfile` for `linux/arm64` (the Hetzner demo server; built under QEMU) and `linux/amd64`, and pushes the **private** image `ghcr.io/markvaughn/eotha-meta-service:<tag>`, tagged with exactly the release tag and never `latest`, so the tag of the code is the tag of the running image. It runs only on tag pushes (and a manual run that names an existing tag), authenticates with the repository's `GITHUB_TOKEN` (`packages: write`), and needs no personal access token. Keep the package private (the first publish creates it that way) and let the demo server pull it with a token that has `read:packages`.
 
 The image has no private key: the workflow builds with `GENERATE_KEYS=0` (a plain `docker build` still generates a throwaway pair). Mount a directory holding `private.pem` and `public.pem` over `/app/keys` (or set `KEYS_DIR`), so the login key survives upgrades. The service refuses to start without it. The image does not migrate on start; it ships the Prisma CLI and `prisma/migrations`, so run a one-shot step against the same `DATABASE_URL` before starting a new release (after reading [Database migrations](#database-migrations) for a database built with `db push`):
 ```bash
-docker run --rm -e DATABASE_URL ghcr.io/markvaughn/eotha-meta-service:<tag> npx prisma migrate deploy
+docker run --rm -e DATABASE_URL ghcr.io/markvaughn/eotha-meta-service:<tag> pnpm exec prisma migrate deploy
 ```
 The build fails if the Prisma query engine for the platform (`linux-arm64-openssl-3.0.x` on arm64) is missing.
 
@@ -482,7 +483,7 @@ An abandon cooldown never ends one already running at that dock sooner. Each aba
 
 The clock is the service's own and runs at that one rate whether or not the pilot is logged in; the contract's offline slowdown is not applied, since the service does not track presence. Only the hostages' berths are freed (other missions' passengers stay aboard), and the row records `hostageMinutes`, the `reputationLoss` applied and `reason` `hostage_returned`. A hostage state never expires on its own and no other action drops it.
 
-`PlayerReputation`, `AbandonedMission` (and its hostage columns `hostageBerths`, `originSystemH3`, `destinationStationId` and `destinationSystemH3`, 0 or null on existing rows), `CompletedMission.factionId` and `reputationChange` (defaulting to `independent` and `0` on existing rows) and `MissionCooldown.availableAt` (null on existing rows, which keep ending 10 minutes after `completedAt`) are additions only, so existing databases pick them up with `npx prisma db push`.
+`PlayerReputation`, `AbandonedMission` (and its hostage columns `hostageBerths`, `originSystemH3`, `destinationStationId` and `destinationSystemH3`, 0 or null on existing rows), `CompletedMission.factionId` and `reputationChange` (defaulting to `independent` and `0` on existing rows) and `MissionCooldown.availableAt` (null on existing rows, which keep ending 10 minutes after `completedAt`) are additions only, so existing databases pick them up with `pnpm exec prisma db push`.
 
 ## Factions
 
@@ -500,7 +501,7 @@ When two factions contest a status, the one that already held it keeps it, so it
 
 **Token.** Every access token, minted or reissued, carries `factions: { alpha, beta, gamma, active_colors, mining_permits, active_lockouts, customs_flagged_until_ms, customs_flagged_faction_id }`: the three standings (0 without a row), the flown faction or `null`, the unexpired mining permits `{ system_h3: expires_at_ms }`, the lowercase ids of the stations whose customs lockout still runs, and, while a mining violation has the transponder flagged for inspection, when the flag ends (`customs_flagged_until_ms`, else 0) and the faction whose docks inspect the pilot (`customs_flagged_faction_id`, left out when several factions cited the pilot, which the engine reads as every faction). A lockout that ends first stays listed until the token is next reissued (the access token lives 15 minutes).
 
-`Player.activeColorsFactionId` (null on existing rows) and `ReputationLedger` are additions only, so existing databases pick them up with `npx prisma db push`; existing standings are capped the next time one of them changes.
+`Player.activeColorsFactionId` (null on existing rows) and `ReputationLedger` are additions only, so existing databases pick them up with `pnpm exec prisma db push`; existing standings are capped the next time one of them changes.
 
 ## Missions held per type
 
@@ -519,8 +520,8 @@ The types are independent, so one passage, three research, one gather, one chart
 
 A database created while a pilot could hold only one mission (`PlayerMission.playerId` unique) needs one step before `db push`, which would otherwise refuse to add the (player, mission) unique index without `--accept-data-loss`:
 ```bash
-npx prisma db execute --file prisma/sql/player-mission-list.sql --schema prisma/schema.prisma
-npx prisma db push
+pnpm exec prisma db execute --file prisma/sql/player-mission-list.sql --schema prisma/schema.prisma
+pnpm exec prisma db push
 ```
 The script adds that index, which the existing rows (one per player) already satisfy, so `db push` only drops the old one and every row is kept. It is safe to run again and does nothing on a database without the table.
 
@@ -533,7 +534,7 @@ Taking off takes 0.5 s longer per passenger, so the real-time engine needs the s
 
 The count never exceeds the berths the crew leave free, `ship_attributes.passenger_capacity - ship_attributes.crew_aboard` (capacity from the LIFE_SUPPORT tier; see [Crew](#crew)): the attributes clamp it on every read, and `POST /ship/upgrade` writes the clamped count back if a component change leaves it above the new capacity.
 
-Passengers board when a passage, survivor passage or research mission is accepted (`passengers_aboard += required_berths`; a survey carries one surveyor, a gather, charting or convoy escort mission none, and each counts against berth capacity like any passenger) and disembark when it is completed, abandoned at its origin (a survey, gather, charting, convoy escort or survivor passage mission abandoned anywhere) or, for an abandoned passage, dropped by `POST /game/missions/disembark` (never below zero); each of those responses carries a re-signed token. `POST /ship/dev/passengers` sets the count directly for testing; it exists only outside production. Existing databases pick up the new column with `npx prisma db push`.
+Passengers board when a passage, survivor passage or research mission is accepted (`passengers_aboard += required_berths`; a survey carries one surveyor, a gather, charting or convoy escort mission none, and each counts against berth capacity like any passenger) and disembark when it is completed, abandoned at its origin (a survey, gather, charting, convoy escort or survivor passage mission abandoned anywhere) or, for an abandoned passage, dropped by `POST /game/missions/disembark` (never below zero); each of those responses carries a re-signed token. `POST /ship/dev/passengers` sets the count directly for testing; it exists only outside production. Existing databases pick up the new column with `pnpm exec prisma db push`.
 
 ## NPC settlement
 
@@ -615,7 +616,7 @@ The verifiers (`src/lib/cargo.js`) mirror the signing layouts and fixed vectors 
 
 A sale is credited at most once, by its nonce (`CargoSale.nonce` is unique); the credit uses the same overflow guard as mission payouts. The client answers a `409 cargo_superseded` by flushing what it still holds, leasing again and reconnecting. A sale that never reached this service leaves the ore in the stored hold, which the next lease restores: the pilot keeps the ore or the credits, never both and never neither.
 
-The hold belongs to the pilot (one active ship). A pilot with no lease has an empty hold, and session-only cargo from before this change is not imported. `CargoLease` and `CargoSale` are new tables, so existing databases pick them up with `npx prisma db push`, which only creates tables, indexes and foreign keys.
+The hold belongs to the pilot (one active ship). A pilot with no lease has an empty hold, and session-only cargo from before this change is not imported. `CargoLease` and `CargoSale` are new tables, so existing databases pick them up with `pnpm exec prisma db push`, which only creates tables, indexes and foreign keys.
 
 ## Docked upgrades
 
@@ -667,7 +668,7 @@ Each installed component has a quality grade (`ShipComponentRecord.quality`: `CH
 
 ## Captain progression
 
-Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits, named after the pilot) the first time the pilot logs in or its ship is next locked by any game route, so pilots from before captains need no backfill. `Captain` is a new table: existing databases pick it up with `npx prisma db push`, which only creates the table, its unique index and its foreign key.
+Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits, named after the pilot) the first time the pilot logs in or its ship is next locked by any game route, so pilots from before captains need no backfill. `Captain` is a new table: existing databases pick it up with `pnpm exec prisma db push`, which only creates the table, its unique index and its foreign key.
 
 **XP** is awarded only inside the transaction that records a verified engine-signed claim, so a replayed or concurrent duplicate, which that record refuses, earns nothing, and nothing the client sends sets it. Values are in `src/config/captain.js`:
 
@@ -716,7 +717,7 @@ A pilot hires up to one crew member per class (Pilot, Navigator, Science, Engine
 - **Effects today.** Class modifiers act on `ship_attributes` through `computeShipAttributes` and scale with morale (Inspired x1.15, Nominal x1, Disgruntled x0.6, Mutinous 0), including quirk adjustments. An Adept or Master Engineer may overdrive 1 or 2 selected installed components by one effective operation tier while Nominal or better; this adds no hull budget. Morale, seniority, promotions, shore leave and the assigned capability bits are active (below). Chef and Doctor apply meta-service recovery/cooldown overrides. The expansion classes (rank Novice / Adept / Master, scaled by morale like the rest) are: **Quartermaster**, `cargo_capacity_m3` +10 / 17 / 25 % and +8 / 14 / 20 % on the credits of an ore sale (`POST /game/cargo/sell`); **Comms Officer**, `comms_range_m` +25 / 40 / 60 % and `covert_exposure_mult` -12 / 22 / 35 %; **Diplomat**, +15 / 25 / 35 % on a positive reputation gain and -15 / 25 / 40 % on the harm to the rival faction of a detected covert completion; **Smuggler**, the clean covert bonus paid at 32 / 40 / 50 % of the reward instead of 25 %. Their customs effects are described under [Customs](#customs). A promoted captain's innate class signs only the ship attribute effects, so these perks are not applied for it. Retirement is described under [Retirement, succession and Legacy Doctrines](#retirement-succession-and-legacy-doctrines-phase-4); the faction quirks that act on morale, XP, reputation and shore leave are described below, and the customs text of the rest remains future work.
 - **Abuse guards.** Dismiss and standby are refused while any mission is held, so the crew cannot be fired just before a payout. Engineer departure never blocks on the loadout: effective operation falls to stored tiers without changing or removing installed components or refunding credits. Hire, dismiss, standby and activate all run under the pilot's lock, so berths, the class slot and credits are never over-spent.
 
-`CrewMember` and `CargoSale.crewShareCredits` (default `0`, so a replayed sale reports its own split) are additions only, so existing databases pick them up with `npx prisma db push`. `CrewMember.sourceCandidateId` (the board candidate the member was hired as; null on existing rows, which never match a candidate) is likewise a nullable addition with no unique constraint, so plain `db push` applies it; a hire checks it under the pilot's lock.
+`CrewMember` and `CargoSale.crewShareCredits` (default `0`, so a replayed sale reports its own split) are additions only, so existing databases pick them up with `pnpm exec prisma db push`. `CrewMember.sourceCandidateId` (the board candidate the member was hired as; null on existing rows, which never match a candidate) is likewise a nullable addition with no unique constraint, so plain `db push` applies it; a hire checks it under the pilot's lock.
 
 ### Morale, seniority and crew capabilities (phase 3)
 
@@ -757,7 +758,7 @@ An active Nominal-or-better Doctor shortens newly started completion cooldowns b
 
 - **`POST /game/ship/undock`**: `{ undockReceipt: { pilotId, stationEntityId, systemH3, dockedAtMs, undockedAtMs, nonce, controllingFactionId?, signature } }`, the engine's `UndockReceipt` as proto-JSON, relayed by the client when the `ServerFrame` carrying it arrives. The engine delivers the same receipt in its [ship state report](#ship-state-and-session-resume-private), and whichever arrives first applies it. `pilotId` must be the token's `sub` and the signature must verify against the claim key (`403 undock_receipt_invalid`; `503 CLAIM_KEY_NOT_CONFIGURED`). A new receipt must be fresh (`dockedAtMs <= undockedAtMs`, no more than `UNDOCK_RECEIPT_MAX_SKEW_MS` (5 s) in the future and no more than `UNDOCK_RECEIPT_TTL_MS` (15 min) old: `403 undock_receipt_expired`). Under the pilot's lock it rolls the FLAKY departure for the active crew, records `lastCrewUndockedAtMs` (never moving it back) and an `UndockRecord` keyed `(playerId, nonce)`. A receipt is single-use: a repeat of an applied one, even after its window has passed, answers `200` with the first result and `replayed: true` and rolls, charges and changes nothing. Returns `{ undocked_at_ms, departed_crew, replayed, token }`, the token without the departed crew's attributes.
 
-The schema additions below are in the baseline migration; see [Database migrations](#database-migrations) for building a database with `npx prisma migrate deploy` and for baselining one built by `db push`. They are `Spaceship.flightMsSinceLeave` (default 0), `lastLeaveStationId`/`lastLeaveAt` (nullable), `lastCrewDockedAtMs`/`lastCrewPayoutAtMs` (nullable), legacy `crewPayoutSinceDock` (default false), `CrewMember.pendingStipendCredits` (default 0), `CrewMember.juryRigComponentTypes` (JSON, default `[]`), and the per-ship/station `CrewShoreLeave` cooldown table. They preserve existing rows. Standby/dismiss during an outstanding mission still return the phase-2 `409`; replacing that refusal with a morale cost awaits a separate decision.
+The schema additions below are in the baseline migration; see [Database migrations](#database-migrations) for building a database with `pnpm exec prisma migrate deploy` and for baselining one built by `db push`. They are `Spaceship.flightMsSinceLeave` (default 0), `lastLeaveStationId`/`lastLeaveAt` (nullable), `lastCrewDockedAtMs`/`lastCrewPayoutAtMs` (nullable), legacy `crewPayoutSinceDock` (default false), `CrewMember.pendingStipendCredits` (default 0), `CrewMember.juryRigComponentTypes` (JSON, default `[]`), and the per-ship/station `CrewShoreLeave` cooldown table. They preserve existing rows. Standby/dismiss during an outstanding mission still return the phase-2 `409`; replacing that refusal with a morale cost awaits a separate decision.
 
 ### Crew loyalty (Factions stage F6)
 
@@ -898,7 +899,7 @@ The engine knows where a ship mines and what the ore is; this service owns the w
 
 A captain retires while docked with `POST /game/captain/retire`, and a successor takes the seat at Level 1 with no traits. Everything is in `src/config/captain.js` and `src/routes/game/captain-retirement.js`.
 
-**`RetiredCaptain`** is a new table (`npx prisma db push` creates it; the existing `Captain` columns for promoted crew were already there) and **nothing deletes a row** (`RETAIN_ALL_RETIRED_CAPTAINS`) but the account itself. It snapshots the captain as it left: name, origin and innate class, `finalLevel`, `finalXp`, `missionsCompleted`, `unlockedTraits`, `capstoneTraitId` (the Tier III trait held, if any), `factionStandingsSnapshot` `{ alpha, beta, gamma }`, `primaryFactionId` (the faction stood highest with, or `null` when none is above neutral), the station and system retired at, `assignmentStatus = "RETIRED_IDLE"` and a null `assignedSpaceshipId` (hooks for fleet features). Beyond the plan's columns it stores `receiptNonce`, unique per pilot, which keys retry safety (below). Standings themselves belong to the pilot and are not reset.
+**`RetiredCaptain`** is a new table (`pnpm exec prisma db push` creates it; the existing `Captain` columns for promoted crew were already there) and **nothing deletes a row** (`RETAIN_ALL_RETIRED_CAPTAINS`) but the account itself. It snapshots the captain as it left: name, origin and innate class, `finalLevel`, `finalXp`, `missionsCompleted`, `unlockedTraits`, `capstoneTraitId` (the Tier III trait held, if any), `factionStandingsSnapshot` `{ alpha, beta, gamma }`, `primaryFactionId` (the faction stood highest with, or `null` when none is above neutral), the station and system retired at, `assignmentStatus = "RETIRED_IDLE"` and a null `assignedSpaceshipId` (hooks for fleet features). Beyond the plan's columns it stores `receiptNonce`, unique per pilot, which keys retry safety (below). Standings themselves belong to the pilot and are not reset.
 
 | Level | Tier | Fee | Doctrine |
 |---|---|---|---|

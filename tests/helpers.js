@@ -17,7 +17,7 @@ if (!dbName.endsWith('_test')) {
 }
 
 // The env schema defaults NODE_ENV to production, which would hide the development-only routes
-// (POST /ship/dev/passengers) these tests exercise. CI sets it; a bare `npm test` must not differ.
+// (POST /ship/dev/passengers) these tests exercise. CI sets it; a bare `pnpm test` must not differ.
 process.env.NODE_ENV ||= 'test';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');

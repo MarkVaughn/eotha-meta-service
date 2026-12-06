@@ -22,7 +22,7 @@ if [ ! -d "$CONTRACTS" ]; then
 fi
 
 # Rebuild the generated TypeScript bindings from the .proto files.
-(cd "$CONTRACTS" && npm run generate)
+contracts_generate "$CONTRACTS"
 
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT

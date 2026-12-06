@@ -18,7 +18,7 @@ function readKey(dir, name) {
   } catch (err) {
     throw new Error(
       `Signing key ${path} could not be read (${err.code ?? err.message}). ` +
-      'Refusing to start without the shared Ed25519 keypair; run `npm run keys:generate` for local development.'
+      'Refusing to start without the shared Ed25519 keypair; run `pnpm run keys:generate` for local development.'
     );
   }
 }

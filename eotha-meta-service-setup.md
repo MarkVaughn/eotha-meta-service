@@ -361,7 +361,7 @@ To execute this service locally for rapid prototyping:
 
 1. **Install dependencies**:
    ```bash
-   npm install
+   pnpm install
    ```
 2. **Setup environment variables** (Create a `.env` in root):
    ```text
@@ -370,11 +370,11 @@ To execute this service locally for rapid prototyping:
    ```
 3. **Generate cryptographic keys**:
    ```bash
-   npm run keys:generate
+   pnpm run keys:generate
    ```
 4. **Boot the service in watch mode**:
    ```bash
-   npm run dev
+   pnpm run dev
    ```
 5. **Get Dev-Login Token**:
    Open a browser or terminal and hit `http://localhost:3000/auth/dev-login?callsign=Spectre`. It returns the WebSocket destination and signed JWT to feed immediately into your CLI client!
