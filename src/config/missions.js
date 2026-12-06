@@ -9,8 +9,8 @@ export const MAX_REWARD_CREDITS = 2_147_483_647; // Player.credits is a 32-bit I
 export const MAX_OFFER_FUTURE_SKEW_MS = 5_000;
 
 // Most missions of each type (the offer's `type`) a pilot may hold at once. The types are
-// independent, so a pilot may hold one passage, three research, one gather, one charting and one convoy
-// escort mission together.
+// independent, so a pilot may hold one passage, three research, one gather, one charting, one convoy
+// escort and one survivor passage mission together.
 // A held passage owns its own `required_berths` passengers; the passengers of an abandoned one stay
 // aboard as hostages until dropped (HOSTAGE_*), so a pilot may hold a passage beside them.
 export const MISSION_LIMITS = Object.freeze({
@@ -18,18 +18,27 @@ export const MISSION_LIMITS = Object.freeze({
   MISSION_TYPE_RESEARCH: 3,
   MISSION_TYPE_GATHER: 1,
   MISSION_TYPE_CHARTING: 1,
-  MISSION_TYPE_CONVOY_ESCORT: 1
+  MISSION_TYPE_CONVOY_ESCORT: 1,
+  MISSION_TYPE_RESCUE_PASSAGE: 1
 });
 
 // Whether a pilot holding `offers` may take one more of `type`. A type with no limit is never taken.
 export const underMissionLimit = (offers, type) =>
   offers.filter((offer) => offer.type === type).length < (MISSION_LIMITS[type] ?? 0);
 
+// A survivor passage (MISSION_TYPE_RESCUE_PASSAGE) is never on a dock's board: the engine signs it to the pilot
+// when a merchant they rescued can't be saved, and its origin is the wreck. It is accepted in flight, with no
+// docked receipt, only within RESCUE_PASSAGE_ACCEPT_WINDOW_MS of being offered; and as its origin is no dock,
+// no station lockout refuses it and no origin cooldown is checked or started for it.
+export const RESCUE_PASSAGE_ACCEPT_WINDOW_MS = 120_000;
+const ACCEPTED_IN_FLIGHT_TYPES = new Set(['MISSION_TYPE_RESCUE_PASSAGE']);
+export const isAcceptedInFlight = (type) => ACCEPTED_IN_FLIGHT_TYPES.has(type);
+
 // The most a claim may pay over its offer's signed reward, for a type whose early completion earns the
 // engine's speed bonus (a clean covert completion's clandestine bonus comes on top). A convoy escort has
-// none, as the convoy sets the pace, so its claim never pays more than the offer.
+// none, as the convoy sets the pace, and nor does a survivor passage, so their claims never pay more than the offer.
 export const SPEED_BONUS_MAX_MULTIPLIER = 1.25;
-const NO_SPEED_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT']);
+const NO_SPEED_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_RESCUE_PASSAGE']);
 export const hasSpeedBonus = (type) => !NO_SPEED_BONUS_TYPES.has(type);
 export const maxRewardCredits = (offer) =>
   Math.floor(offer.reward_credits * (hasSpeedBonus(offer.type) ? SPEED_BONUS_MAX_MULTIPLIER : 1));
@@ -46,13 +55,15 @@ export const lateCutoffMs = (deadlineMs, durationLimitMs) =>
 // cooldown it starts at the mission's origin, so accepting and abandoning cannot churn a dock's
 // board. A passage cancelled while docked at its origin (the passengers step back off) is the
 // administrative cancel; a passage abandoned anywhere else costs nothing here and starts no cooldown:
-// its passengers stay aboard as hostages and the penalty comes at the disembark (HOSTAGE_*).
+// its passengers stay aboard as hostages and the penalty comes at the disembark (HOSTAGE_*). A survivor
+// passage costs nothing to abandon anywhere: the survivors step off at the next dock, never as hostages.
 export const ABANDON_TERMS = Object.freeze({
   MISSION_TYPE_PASSAGE: Object.freeze({ reputation: -2, cooldownMs: 5 * 60 * 1000 }),
   MISSION_TYPE_RESEARCH: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
   MISSION_TYPE_GATHER: Object.freeze({ reputation: -10, cooldownMs: 20 * 60 * 1000 }),
   MISSION_TYPE_CHARTING: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
-  MISSION_TYPE_CONVOY_ESCORT: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 })
+  MISSION_TYPE_CONVOY_ESCORT: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
+  MISSION_TYPE_RESCUE_PASSAGE: Object.freeze({ reputation: 0, cooldownMs: 0 })
 });
 
 // The hostage state of a passage abandoned away from its origin. The pilot disembarks the passengers
