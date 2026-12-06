@@ -86,8 +86,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # GENERATE_KEYS=0: the image carries no private key. Mount keys/private.pem and keys/public.pem (or set
-      # KEYS_DIR) at run time. The Dockerfile fails the build if the Prisma query engine for the platform
-      # (linux-arm64-openssl-3.0.x on arm64) is missing.
+      # KEYS_DIR) at run time. The Dockerfile fails the build if the image could not start or migrate (see the
+      # check in the Dockerfile).
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

@@ -56,6 +56,6 @@ step "test database guard" require_test_database
 step "contract drift (vendored vs eotha-contracts)" bash scripts/check-contract-drift.sh
 step "build (prisma generate)" pnpm run build
 step "prisma migrate deploy" pnpm exec prisma migrate deploy
-step "schema drift check" pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+step "schema drift check" pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 step "test suite (pnpm test)" pnpm test
 echo "check passed"

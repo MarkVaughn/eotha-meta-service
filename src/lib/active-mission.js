@@ -2,8 +2,8 @@ import {
   MISSION_ARCHETYPES, MISSION_TYPES, MISSION_VISIBILITIES, isCovert, isLegacyRow, missionEnum
 } from './mission-offer.js';
 
-// JSONB may round doubles by an ulp. The original signed coordinates are kept as text beside
-// the offer and restored before either an API response or a JWT is built.
+// Rows written under Prisma 6 can hold JSON numbers an ulp off. The original signed coordinates are
+// kept as text beside the offer and restored before either an API response or a JWT is built.
 export function fromStoredOffer(stored) {
   const { exact_destination: exact, exact_source: source, ...offer } = stored;
   if (Array.isArray(exact)) {

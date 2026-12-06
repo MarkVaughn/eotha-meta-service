@@ -1,5 +1,7 @@
 # Eotha: `eotha-meta-service` Bootstrap & Architecture Guide
 
+> **Historical bootstrap guide.** It predates Prisma 7: the Prisma `^6` dependencies and `url = env("DATABASE_URL")` in `schema.prisma` shown below are no longer valid. For current setup, see [README.md](README.md).
+
 This document outlines the step-by-step setup and implementation of the **Eotha Meta-Game Service** (`eotha-meta-service`). Built on **Node.js 24 (ESM)**, **Fastify**, and **Prisma (PostgreSQL/PostGIS)**, this service is responsible for user registration, space harbor base persistence [2], game session instantiation, and signing asymmetric cryptographic JWT tokens (using Ed25519) that the Rust-based Real-Time Simulation Engine (RTSE) verifies in-memory [3].
 
 ---

@@ -27,6 +27,7 @@ eotha-meta-service/
 ├── keys/
 │   ├── private.pem             # Ed25519 Private Key (gitignored)
 │   └── public.pem              # Public Key (shared with Rust RTSE)
+├── prisma.config.js            # Prisma CLI configuration: schema, migrations and the DATABASE_URL to migrate
 ├── prisma/
 │   ├── schema.prisma           # Database schema (PostgreSQL + PostGIS)
 │   ├── migrations/             # Baseline migration (full schema as of the customs release) plus the additive migrations after it
@@ -85,7 +86,7 @@ eotha-meta-service/
 │   │   ├── claim-key.js        # Decorates the claim verification key, requireClaimKey preHandler
 │   │   ├── identity.js         # Wires Better Auth and refresh tokens into Fastify
 │   │   ├── intel.js            # Decorates the voucher signing key
-│   │   ├── prisma.js           # Prisma client lifecycle plugin
+│   │   ├── prisma.js           # Prisma client lifecycle plugin (node-postgres driver adapter)
 │   │   └── security.js         # JWT plugin (Ed25519 / EdDSA), JWKS, key derivation
 │   ├── routes/
 │   │   ├── jwks.js             # GET /.well-known/jwks.json
@@ -173,6 +174,8 @@ HOST="0.0.0.0"
 # INTEL_VOUCHER_KEY_ID=eotha-meta-service-voucher-v1
 ```
 
+The service and the Prisma CLI (through `prisma.config.js`) both read `DATABASE_URL` from the environment or `.env`. Prisma 7 connects through node-postgres (`@prisma/adapter-pg`), not a Rust query engine. The service still honours the URL's `schema` (default `public`) and `connection_limit` (unset, the pool holds up to 10 connections), and keeps the engine's 5 s connect timeout and 300 s idle lifetime. Other Prisma 6 URL parameters such as `pool_timeout`, `connect_timeout` or `pgbouncer` have no effect, and `sslmode` follows node-postgres semantics.
+
 ### 4. Generate Asymmetric Cryptographic Keys
 Generate the Ed25519 keypair inside `./keys/`:
 ```bash
@@ -213,7 +216,7 @@ pnpm test
 ```bash
 pnpm exec prisma migrate deploy
 ```
-`pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code` exits 0 when the database matches `schema.prisma`.
+`pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` exits 0 when the database matches `schema.prisma`.
 
 **An environment already built with `prisma db push`** has tables but no migration history, so `migrate deploy` would try to create them again. Tell Prisma which migrations the database already contains, then deploy the rest. A migration counts as contained when the database already has everything it adds (its tables and columns), whichever release created it. List them with `pnpm exec prisma migrate status` and compare against the migration SQL.
 
@@ -222,13 +225,13 @@ pnpm exec prisma migrate deploy
   for dir in prisma/migrations/*/; do
     pnpm exec prisma migrate resolve --applied "$(basename "$dir")"
   done
-  pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code   # expect no difference
+  pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code   # expect no difference
   ```
 - **Database from an older release** (it stops before some of the later migrations). Mark the baseline and every later migration it already contains as applied, then `pnpm exec prisma migrate deploy` applies the remainder in order. For a database from before the customs release that is only `pnpm exec prisma migrate resolve --applied 20261027000000_baseline`.
 
 **Do not let `20261030000000_penalty_delivery_authority` run over a database that already has `Player.authorityRevision`.** Its table and column changes are guarded and harmless to repeat, but its backfill is not: it sets `authorityRevision = 1` and `authorityNotBeforeMs` to the current time for every pilot that has a customs seizure, mining violation or station lockout, or a customs flag. On a database that already carries authority state this lowers revisions already issued and invalidates those pilots' unexpired access tokens. The backfill is intended only for the one-time move from a database without authority columns, where it fences existing penalised pilots at revision 1 and logs them out of old tokens. Check first with `SELECT 1 FROM information_schema.columns WHERE table_name = 'Player' AND column_name = 'authorityRevision';` and mark the migration applied if a row comes back.
 
-Never edit an applied migration; add a new one with `pnpm exec prisma migrate dev`.
+Never edit an applied migration; add a new one with `pnpm exec prisma migrate dev`. Since Prisma 7 neither `migrate dev` nor `db push` regenerates the client, so run `pnpm run build` after a schema change.
 
 ### Release image
 Pushing a release (checkpoint) tag, CalVer `YYYYMMDD` or `YYYYMMDD.N` such as `20261115` or `20261115.1`, runs `.github/workflows/release-image.yml`. It builds the `Dockerfile` for `linux/arm64` (the Hetzner demo server; built under QEMU) and `linux/amd64`, and pushes the **private** image `ghcr.io/markvaughn/eotha-meta-service:<tag>`, tagged with exactly the release tag and never `latest`, so the tag of the code is the tag of the running image. It runs only on tag pushes (and a manual run that names an existing tag), authenticates with the repository's `GITHUB_TOKEN` (`packages: write`), and needs no personal access token. Keep the package private (the first publish creates it that way) and let the demo server pull it with a token that has `read:packages`.
@@ -237,7 +240,7 @@ The image has no private key: the workflow builds with `GENERATE_KEYS=0` (a plai
 ```bash
 docker run --rm -e DATABASE_URL ghcr.io/markvaughn/eotha-meta-service:<tag> pnpm exec prisma migrate deploy
 ```
-The build fails if the Prisma query engine for the platform (`linux-arm64-openssl-3.0.x` on arm64) is missing.
+The build fails if the generated Prisma Client (with its WebAssembly query compiler) or the Prisma schema engine for the platform (`linux-arm64-openssl-3.0.x` on arm64), which `migrate deploy` runs, is missing.
 
 ---
 
@@ -430,7 +433,7 @@ The engine is the only source of world data, so it alone decides which docks off
 
 It then stores the offer (`accepted_at_ms` is never earlier than `offered_at_ms`) and boards its passengers. The offer is proto-JSON: snake_case fields, `type` as its enum name, `signature` as standard base64; zero-valued fields may be omitted and 64-bit integers may be strings. Fields the engine did not sign are dropped.
 
-The engine verifies its own signature again when the pilot claims the mission, so `GET /game/missions/active` hands the offer back bit-exact. The JSON column moves some doubles by an ulp, so the coordinates are also stored as text (`exact_destination`) and restored from it.
+The engine verifies its own signature again when the pilot claims the mission, so `GET /game/missions/active` hands the offer back bit-exact. The coordinates are also stored as text (`exact_destination`) and restored from it, because rows written under Prisma 6 can hold JSON numbers an ulp off.
 
 A **gather** offer (`MISSION_TYPE_GATHER`: deliver a quantity of a rare ore to another dock) carries eight more signed fields, `resource_type`, `min_grade`, `quantity_m3`, `source_body_id`, `source_system_h3`, `source_node_h3`, `source_lat` and `source_lng`, appended to the payload for that type only; passage and research payloads are unchanged. The source coordinates are stored as text too (`exact_source`) and restored like the destination's. An offer of that type missing one of them never verifies.
 
@@ -520,7 +523,7 @@ The types are independent, so one passage, three research, one gather, one chart
 
 A database created while a pilot could hold only one mission (`PlayerMission.playerId` unique) needs one step before `db push`, which would otherwise refuse to add the (player, mission) unique index without `--accept-data-loss`:
 ```bash
-pnpm exec prisma db execute --file prisma/sql/player-mission-list.sql --schema prisma/schema.prisma
+pnpm exec prisma db execute --file prisma/sql/player-mission-list.sql
 pnpm exec prisma db push
 ```
 The script adds that index, which the existing rows (one per player) already satisfy, so `db push` only drops the old one and every row is kept. It is safe to run again and does nothing on a database without the table.

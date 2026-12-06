@@ -1,8 +1,10 @@
+// The connection URL (DATABASE_URL) is set in prisma.config.js for the CLI and in src/plugins/prisma.js for the client.
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
+// prisma-client-js still generates plain JavaScript into node_modules/.prisma/client, imported as `@prisma/client`, so
+// the service keeps running from source with plain node. Prisma 7's `prisma-client` generator emits TypeScript only.
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = ["postgresqlExtensions"]
