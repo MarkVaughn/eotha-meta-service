@@ -67,11 +67,14 @@ export function createGoogleSignIn({ prisma, auth, publicBaseUrl }) {
   const doneUrl = `${authBaseUrl(publicBaseUrl)}/google/done`;
   const contextPromise = auth.$context;
 
-  const callbackUrls = ({ returnTo, linkPlayerId }) => {
+  const callbackUrls = ({ returnTo, linkPlayerId, linkSessionId }) => {
     const done = new URL(doneUrl);
     done.searchParams.set('r', returnTo);
     const errorURL = done.toString();
-    if (linkPlayerId) done.searchParams.set('l', linkPlayerId);
+    if (linkPlayerId) {
+      done.searchParams.set('l', linkPlayerId);
+      done.searchParams.set('s', linkSessionId);
+    }
     const callbackURL = done.toString();
     done.searchParams.set('n', '1');
     return { callbackURL, errorCallbackURL: errorURL, newUserCallbackURL: linkPlayerId ? callbackURL : done.toString() };
@@ -81,8 +84,6 @@ export function createGoogleSignIn({ prisma, auth, publicBaseUrl }) {
   async function start({ returnTo, linkPlayerId }) {
     const target = safeReturnTo(returnTo, origin);
     if (target === null) throw new GoogleSignInError(400, 'invalid_return_to');
-    const urls = callbackUrls({ returnTo: target, linkPlayerId });
-
     let response;
     if (linkPlayerId) {
       // Better Auth links to the player of a session, and the browser holds none (the game's access
@@ -90,6 +91,7 @@ export function createGoogleSignIn({ prisma, auth, publicBaseUrl }) {
       // re-checks it when Google returns, so it stays until the callback removes it.
       const context = await contextPromise;
       const session = await context.internalAdapter.createSession(linkPlayerId, true);
+      const urls = callbackUrls({ returnTo: target, linkPlayerId, linkSessionId: session.id });
       const headers = new Headers({
         cookie: `${context.authCookies.sessionToken.name}=${signedCookieValue(session.token, context.secret)}`
       });
@@ -97,6 +99,7 @@ export function createGoogleSignIn({ prisma, auth, publicBaseUrl }) {
         body: { provider: 'google', disableRedirect: true, ...urls }, headers, asResponse: true
       });
     } else {
+      const urls = callbackUrls({ returnTo: target });
       response = await auth.api.signInSocial({
         body: { provider: 'google', disableRedirect: true, ...urls }, headers: new Headers(), asResponse: true
       });
@@ -170,7 +173,7 @@ export function createGoogleSignIn({ prisma, auth, publicBaseUrl }) {
     let playerId = done.searchParams.get('l');
     if (playerId) {
       // Drops the link session `start` made; the game's own login begins at the exchange.
-      await prisma.authSession.deleteMany({ where: { userId: playerId } });
+      await prisma.authSession.deleteMany({ where: { id: done.searchParams.get('s') ?? '', userId: playerId } });
     } else {
       const sessionToken = sessionCookie && decodeURIComponent(sessionCookie.split(';')[0].slice(sessionCookieName.length + 1)).split('.')[0];
       const session = sessionToken && await prisma.authSession.findUnique({ where: { token: sessionToken } });
