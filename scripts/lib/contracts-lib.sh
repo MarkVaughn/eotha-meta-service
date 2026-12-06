@@ -25,6 +25,16 @@ contracts_penalty_closure() {
   printf '%s\n%s\n' "$penalty" "$ship_state" | LC_ALL=C sort -u
 }
 
+# contracts_install <contracts-src-dir>: install the contracts repo's dependencies with pnpm (it may not have a pnpm-lock.yaml yet; pnpm imports package-lock.json).
+contracts_install() {
+  (cd "$1" && pnpm install --no-frozen-lockfile --config.dangerouslyAllowAllBuilds=true --reporter=silent)
+}
+
+# contracts_generate <contracts-src-dir>: run the contracts repo's `generate` script with pnpm.
+contracts_generate() {
+  (cd "$1" && pnpm run generate)
+}
+
 # contracts_compile <contracts-src-dir> <out-dir>: compile every gen/ts/eotha binding to ESM with ".js"
 # import specifiers. --noCheck: the generated code has Node-typing errors under bare tsc
 # (Buffer/globalThis) but emits valid JS.
