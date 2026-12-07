@@ -942,6 +942,22 @@ describe('quirk reactions to a fight', () => {
     assert.equal((await crewRow(book.id)).morale, 62);
   });
 
+  test('a member the attack on a harmless ship leaves resigned gains nothing back from the fight', async () => {
+    const pilot = await newPilot('Walkout');
+    const spartan = await addCrew(pilot, { crewClass: 'PILOT', quirkId: SPARTAN, morale: 2 });
+    const loyalist = await addCrew(pilot, { crewClass: 'SCIENCE', quirkId: LOYALIST, homeFactionId: 'alpha', morale: 5 });
+    const body = await settled(pilot, combatClaim(pilot, {
+      primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta', hullEndPct: 40
+    }));
+    for (const [{ id }, before] of [[spartan, 2], [loyalist, 5]]) {
+      assert.equal((await crewRow(id)).morale, 0);
+      const update = body.crewUpdates.find((u) => u.crewId === id);
+      assert.equal(update.morale, 0);
+      assert.equal(update.civilianAttackLoss, before);
+      assert.equal(update.quirkEffects, undefined);
+    }
+  });
+
   test('a reaction comes on top of a defeat\'s morale shock', async () => {
     const pilot = await newPilot('Shocked');
     const loyalist = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: LOYALIST, homeFactionId: 'alpha', morale: 70 });

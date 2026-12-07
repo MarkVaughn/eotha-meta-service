@@ -635,7 +635,8 @@ async function applyMoraleReactions(tx, ship, claim) {
     const { civilianAttackLoss, quirkEffects } = combatMoraleReactions(member, claim);
     if (civilianAttackLoss === 0 && quirkEffects.length === 0) continue;
     const afterAttack = civilianAttackLoss > 0 ? moraleAfterLoss(member, civilianAttackLoss, ship.traits) : member.morale;
-    const morale = quirkEffects.reduce((current, { moraleGain, moraleLoss }) => (moraleGain
+    const applied = afterAttack > 0 ? quirkEffects : [];
+    const morale = applied.reduce((current, { moraleGain, moraleLoss }) => (moraleGain
       ? moraleAfterGain({ ...member, morale: current }, moraleGain)
       : moraleAfterLoss({ ...member, morale: current }, moraleLoss, ship.traits)), afterAttack);
     if (morale !== member.morale) await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
@@ -645,7 +646,7 @@ async function applyMoraleReactions(tx, ship, claim) {
       moraleBefore: member.morale,
       morale,
       civilianAttackLoss: member.morale - afterAttack,
-      quirkEffects
+      quirkEffects: applied
     });
   }
   return effects;
