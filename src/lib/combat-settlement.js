@@ -1,5 +1,5 @@
-// Combat settlement (eotha-contracts 1.33.0, design 7 and 8.4): what this service does with the engine's signed
-// `CombatOutcomeClaim`. The claim reaches it on two paths, the engine's own penalty delivery
+// Combat settlement (eotha-contracts 1.33.0, a defeat's fine_credits 1.36.0; design 7 and 8.4): what this service
+// does with the engine's signed `CombatOutcomeClaim`. The claim reaches it on two paths, the engine's own penalty delivery
 // (PENALTY_KIND_COMBAT_OUTCOME, POST /internal/v1/rtse/penalty-events) and the client's relay (POST /game/combat/settle),
 // and settleCombatOutcome is the one transaction both share: whichever arrives first commits every effect, keyed by the
 // claim's nonce in CombatLedger, and the other is answered with what that commit recorded.
@@ -107,7 +107,8 @@ const bytes16 = (value, field) => {
 /**
  * The canonical bytes the engine signs under EOTHA_COMBAT_OUTCOME_V1 (eotha-contracts `simulation.proto`
  * CombatOutcomeClaim, and the fixed vectors of `scripts/check-combat-outcome-vector.js`). `claim` is in the form
- * claimFromProto and claimFromJson return. Throws on a malformed field; verifyCombatOutcomeClaim never does.
+ * claimFromProto and claimFromJson return. A non-zero fine_credits (1.36.0) is signed as a suffix after the nonce, so a
+ * claim without a fine signs as it did before. Throws on a malformed field; verifyCombatOutcomeClaim never does.
  */
 export function canonicalCombatOutcomePayload(claim) {
   return Buffer.concat([
@@ -141,7 +142,8 @@ export function canonicalCombatOutcomePayload(claim) {
     lenPrefixed(claim.bountyMissionId),
     u32(claim.restoreDurationMs),
     u64(claim.completedAtMs),
-    bytes16(claim.nonce, 'nonce')
+    bytes16(claim.nonce, 'nonce'),
+    ...(claim.fineCredits ? [u32(claim.fineCredits)] : [])
   ]);
 }
 
@@ -158,8 +160,8 @@ export function verifyCombatOutcomeClaim(claim, publicKey) {
 /**
  * Why `claim` can never be settled at `nowMs`, or null: the verifier rules of the contract (a 16-byte combat_id and
  * nonce, a known outcome, hull_end_pct at most 100, restore_duration_ms in 90000..=600000 on DEFEAT_DISABLED and 0
- * otherwise), at most one wear entry per known component type, each at most 100 points, and an end no further ahead of
- * this service's clock than COMBAT_CLAIM_MAX_FUTURE_SKEW_MS.
+ * otherwise), fine_credits 0 on any outcome but DEFEAT_DISABLED, at most one wear entry per known component type, each
+ * at most 100 points, and an end no further ahead of this service's clock than COMBAT_CLAIM_MAX_FUTURE_SKEW_MS.
  */
 export function combatClaimProblem(claim, nowMs) {
   if (claim.combatId.length !== 16) return 'combat_id is not 16 bytes';
@@ -172,6 +174,8 @@ export function combatClaimProblem(claim, nowMs) {
     }
   } else if (claim.restoreDurationMs !== 0) {
     return 'restore_duration_ms is set on an outcome other than a defeat';
+  } else if (claim.fineCredits !== 0) {
+    return 'fine_credits is set on an outcome other than a defeat';
   }
   const types = claim.componentWear.map((wear) => wear.componentType);
   if (types.some((type) => !COMPONENT_TYPE_KEYS[type]) || new Set(types).size !== types.length) {
@@ -216,7 +220,8 @@ export function claimFromProto(message) {
     restoreDurationMs: message.restoreDurationMs,
     completedAtMs,
     nonce: Buffer.from(message.nonce),
-    signature: Buffer.from(message.signature)
+    signature: Buffer.from(message.signature),
+    fineCredits: message.fineCredits ?? 0
   };
 }
 
@@ -312,7 +317,8 @@ export function claimFromJson(raw) {
       restoreDurationMs: jsonUint(claim.restoreDurationMs),
       completedAtMs: jsonUint(claim.completedAtMs, Number.MAX_SAFE_INTEGER),
       nonce: jsonBytes(claim.nonce),
-      signature: jsonBytes(claim.signature)
+      signature: jsonBytes(claim.signature),
+      fineCredits: jsonUint(claim.fineCredits)
     };
   } catch (err) {
     if (err instanceof Malformed) return null;
@@ -518,6 +524,9 @@ async function applyDefeatMoraleShock(tx, ship, nowMs) {
  * reconnect, an engine restart or a reissued token resumes the same countdown. Of two defeats the later one
  * (completed_at_ms) governs what is stored, so an old claim settling late cannot overwrite a newer countdown.
  *
+ * The tow is decided from penalty_credits alone. A defeat's fine (fine_credits) is not charged here: applyCombatOutcome
+ * takes it afterwards, out of what is left.
+ *
  * Returns `{ recoveryMode, settledLate, towFeeCredits, enginesOfflineStartedAtMs, enginesOfflineUntilMs, moraleShock }`,
  * the engines-offline times 0 for a towed ship.
  */
@@ -657,6 +666,10 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   const penaltyCreditsCharged = defeat
     ? defeat.towFeeCredits
     : (claim.penaltyCredits > 0 ? await takeCredits(tx, playerId, claim.penaltyCredits) : 0);
+  // A defeat's fine (fine_credits, 1.36.0) comes after the tow decision, out of whatever balance is left, towed or not
+  // and settled late or not; never beyond the balance, so never a debt. combatClaimProblem refuses one on any other
+  // outcome.
+  const fineCreditsCharged = defeat && claim.fineCredits > 0 ? await takeCredits(tx, playerId, claim.fineCredits) : 0;
 
   const reactions = await applyQuirkReactions(tx, ship, claim);
 
@@ -684,6 +697,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     netCredits,
     crewPayouts: payout.crewPayouts,
     penaltyCreditsCharged,
+    fineCreditsCharged,
     captainXp: captain.xpGained,
     captainLevel: captain.currentLevel,
     reputation,
