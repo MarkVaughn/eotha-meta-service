@@ -218,6 +218,19 @@ export const PERFECTIONIST_DISENGAGE_MORALE_LOSS = 6;
 // include both rivals), gains this much standing with the faction whose colors it flies.
 export const PRIVATEERING_STANDING_GAIN = 10;
 
+// Crimes (design 6, phase 2B): a pilot who attacks a merchant, a mining barge or a Sentinel in a faction's space is
+// punished by the faction whose standing the claim changes (rep_target_faction, the faction controlling the system),
+// on top of that standing change. Only a great faction (alpha, beta, gamma) punishes; a claim naming no great faction
+// imposes neither of these.
+// - station_lockout_min: the faction's stations refuse the pilot docking for that many minutes from the end of the
+//   fight (completed_at_ms). The claim names no station and this service keeps no map of the stations of a system, so
+//   the lockout is the faction's, carried as a faction lockout in the signed enforcement projection that the engine
+//   checks at every one of its docks.
+// - issue_customs_citation: a customs citation by the faction for COMBAT_CITATION_MS from the end of the fight, as a
+//   filled mining Patrol Alert issues one: every docking at the faction's stations is inspected while it runs.
+// Both are counted from the end of the fight, so a late settlement can neither extend nor revive them.
+export const COMBAT_CITATION_MS = 60 * 60_000;
+
 // Bounds on a relayed claim's lists and strings, far above anything the engine signs.
 export const COMBAT_CLAIM_MAX_LIST = 64;
 export const COMBAT_CLAIM_MAX_STRING = 256;

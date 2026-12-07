@@ -64,6 +64,26 @@ export async function settleCustomsSeizure({ prisma, fastify, playerId, claim, n
   }));
 }
 
+/**
+ * Inside `tx`, holding the pilot's lock: the session token's customs citation (Player.customsFlaggedUntil and
+ * customsFlaggedFactionId) for a citation by `factionId` running until `flaggedUntilMs`. One already over at `nowMs`
+ * changes nothing; one that overlaps a running citation keeps the later end, and a running citation by another faction
+ * makes the flag cite the pilot with every faction (a null faction). The signed enforcement projection lists each
+ * citation by itself; this is the single flag the token carries.
+ */
+export async function flagForCustoms(tx, playerId, factionId, flaggedUntilMs, nowMs) {
+  if (flaggedUntilMs <= nowMs) return;
+  const current = await tx.player.findUnique({ where: { id: playerId }, select: { customsFlaggedUntil: true, customsFlaggedFactionId: true } });
+  const currentUntilMs = current?.customsFlaggedUntil?.getTime() ?? 0;
+  const running = currentUntilMs > nowMs;
+  const nextUntilMs = Math.max(flaggedUntilMs, currentUntilMs);
+  const flaggedFactionId = running && current.customsFlaggedFactionId !== factionId ? null : factionId;
+  await tx.player.update({
+    where: { id: playerId },
+    data: { customsFlaggedFactionId: flaggedFactionId, customsFlaggedUntil: new Date(nextUntilMs) }
+  });
+}
+
 /** Shared mining-violation settlement for the public compatibility relay and the private consumer. */
 export async function settleMiningViolation({ prisma, fastify, playerId, notice, nowMs = Date.now() }) {
   return retryOnUniqueViolation(() => prisma.$transaction(async (tx) => {
@@ -78,21 +98,11 @@ export async function settleMiningViolation({ prisma, fastify, playerId, notice,
     const factionId = notice.controllingFactionId;
     const before = ship.factions[factionId];
     const after = await adjustReputation(tx, playerId, factionId, MINING_VIOLATION_REPUTATION, { reason: LEDGER_REASONS.MINING_VIOLATION });
-    const current = await tx.player.findUnique({ where: { id: playerId }, select: { customsFlaggedUntil: true, customsFlaggedFactionId: true } });
     // A citation starts when the engine observed the violation, never when a queued delivery
     // happens to arrive. That makes delayed facts unable to extend or resurrect a penalty.
     const flaggedUntilMs = Number(notice.issuedAtMs) + CUSTOMS_FLAG_MS;
     const flaggedUntil = new Date(flaggedUntilMs);
-    const currentUntilMs = current?.customsFlaggedUntil?.getTime() ?? 0;
-    if (flaggedUntilMs > nowMs) {
-      const running = currentUntilMs > nowMs;
-      const nextUntilMs = Math.max(flaggedUntilMs, currentUntilMs);
-      const flaggedFactionId = running && current.customsFlaggedFactionId !== factionId ? null : factionId;
-      await tx.player.update({
-        where: { id: playerId },
-        data: { customsFlaggedFactionId: flaggedFactionId, customsFlaggedUntil: new Date(nextUntilMs) }
-      });
-    }
+    await flagForCustoms(tx, playerId, factionId, flaggedUntilMs, nowMs);
     const row = await tx.miningViolation.create({
       data: {
         playerId, nonce, systemH3: notice.systemH3, factionId, issuedAtMs: BigInt(notice.issuedAtMs),

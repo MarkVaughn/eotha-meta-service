@@ -9,6 +9,7 @@
 import { verify } from 'node:crypto';
 import {
   BY_THE_BOOK_PIRACY_MORALE_LOSS,
+  COMBAT_CITATION_MS,
   COMBAT_CLAIM_MAX_FUTURE_SKEW_MS,
   COMBAT_CLAIM_MAX_LIST,
   COMBAT_CLAIM_MAX_STRING,
@@ -54,6 +55,7 @@ import {
 import { takeCredits } from './customs.js';
 import { isTraumatized } from './infirmary.js';
 import {
+  flagForCustoms,
   lockedShipForPlayer,
   projectionForDuplicate,
   recordAuthorityUpdate,
@@ -398,6 +400,45 @@ export const isContestedBorder = (territory) =>
   Boolean(territory) && territory.controllingFactionId === ''
   && RIVALS.some((pair) => pair.every((factionId) => territory.neighborFactionIds.includes(factionId)));
 
+/**
+ * The faction that punishes the crime `claim` signs (station_lockout_min, issue_customs_citation; see
+ * COMBAT_CITATION_MS in src/config/combat.js), or null: the great faction the claim's standing change names
+ * (rep_target_faction). Null too for a claim that signs no crime.
+ */
+export const crimeFaction = (claim) =>
+  ((claim.stationLockoutMin > 0 || claim.issueCustomsCitation) && FACTION_IDS.includes(claim.repTargetFaction)
+    ? claim.repTargetFaction
+    : null);
+
+/**
+ * The crime `claim` signs, as this service imposes it: `{ factionId, lockoutUntilMs, citationIssuedAtMs,
+ * citationUntilMs }`, each time 0 for what the claim does not impose, `factionId` null when no great faction punishes
+ * it (crimeFaction), and null for a claim that signs no crime. Every time runs from the end of the fight.
+ */
+export function combatCrime(claim) {
+  if (claim.stationLockoutMin === 0 && !claim.issueCustomsCitation) return null;
+  const factionId = crimeFaction(claim);
+  if (!factionId) return { factionId: null, lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 };
+  return {
+    factionId,
+    lockoutUntilMs: claim.stationLockoutMin > 0 ? claim.completedAtMs + claim.stationLockoutMin * 60_000 : 0,
+    citationIssuedAtMs: claim.issueCustomsCitation ? claim.completedAtMs : 0,
+    citationUntilMs: claim.issueCustomsCitation ? claim.completedAtMs + COMBAT_CITATION_MS : 0
+  };
+}
+
+/**
+ * The CombatLedger columns that keep a settled claim's crime (`crime`, as combatCrime returns it) for the signed
+ * enforcement projection (src/lib/enforcement-projection.js): every column null when it imposes nothing.
+ */
+export const crimeLedgerColumns = (crime) => ({
+  lockoutFactionId: crime?.lockoutUntilMs ? crime.factionId : null,
+  lockoutUntil: crime?.lockoutUntilMs ? new Date(crime.lockoutUntilMs) : null,
+  citationFactionId: crime?.citationUntilMs ? crime.factionId : null,
+  citationIssuedAtMs: crime?.citationUntilMs ? BigInt(crime.citationIssuedAtMs) : null,
+  citationUntil: crime?.citationUntilMs ? new Date(crime.citationUntilMs) : null
+});
+
 const refusal = (status, error, code) => ({ status, body: { error, code } });
 const PILOT_NOT_FOUND = refusal(404, 'Pilot does not exist.', 'pilot_not_found');
 const NONCE_CONFLICT = refusal(409, 'This claim\'s nonce already settled another pilot\'s fight.', 'combat_nonce_conflict');
@@ -575,8 +616,8 @@ function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
 //
 // `contested` is whether the fight was in a contested border system, for war privateering (applyPrivateering).
 //
-// Not applied: station_lockout_min and issue_customs_citation. A lockout is held per station and the claim names
-// none, and no engine of this phase signs either (crimes against merchants arrive with a later phase).
+// A crime the claim signs (combatCrime) is kept on the CombatLedger row settleCombatOutcome writes, which the signed
+// enforcement projection reads; here only its customs citation also flags the session token (flagForCustoms).
 async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested }) {
   // The pay first, so a defeat that also earned siege relief can pay its tow out of it.
   const payroll = await payrollCrewOf(tx, playerId, ship);
@@ -619,6 +660,9 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
 
   const reactions = await applyQuirkReactions(tx, ship, claim);
 
+  const crime = combatCrime(claim);
+  if (crime?.citationUntilMs) await flagForCustoms(tx, playerId, crime.factionId, crime.citationUntilMs, nowMs);
+
   const crewUpdates = crewUpdatesOf(
     { duty: duty.effects, traumas, moraleShock: defeat?.moraleShock ?? [], reactions },
     await activeCrewOf(tx, ship.id)
@@ -644,6 +688,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     captainLevel: captain.currentLevel,
     reputation,
     privateering,
+    crime,
     componentHealth,
     crewUpdates
   };
@@ -699,6 +744,7 @@ export async function settleCombatOutcome({ prisma, fastify, playerId, claim, no
         outcome: claim.outcome,
         settledAt: new Date(settledAtMs),
         enginesOfflineUntilMs: BigInt(summary.enginesOfflineUntilMs),
+        ...crimeLedgerColumns(summary.crime),
         summaryJson: summary
       }
     });

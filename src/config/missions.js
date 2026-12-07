@@ -44,12 +44,22 @@ export const isArmed = (attributes) => attributes.weapon_dps > 0;
 
 // The most a claim may pay over its offer's signed reward, for a type whose early completion earns the
 // engine's speed bonus (a clean covert completion's clandestine bonus comes on top). A convoy escort has
-// none, as the convoy sets the pace, and nor does a survivor passage, so their claims never pay more than the offer.
+// none, as the convoy sets the pace, and nor does a survivor passage.
 export const SPEED_BONUS_MAX_MULTIPLIER = 1.25;
 const NO_SPEED_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_RESCUE_PASSAGE']);
 export const hasSpeedBonus = (type) => !NO_SPEED_BONUS_TYPES.has(type);
-export const maxRewardCredits = (offer) =>
-  Math.floor(offer.reward_credits * (hasSpeedBonus(offer.type) ? SPEED_BONUS_MAX_MULTIPLIER : 1));
+// A convoy escort whose pilot beat off a pirate ambush on the route (combat design 5, phase 2B) is paid a bonus on
+// top of the offer: the engine signs the escort's claim at up to this multiple of the offered reward. It is the
+// engine's to grant (behind its own escort-ambush switch), so this service only lets a signed claim be paid that
+// much; a claim above it is refused like any other overpaid claim. A survivor passage never pays above its offer.
+export const ESCORT_AMBUSH_BONUS_MAX_MULTIPLIER = 1.25;
+const ESCORT_AMBUSH_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT']);
+export const hasEscortAmbushBonus = (type) => ESCORT_AMBUSH_BONUS_TYPES.has(type);
+const maxRewardMultiplier = (type) => {
+  if (hasSpeedBonus(type)) return SPEED_BONUS_MAX_MULTIPLIER;
+  return hasEscortAmbushBonus(type) ? ESCORT_AMBUSH_BONUS_MAX_MULTIPLIER : 1;
+};
+export const maxRewardCredits = (offer) => Math.floor(offer.reward_credits * maxRewardMultiplier(offer.type));
 
 // A claim completed after its deadline is still paid, with the pay and reputation the engine decayed
 // and signed, up to this much later: min(3 x the offer's duration limit, 24 h). Beyond it the mission

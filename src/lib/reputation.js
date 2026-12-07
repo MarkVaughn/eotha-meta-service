@@ -179,9 +179,9 @@ export async function standingsOf(db, playerId) {
 // three factions and the faction whose colors it flies (or null), plus what the engine enforces without asking us:
 // - `mining_permits`: the unexpired mining permits, `{ [system_h3]: expires_at_ms }`;
 // - `active_lockouts`: the stations whose customs lockout of the pilot still runs, as lowercase station ids;
-// - `customs_flagged_until_ms` and `customs_flagged_faction_id`: while a mining violation has the transponder flagged,
-//   when the flag ends (else 0) and the faction whose docks inspect the pilot for certain; the faction is left out
-//   when two factions have cited the pilot inside the hour, which the engine reads as every faction.
+// - `customs_flagged_until_ms` and `customs_flagged_faction_id`: while a mining violation or a combat crime has the
+//   transponder flagged, when the flag ends (else 0) and the faction whose docks inspect the pilot for certain; the
+//   faction is left out when two factions' citations overlap, which the engine reads as every faction.
 // All three are read as of `nowMs`; the permits carry their own expiry and the flag its end, so a token outlives
 // them harmlessly, but a lockout that ends first stays listed until the token is next reissued.
 export async function factionsClaim(db, playerId, nowMs = Date.now()) {
