@@ -879,8 +879,9 @@ export default async function missionsRoutes(fastify) {
 
   // The engine's `CustomsSeizureClaim`: customs captured the pilot's ship (tier 1 to 4), relayed by the client
   // once the frame that ended the docking is over. Verified by signature alone, applied once per nonce
-  // (applyCustomsSeizure) and answered with the same body again if replayed. The engine does not enforce
-  // the station lockout a capture earns; the meta-service does (docking services, mission board).
+  // (applyCustomsSeizure) and answered with the same body again if replayed. The station lockout a capture
+  // earns is enforced here (docking services, mission board) and, through the enforcement projection, by
+  // the engine (hailing, auto-clearance, docking).
   fastify.post('/missions/seizure', { schema: seizureSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { claim } = request.body;
     if (request.user.sub !== claim.pilotId) {
