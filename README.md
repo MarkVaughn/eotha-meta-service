@@ -57,6 +57,7 @@ eotha-meta-service/
 │   │   ├── captain.js          # Lazy captain creation, XP awards, captain view, the effect ids in force
 │   │   ├── retirement.js       # RetiredCaptain snapshot and view
 │   │   ├── cargo.js            # Verifies signed cargo manifests and sale records; the cargo fencing rule
+│   │   ├── cargo-loss.js       # Verifies the engine's signed cargo loss claims (EOTHA_CARGO_LOSS_V1) and settles each once
 │   │   ├── claim-key.js        # Loads the public key engine-signed claims verify against
 │   │   ├── combat-orders.js    # The session token's combat claims: crew orders, crew pool, aggregates, the engines-offline countdown
 │   │   ├── combat-settlement.js # Verifies the engine's signed combat outcome claims (EOTHA_COMBAT_OUTCOME_V1) and settles each once
@@ -1087,7 +1088,7 @@ Whichever way the account row is created, the `databaseHooks.account.create.afte
 
 ### Engine claim key
 
-The RTSE signs mission offers, mission completion claims, planet charts, system charts, docked receipts, cargo manifests, sale records, NPC ransom receipts and NPC trade records with its own Ed25519 key, and this service verifies them. That key pair is **not** the login key: the engine holds the private half (its `RTSE_EXPLORATION_SEED`, 32 bytes as hex) and this service is given only the public half.
+The RTSE signs mission offers, mission completion claims, planet charts, system charts, docked receipts, cargo manifests, sale records, cargo loss claims, NPC ransom receipts and NPC trade records with its own Ed25519 key, and this service verifies them. That key pair is **not** the login key: the engine holds the private half (its `RTSE_EXPLORATION_SEED`, 32 bytes as hex) and this service is given only the public half.
 
 - `CLAIM_PUBLIC_KEY`: the raw 32-byte Ed25519 public key as 64 hex characters.
 - `CLAIM_PUBLIC_KEY_FILE`: optional path to a file holding the same hex or a PEM public key. If both are set they must name the same key, otherwise startup fails. An unreadable or malformed key also fails startup; a blank variable counts as unset.
