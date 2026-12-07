@@ -19,6 +19,13 @@ import {
   settleCombatOutcome,
   verifyCombatOutcomeClaim
 } from '../../lib/combat-settlement.js';
+import {
+  cargoLossClaimProblem,
+  cargoLossDeliveryId,
+  claimFromProto as cargoLossFromProto,
+  settleCargoLoss,
+  verifyCargoLossClaim
+} from '../../lib/cargo-loss.js';
 import { buildEnforcementProjection } from '../../lib/enforcement-projection.js';
 import { verifyMiningViolation } from '../../lib/mining-violation.js';
 import { settleCustomsSeizure, settleMiningViolation } from '../../lib/penalty-settlement.js';
@@ -71,10 +78,12 @@ function deliveryId(kind, pilotId, nonce) {
 }
 
 // The kinds this service settles. A combat outcome only with COMBAT_ENABLED: until then it is refused as unsupported,
-// exactly as a meta-service older than eotha-contracts 1.33.0 refuses it.
+// exactly as a meta-service older than eotha-contracts 1.33.0 refuses it. A cargo loss (1.39.0) always: pirates take
+// cargo without combat.
 const supportedKinds = () => [
   PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE,
   PenaltyKind.PENALTY_KIND_MINING_VIOLATION,
+  PenaltyKind.PENALTY_KIND_CARGO_LOSS,
   ...(env.COMBAT_ENABLED ? [PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME] : [])
 ];
 
@@ -94,9 +103,25 @@ function validateCombatDelivery(delivery, claimKey, nowMs) {
   return { kind: 'combat', playerId: claim.pilotId, claim };
 }
 
+// A cargo loss delivery (PENALTY_KIND_CARGO_LOSS): the engine-signed CargoLossClaim (src/lib/cargo-loss.js). The engine
+// is its only sender.
+function validateCargoLossDelivery(delivery, claimKey) {
+  const claim = cargoLossFromProto(delivery.cargoLoss);
+  if (!claim || !UUID_PATTERN.test(claim.pilotId) || claim.nonce.length !== 16) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  if (delivery.deliveryId !== cargoLossDeliveryId(claim)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_DELIVERY_ID_MISMATCH };
+  }
+  if (cargoLossClaimProblem(claim) || !verifyCargoLossClaim(claim, claimKey)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  return { kind: 'cargoLoss', playerId: claim.pilotId, claim };
+}
+
 function validateDelivery(delivery, claimKey, nowMs) {
   const proofCount = Number(Boolean(delivery.customsSeizure)) + Number(Boolean(delivery.miningViolation))
-    + Number(Boolean(delivery.combatOutcome));
+    + Number(Boolean(delivery.combatOutcome)) + Number(Boolean(delivery.cargoLoss));
   if (proofCount !== 1) return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_MALFORMED_ENVELOPE };
   const customs = delivery.customsSeizure;
   const mining = delivery.miningViolation;
@@ -105,10 +130,12 @@ function validateDelivery(delivery, claimKey, nowMs) {
   }
   if ((delivery.kind === PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE && !customs)
       || (delivery.kind === PenaltyKind.PENALTY_KIND_MINING_VIOLATION && !mining)
-      || (delivery.kind === PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME && !delivery.combatOutcome)) {
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME && !delivery.combatOutcome)
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_CARGO_LOSS && !delivery.cargoLoss)) {
     return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH };
   }
   if (delivery.combatOutcome) return validateCombatDelivery(delivery, claimKey, nowMs);
+  if (delivery.cargoLoss) return validateCargoLossDelivery(delivery, claimKey);
 
   const proof = customs ?? mining;
   const nonce = Buffer.from(proof.nonce);
@@ -184,7 +211,8 @@ export default async function rtseInternalRoutes(fastify) {
       const settle = {
         customs: () => settleCustomsSeizure({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
         mining: () => settleMiningViolation({ prisma: fastify.prisma, fastify, playerId: checked.playerId, notice: checked.notice }),
-        combat: () => settleCombatOutcome({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
+        combat: () => settleCombatOutcome({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
+        cargoLoss: () => settleCargoLoss({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
       }[checked.kind];
       const outcome = await settle();
       if (outcome.failure) {

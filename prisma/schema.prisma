@@ -73,6 +73,7 @@ model Player {
   activeColorsFactionId String?
   cargoLeases  CargoLease[]
   cargoSales   CargoSale[]
+  cargoLosses  CargoLossLedger[]
   planetCharts PlanetChart[]
   systemCharts SystemChart[]
   authSessions AuthSession[]
@@ -546,6 +547,33 @@ model CargoLease {
   updatedAt  DateTime @updatedAt
 
   @@unique([playerId, generation])
+}
+
+// Cargo an NPC took from the pilot, as the engine delivered it itself (eotha-contracts 1.39.0 CargoLossClaim, a
+// PenaltyDelivery of PENALTY_KIND_CARGO_LOSS; src/lib/cargo-loss.js). Settled once per nonce and once per pilot and
+// encounter or fight (causeId), whichever comes first.
+model CargoLossLedger {
+  id                String   @id @default(uuid()) @db.Uuid
+  pilotId           String   @db.Uuid
+  player            Player   @relation(fields: [pilotId], references: [id], onDelete: Cascade)
+  nonce             String   // lowercase hex of the claim's 16 nonce bytes
+  causeId           String   // lowercase hex of the claim's 16 cause_id bytes (the encounter or the fight)
+  cause             Int      // eotha.rtse.v1.CargoLossCause number
+  claimLeaseId      String   // the lease the claim names, as a lowercase hyphenated UUID spelling of its 16 bytes
+  claimSeq          BigInt   // the claim's seq
+  // What the settlement did to the stored hold (CARGO_LOSS_HOLD in src/lib/cargo-loss.js): stored (`remaining` became
+  // the hold), in_lineage (the hold already lacked the cargo), taken (lotsTaken came out of the hold under a new
+  // lease) or no_hold (the pilot had no lease).
+  holdOutcome       String
+  leaseId           String?  @db.Uuid // the lease holding the hold after settlement; null for no_hold
+  lotsTaken         Json     // the claim's lots_taken, in the stored lot form
+  occurredAtMs      BigInt
+  authorityRevision BigInt   @default(0)
+  settledAt         DateTime
+  createdAt         DateTime @default(now())
+
+  @@unique([pilotId, nonce])
+  @@unique([pilotId, causeId])
 }
 
 // A credited sale. The engine's nonce is unique, so a replay answers with the first result.
