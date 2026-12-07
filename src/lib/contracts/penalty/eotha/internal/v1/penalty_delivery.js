@@ -6,7 +6,7 @@
 // source: eotha/internal/v1/penalty_delivery.proto
 /* eslint-disable */
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
-import { CargoLossClaim, CombatOutcomeClaim, CustomsSeizureClaim, MiningViolationNotice } from "../../rtse/v1/simulation.js";
+import { CargoLossClaim, CombatOutcomeClaim, CustomsSeizureClaim, MiningViolationNotice, } from "../../rtse/v1/simulation.js";
 export const protobufPackage = "eotha.internal.v1";
 /** Which signed RTSE fact is carried by PenaltyDelivery.proof. */
 export var PenaltyKind;

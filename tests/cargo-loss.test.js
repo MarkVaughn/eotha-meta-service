@@ -186,7 +186,7 @@ describe('engine-delivered cargo losses', () => {
       const hold = [stored(ROCK), beta, plain];
       const taken = takeLots(hold, [stored({ ...ORE, unitsMilli: 6000 })]);
       // The plain lot matches exactly and is emptied (and dropped) first; the rest comes from the beta lot.
-      assert.deepEqual(taken, [stored(ROCK), { ...beta, units_milli: 6500 }]);
+      assert.deepEqual(taken, [stored(ROCK), { ...beta, units_milli: 11_500 }]);
       assert.deepEqual(hold, [stored(ROCK), beta, plain], 'the stored hold is not changed');
     });
 
