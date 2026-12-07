@@ -606,11 +606,15 @@ model NpcSettlement {
 
 // One row per settled CombatOutcomeClaim (src/lib/combat-settlement.js), keyed by its nonce: the engine's penalty
 // delivery and the client's relay settle a claim through it once, whichever arrives first, and the other is answered
-// from it. `summaryJson` is the settlement summary as first committed; `authorityRevision` the revision committed with
-// it and `enginesOfflineUntilMs` the PenaltyDeliveryAck.engines_offline_until_ms first answered (0: towed or no defeat).
+// from it. A pilot's fight settles once too, by its combat_id (`combatId`): a second claim for the same fight, as an
+// engine restarted after a crash signs with a fresh nonce, is answered with the first settlement. `combatId` is null
+// only on a row settled before it was kept whose fight another row already holds. `summaryJson` is the settlement
+// summary as first committed; `authorityRevision` the revision committed with it and `enginesOfflineUntilMs` the
+// PenaltyDeliveryAck.engines_offline_until_ms first answered (0: towed or no defeat).
 model CombatLedger {
   nonce                 String   @id // lowercase hex of the claim's 16 nonce bytes
   pilotId               String   @db.Uuid
+  combatId              String?  // lowercase hex of the claim's 16 combat_id bytes
   player                Player   @relation(fields: [pilotId], references: [id], onDelete: Cascade)
   outcome               Int      // eotha.rtse.v1.CombatOutcome number
   settledAt             DateTime
@@ -629,6 +633,7 @@ model CombatLedger {
   summaryJson           Json
   createdAt             DateTime @default(now())
 
+  @@unique([pilotId, combatId])
   @@index([pilotId, settledAt])
 }
 
