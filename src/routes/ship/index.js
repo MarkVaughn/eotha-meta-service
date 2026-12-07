@@ -132,7 +132,7 @@ export default async function shipRoutes(fastify, opts) {
       log: request.log
     });
     if (refusal) return reply.code(403).send(refusal);
-    // A station that locked the pilot out after a customs capture does no business with them.
+    // A station that locked the pilot out does no business with them.
     const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
     if (lockout) return reply.code(403).send(lockout);
 

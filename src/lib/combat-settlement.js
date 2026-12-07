@@ -1,8 +1,9 @@
-// Combat settlement (eotha-contracts 1.33.0, a defeat's fine_credits 1.36.0; design 7 and 8.4): what this service
-// does with the engine's signed `CombatOutcomeClaim`. The claim reaches it on two paths, the engine's own penalty delivery
-// (PENALTY_KIND_COMBAT_OUTCOME, POST /internal/v1/rtse/penalty-events) and the client's relay (POST /game/combat/settle),
-// and settleCombatOutcome is the one transaction both share: whichever arrives first commits every effect, keyed by the
-// claim's nonce in CombatLedger, and the other is answered with what that commit recorded.
+// Combat settlement (eotha-contracts 1.33.0, a defeat's fine_credits 1.36.0, lockout_station_ids 1.37.0; design 7 and
+// 8.4): what this service does with the engine's signed `CombatOutcomeClaim`. The claim reaches it on two paths, the
+// engine's own penalty delivery (PENALTY_KIND_COMBAT_OUTCOME, POST /internal/v1/rtse/penalty-events) and the client's
+// relay (POST /game/combat/settle), and settleCombatOutcome is the one transaction both share: whichever arrives first
+// commits every effect, keyed by the claim's nonce in CombatLedger, and the other is answered with what that commit
+// recorded.
 //
 // The engine reports what happened in numbers and crew ids; this service decides what they mean. Cargo is never settled
 // from a claim: a forfeit or loaded salvage reaches it only through the signed CargoManifest (POST /game/cargo/manifest).
@@ -17,6 +18,7 @@ import {
   COMBAT_CREW_XP_MIN,
   COMBAT_CREW_XP_MIN_BEATS,
   COMBAT_CREW_XP_SHARE,
+  COMBAT_LOCKOUT_TIER,
   COMBAT_OUTCOME,
   COMBAT_OUTCOME_NAMES,
   COMBAT_TRAUMA_DURATION_MS,
@@ -108,7 +110,8 @@ const bytes16 = (value, field) => {
  * The canonical bytes the engine signs under EOTHA_COMBAT_OUTCOME_V1 (eotha-contracts `simulation.proto`
  * CombatOutcomeClaim, and the fixed vectors of `scripts/check-combat-outcome-vector.js`). `claim` is in the form
  * claimFromProto and claimFromJson return. A non-zero fine_credits (1.36.0) is signed as a suffix after the nonce, so a
- * claim without a fine signs as it did before. Throws on a malformed field; verifyCombatOutcomeClaim never does.
+ * claim without a fine signs as it did before, and a non-empty lockout_station_ids (1.37.0) as a last suffix after it,
+ * so a claim naming no station signs as it did before. Throws on a malformed field; verifyCombatOutcomeClaim never does.
  */
 export function canonicalCombatOutcomePayload(claim) {
   return Buffer.concat([
@@ -143,7 +146,10 @@ export function canonicalCombatOutcomePayload(claim) {
     u32(claim.restoreDurationMs),
     u64(claim.completedAtMs),
     bytes16(claim.nonce, 'nonce'),
-    ...(claim.fineCredits ? [u32(claim.fineCredits)] : [])
+    ...(claim.fineCredits ? [u32(claim.fineCredits)] : []),
+    ...(claim.lockoutStationIds.length
+      ? [u32(claim.lockoutStationIds.length), ...claim.lockoutStationIds.map(lenPrefixed)]
+      : [])
   ]);
 }
 
@@ -157,11 +163,15 @@ export function verifyCombatOutcomeClaim(claim, publicKey) {
   }
 }
 
+// A station or outpost entity id as lockout_station_ids names it: a lowercase hyphenated UUID.
+const STATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /**
  * Why `claim` can never be settled at `nowMs`, or null: the verifier rules of the contract (a 16-byte combat_id and
  * nonce, a known outcome, hull_end_pct at most 100, restore_duration_ms in 90000..=600000 on DEFEAT_DISABLED and 0
- * otherwise), fine_credits 0 on any outcome but DEFEAT_DISABLED, at most one wear entry per known component type, each
- * at most 100 points, and an end no further ahead of this service's clock than COMBAT_CLAIM_MAX_FUTURE_SKEW_MS.
+ * otherwise, fine_credits 0 on any outcome but DEFEAT_DISABLED, every lockout_station_ids entry a lowercase hyphenated
+ * UUID and none at all without a station_lockout_min), at most one wear entry per known component type, each at most
+ * 100 points, and an end no further ahead of this service's clock than COMBAT_CLAIM_MAX_FUTURE_SKEW_MS.
  */
 export function combatClaimProblem(claim, nowMs) {
   if (claim.combatId.length !== 16) return 'combat_id is not 16 bytes';
@@ -176,6 +186,12 @@ export function combatClaimProblem(claim, nowMs) {
     return 'restore_duration_ms is set on an outcome other than a defeat';
   } else if (claim.fineCredits !== 0) {
     return 'fine_credits is set on an outcome other than a defeat';
+  }
+  if (claim.lockoutStationIds.some((id) => !STATION_ID.test(id))) {
+    return 'lockout_station_ids names a station that is not a lowercase hyphenated UUID';
+  }
+  if (claim.lockoutStationIds.length > 0 && claim.stationLockoutMin === 0) {
+    return 'lockout_station_ids is set without a station_lockout_min';
   }
   const types = claim.componentWear.map((wear) => wear.componentType);
   if (types.some((type) => !COMPONENT_TYPE_KEYS[type]) || new Set(types).size !== types.length) {
@@ -221,7 +237,8 @@ export function claimFromProto(message) {
     completedAtMs,
     nonce: Buffer.from(message.nonce),
     signature: Buffer.from(message.signature),
-    fineCredits: message.fineCredits ?? 0
+    fineCredits: message.fineCredits ?? 0,
+    lockoutStationIds: [...(message.lockoutStationIds ?? [])]
   };
 }
 
@@ -318,7 +335,8 @@ export function claimFromJson(raw) {
       completedAtMs: jsonUint(claim.completedAtMs, Number.MAX_SAFE_INTEGER),
       nonce: jsonBytes(claim.nonce),
       signature: jsonBytes(claim.signature),
-      fineCredits: jsonUint(claim.fineCredits)
+      fineCredits: jsonUint(claim.fineCredits),
+      lockoutStationIds: jsonList(claim.lockoutStationIds, jsonString)
     };
   } catch (err) {
     if (err instanceof Malformed) return null;
@@ -417,29 +435,54 @@ export const crimeFaction = (claim) =>
     : null);
 
 /**
- * The crime `claim` signs, as this service imposes it: `{ factionId, lockoutUntilMs, citationIssuedAtMs,
- * citationUntilMs }`, each time 0 for what the claim does not impose, `factionId` null when no great faction punishes
- * it (crimeFaction), and null for a claim that signs no crime. Every time runs from the end of the fight.
+ * The crime `claim` signs, as this service imposes it: `{ factionId, lockoutStationIds, lockoutUntilMs,
+ * citationIssuedAtMs, citationUntilMs }`, each time 0 and `lockoutStationIds` empty for what the claim does not
+ * impose, `factionId` null when no great faction punishes it (crimeFaction), and null for a claim that signs no crime.
+ * The lockout bars only the stations the claim names (lockout_station_ids, 1.37.0: the punishing faction's stations
+ * and outposts in the fight's system), each once; a claim naming none (an engine older than 1.37.0) bars none. Every
+ * time runs from the end of the fight.
  */
 export function combatCrime(claim) {
   if (claim.stationLockoutMin === 0 && !claim.issueCustomsCitation) return null;
   const factionId = crimeFaction(claim);
-  if (!factionId) return { factionId: null, lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 };
+  if (!factionId) {
+    return { factionId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 };
+  }
+  const lockoutStationIds = claim.stationLockoutMin > 0 ? [...new Set(claim.lockoutStationIds)] : [];
   return {
     factionId,
-    lockoutUntilMs: claim.stationLockoutMin > 0 ? claim.completedAtMs + claim.stationLockoutMin * 60_000 : 0,
+    lockoutStationIds,
+    lockoutUntilMs: lockoutStationIds.length > 0 ? claim.completedAtMs + claim.stationLockoutMin * 60_000 : 0,
     citationIssuedAtMs: claim.issueCustomsCitation ? claim.completedAtMs : 0,
     citationUntilMs: claim.issueCustomsCitation ? claim.completedAtMs + COMBAT_CITATION_MS : 0
   };
 }
 
+// Inside `tx`, holding the pilot's lock: bars the pilot from each station `crime` (as combatCrime returns it) names
+// until its lockoutUntilMs, as a customs capture bars one (StationLockout): a lockout already standing there that ends
+// later keeps its end, and its tier. One already over at `nowMs` is not recorded, so a late settlement revives none.
+async function lockOutOfStations(tx, playerId, crime, nowMs) {
+  if (!crime?.lockoutUntilMs || crime.lockoutUntilMs <= nowMs) return;
+  for (const stationId of crime.lockoutStationIds) {
+    const where = { playerId_stationId: { playerId, stationId } };
+    const existing = await tx.stationLockout.findUnique({ where });
+    await tx.stationLockout.upsert({
+      where,
+      update: {
+        until: new Date(Math.max(crime.lockoutUntilMs, existing?.until.getTime() ?? 0)),
+        ...(existing?.until.getTime() > nowMs ? {} : { tier: COMBAT_LOCKOUT_TIER })
+      },
+      create: { playerId, stationId, until: new Date(crime.lockoutUntilMs), tier: COMBAT_LOCKOUT_TIER }
+    });
+  }
+}
+
 /**
- * The CombatLedger columns that keep a settled claim's crime (`crime`, as combatCrime returns it) for the signed
- * enforcement projection (src/lib/enforcement-projection.js): every column null when it imposes nothing.
+ * The CombatLedger columns that keep a settled claim's customs citation (`crime`, as combatCrime returns it) for the
+ * signed enforcement projection (src/lib/enforcement-projection.js): every column null when it imposes none. Its
+ * lockout is kept as StationLockout rows instead (lockOutOfStations).
  */
 export const crimeLedgerColumns = (crime) => ({
-  lockoutFactionId: crime?.lockoutUntilMs ? crime.factionId : null,
-  lockoutUntil: crime?.lockoutUntilMs ? new Date(crime.lockoutUntilMs) : null,
   citationFactionId: crime?.citationUntilMs ? crime.factionId : null,
   citationIssuedAtMs: crime?.citationUntilMs ? BigInt(crime.citationIssuedAtMs) : null,
   citationUntil: crime?.citationUntilMs ? new Date(crime.citationUntilMs) : null
@@ -625,8 +668,9 @@ function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
 //
 // `contested` is whether the fight was in a contested border system, for war privateering (applyPrivateering).
 //
-// A crime the claim signs (combatCrime) is kept on the CombatLedger row settleCombatOutcome writes, which the signed
-// enforcement projection reads; here only its customs citation also flags the session token (flagForCustoms).
+// A crime the claim signs (combatCrime) bars the stations it names here (lockOutOfStations), and its customs citation
+// is kept on the CombatLedger row settleCombatOutcome writes, which the signed enforcement projection reads, and also
+// flags the session token (flagForCustoms).
 async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested }) {
   // The pay first, so a defeat that also earned siege relief can pay its tow out of it.
   const payroll = await payrollCrewOf(tx, playerId, ship);
@@ -674,6 +718,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   const reactions = await applyQuirkReactions(tx, ship, claim);
 
   const crime = combatCrime(claim);
+  await lockOutOfStations(tx, playerId, crime, nowMs);
   if (crime?.citationUntilMs) await flagForCustoms(tx, playerId, crime.factionId, crime.citationUntilMs, nowMs);
 
   const crewUpdates = crewUpdatesOf(

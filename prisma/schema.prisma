@@ -514,8 +514,9 @@ model AuthorityProjection {
 }
 
 // A station that has locked a pilot out of its docking services and mission board until `until`,
-// after a capture of tier 2 or above (src/config/customs.js). One row per (pilot, station); a later
-// capture only extends it. Additive.
+// after a capture of tier 2 or above (src/config/customs.js), or a combat crime in its system (tier 0,
+// COMBAT_LOCKOUT_TIER in src/config/combat.js). One row per (pilot, station); a later capture or crime
+// only extends it. Additive.
 model StationLockout {
   id        String   @id @default(uuid()) @db.Uuid
   playerId  String   @db.Uuid
@@ -615,9 +616,11 @@ model CombatLedger {
   settledAt             DateTime
   authorityRevision     BigInt   @default(0)
   enginesOfflineUntilMs BigInt   @default(0)
-  // The crime the claim signed, as imposed (src/lib/combat-settlement.js combatCrime): a docking lockout by a great
-  // faction until lockoutUntil, and a customs citation by one from citationIssuedAtMs until citationUntil. Each null
-  // when not imposed. The signed enforcement projection lists those still running.
+  // The customs citation of the crime the claim signed, as imposed (src/lib/combat-settlement.js combatCrime): by a
+  // great faction from citationIssuedAtMs until citationUntil, each null when not imposed. The signed enforcement
+  // projection lists those still running. The crime's docking lockout is kept as StationLockout rows instead.
+  // lockoutFactionId and lockoutUntil held the faction-wide lockout before eotha-contracts 1.37.0; no longer written
+  // or read, and kept so no migration drops data.
   lockoutFactionId      String?
   lockoutUntil          DateTime?
   citationFactionId     String?

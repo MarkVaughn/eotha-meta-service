@@ -178,7 +178,7 @@ export async function standingsOf(db, playerId) {
 // `db` is the Prisma client or an open transaction. The token's `factions` claim: the pilot's standings with the
 // three factions and the faction whose colors it flies (or null), plus what the engine enforces without asking us:
 // - `mining_permits`: the unexpired mining permits, `{ [system_h3]: expires_at_ms }`;
-// - `active_lockouts`: the stations whose customs lockout of the pilot still runs, as lowercase station ids;
+// - `active_lockouts`: the stations whose lockout of the pilot (a customs capture's or a combat crime's) still runs, as lowercase station ids;
 // - `customs_flagged_until_ms` and `customs_flagged_faction_id`: while a mining violation or a combat crime has the
 //   transponder flagged, when the flag ends (else 0) and the faction whose docks inspect the pilot for certain; the
 //   faction is left out when two factions' citations overlap, which the engine reads as every faction.
