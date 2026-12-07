@@ -1,4 +1,4 @@
-// Combat settlement (eotha-contracts 1.33.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
+// Combat settlement (eotha-contracts 1.33.0, a defeat's fine 1.36.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
 // vectors, and the one settlement per nonce shared by the engine's penalty delivery and the client's relay.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,6 +97,9 @@ const DEFEAT_VECTOR =
   'c0c20400' +
   TAIL;
 const DEFEAT_SIGNATURE_B64 = 'ib3H+XIGNJGpp2DT1ozvOgBUIFgukfd2TRgL7ZVUDIX6px8p/sS+nk8k2wXbK277twFiYilTbyl3Bv3OxdL8BQ==';
+// The same defeat with a 500 cr fine (1.36.0): the bytes above, then the fine suffix.
+const FINED_DEFEAT_VECTOR = DEFEAT_VECTOR + 'f4010000'; // fine_credits 500
+const FINED_DEFEAT_SIGNATURE_B64 = '/kKxOP2lujDQn0wYCPJ/J7Go0WFDrvgJ6HPns4Ps0RNQAdLKPtA2ptozaA2D3wrhPqPLNnKgvRqPBx5SRcEnBQ==';
 
 // The engine key of the vectors: Ed25519 from seed [7; 32].
 const vectorKey = createPublicKey(createPrivateKey({
@@ -152,6 +155,11 @@ const defeatVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(C
   restoreDurationMs: 312000,
   signature: Buffer.from(DEFEAT_SIGNATURE_B64, 'base64')
 })).finish());
+const finedDefeatVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+  ...defeatVector(),
+  fineCredits: 500,
+  signature: Buffer.from(FINED_DEFEAT_SIGNATURE_B64, 'base64')
+})).finish());
 
 describe('EOTHA_COMBAT_OUTCOME_V1', () => {
   test('signs the contract vectors byte for byte and verifies their signatures', () => {
@@ -164,6 +172,28 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     assert.equal(canonicalCombatOutcomePayload(defeat).length, 185);
     assert.equal(verifyCombatOutcomeClaim(defeat, vectorKey), true);
     assert.equal(verifyCombatOutcomeClaim({ ...defeat, signature: full.signature }, vectorKey), false);
+    assert.equal(defeat.fineCredits, 0);
+  });
+
+  test('signs a defeat\'s fine as a suffix after the nonce, and only a non-zero one', () => {
+    const fined = claimFromProto(finedDefeatVector());
+    assert.equal(fined.fineCredits, 500);
+    assert.equal(canonicalCombatOutcomePayload(fined).toString('hex'), FINED_DEFEAT_VECTOR);
+    assert.equal(canonicalCombatOutcomePayload(fined).length, 189);
+    assert.equal(verifyCombatOutcomeClaim(fined, vectorKey), true);
+    // Changing or stripping the fine breaks the signature, and so does adding one to an unfined claim.
+    for (const fineCredits of [0, 501]) {
+      assert.equal(verifyCombatOutcomeClaim({ ...fined, fineCredits }, vectorKey), false, String(fineCredits));
+    }
+    const defeat = claimFromProto(defeatVector());
+    assert.equal(verifyCombatOutcomeClaim({ ...fined, signature: defeat.signature }, vectorKey), false);
+    // The relayed proto-JSON carries it too, and a relay that dropped it no longer verifies.
+    const relayed = CombatOutcomeClaim.toJSON(finedDefeatVector());
+    assert.equal(relayed.fineCredits, 500);
+    assert.equal(verifyCombatOutcomeClaim(claimFromJson(relayed), vectorKey), true);
+    assert.equal(verifyCombatOutcomeClaim(claimFromJson({ ...relayed, fineCredits: undefined }), vectorKey), false);
+    assert.equal(claimFromJson({ ...relayed, fineCredits: -1 }), null);
+    assert.equal(claimFromJson({ ...relayed, fineCredits: 2 ** 32 }), null);
   });
 
   test('any signed field changed breaks the signature', () => {
@@ -176,7 +206,7 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
       componentWear: [full.componentWear[1], full.componentWear[0]], injuredCrewIds: [],
       usedCrewIds: ['crew-eng', 'crew-gun'], salvageLots: [{ ...full.salvageLots[0], purityBp: 8201 }],
       bountyMissionId: 'bounty-2', restoreDurationMs: 90000, completedAtMs: 1791811012344,
-      combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce)
+      combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce), fineCredits: 1
     };
     for (const [field, value] of Object.entries(changes)) {
       assert.equal(verifyCombatOutcomeClaim({ ...full, [field]: value }, vectorKey), false, field);
@@ -235,6 +265,12 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     assert.match(combatClaimProblem({ ...defeat, restoreDurationMs: 89_999 }, now), /restore_duration_ms/);
     assert.match(combatClaimProblem({ ...defeat, restoreDurationMs: 600_001 }, now), /restore_duration_ms/);
     assert.match(combatClaimProblem({ ...defeat, outcome: OUTCOME.VICTORY_CLEAR }, now), /restore_duration_ms/);
+    // A fine is signed apart from the tow fee only on a defeat; any other outcome keeps its fine in penalty_credits.
+    assert.equal(combatClaimProblem({ ...defeat, fineCredits: 500 }, now), null);
+    for (const outcome of [OUTCOME.VICTORY_CLEAR, OUTCOME.VICTORY_ROUTED, OUTCOME.DISENGAGED, OUTCOME.PARLEY_ENDED]) {
+      assert.match(combatClaimProblem({ ...defeat, outcome, restoreDurationMs: 0, fineCredits: 1 }, now), /fine_credits/);
+      assert.equal(combatClaimProblem({ ...defeat, outcome, restoreDurationMs: 0, fineCredits: 0 }, now), null);
+    }
     assert.match(combatClaimProblem({ ...defeat, outcome: 0 }, now), /outcome/);
     assert.match(combatClaimProblem({ ...defeat, outcome: 7 }, now), /outcome/);
     assert.match(combatClaimProblem({ ...defeat, hullEndPct: 101 }, now), /hull_end_pct/);
@@ -315,7 +351,8 @@ const signingBytes = (c) => Buffer.concat([
     lp(l.resourceType), u32(l.unitsMilli), u32(l.grade), u32(l.purityBp), lp(l.originSystemH3), lp(l.originFactionId),
     lp(l.customsStatus)
   ]),
-  lp(c.bountyMissionId), u32(c.restoreDurationMs), u64(c.completedAtMs), Buffer.from(c.nonce)
+  lp(c.bountyMissionId), u32(c.restoreDurationMs), u64(c.completedAtMs), Buffer.from(c.nonce),
+  ...(c.fineCredits ? [u32(c.fineCredits)] : [])
 ]);
 
 const RESTORE_MS = 300_000;
@@ -549,6 +586,76 @@ describe('a defeat', () => {
     await settled(pilot, defeatClaim(pilot));
     assert.equal((await crewRow(doctor.id)).morale, 64);
     assert.equal((await crewRow(gunner.id)).morale, 64);
+  });
+
+  test('a fine is taken after the tow, out of what is left, once, whichever path comes first', async () => {
+    const pilot = await newPilot('Fined');
+    await setCredits(pilot, 1_000);
+    const claim = defeatClaim(pilot, { fineCredits: 500 });
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
+    assert.equal(ack.enginesOfflineUntilMs, '0');
+    assert.equal(await creditsOf(pilot), 150);
+
+    const body = await settled(pilot, claim);
+    assert.equal(body.replayed, true);
+    assert.equal(body.recoveryMode, 'TOWED');
+    assert.equal(body.towFeeCredits, 350);
+    assert.equal(body.penaltyCreditsCharged, 350);
+    assert.equal(body.fineCreditsCharged, 500);
+    assert.equal(body.credits, 150);
+    assert.equal((await deliver(deliveryOf(claim))).status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(await creditsOf(pilot), 150);
+  });
+
+  test('a fine never runs into debt: the tow is decided first and the fine takes only what is left', async () => {
+    // Enough for the tow but not the whole fine: towed, and the fine takes the rest.
+    const towed = await newPilot('FinedShort');
+    await setCredits(towed, 600);
+    const short = await settled(towed, defeatClaim(towed, { fineCredits: 500 }));
+    assert.equal(short.recoveryMode, 'TOWED');
+    assert.equal(short.towFeeCredits, 350);
+    assert.equal(short.fineCreditsCharged, 250);
+    assert.equal(await creditsOf(towed), 0);
+
+    // Not enough for the tow: never towed for want of the fine's credits, and the fine still takes what there is.
+    const stranded = await newPilot('FinedStranded');
+    await setCredits(stranded, 300);
+    const claim = defeatClaim(stranded, { fineCredits: 500 });
+    const body = await settled(stranded, claim);
+    assert.equal(body.recoveryMode, 'DISABLED_RESTORING');
+    assert.equal(body.towFeeCredits, 0);
+    assert.equal(body.penaltyCreditsCharged, 0);
+    assert.equal(body.fineCreditsCharged, 300);
+    assert.equal(body.enginesOfflineUntilMs, Number(claim.completedAtMs) + RESTORE_MS);
+    assert.equal(await creditsOf(stranded), 0);
+
+    // Nothing left at all: nothing taken.
+    const broke = await newPilot('FinedBroke');
+    await setCredits(broke, 0);
+    assert.equal((await settled(broke, defeatClaim(broke, { fineCredits: 500 }))).fineCreditsCharged, 0);
+    assert.equal(await creditsOf(broke), 0);
+  });
+
+  test('a late settlement is never charged the tow fee but still pays the fine, without moving the restore', async () => {
+    const pilot = await newPilot('FinedLate');
+    await setCredits(pilot, 5_000);
+    const late = defeatClaim(pilot, { endsInMs: 3_000, fineCredits: 500 });
+    const ack = await deliver(deliveryOf(late));
+    assert.equal(ack.enginesOfflineUntilMs, String(Number(late.completedAtMs) + RESTORE_MS));
+    assert.equal(await creditsOf(pilot), 4_500);
+    const body = await settled(pilot, late);
+    assert.equal(body.settledLate, true);
+    assert.equal(body.towFeeCredits, 0);
+    assert.equal(body.fineCreditsCharged, 500);
+  });
+
+  test('a defeat without a fine charges none', async () => {
+    const pilot = await newPilot('Unfined');
+    await setCredits(pilot, 1_000);
+    const body = await settled(pilot, defeatClaim(pilot));
+    assert.equal(body.fineCreditsCharged, 0);
+    assert.equal(await creditsOf(pilot), 650);
   });
 
   test('a defeat that also earned siege relief pays the tow out of it', async () => {
@@ -980,6 +1087,11 @@ describe('refusals', () => {
     assert.equal(refused.statusCode, 403);
     assert.match(json(refused).problem, /restore_duration_ms/);
 
+    // A fine signed on anything but a defeat can never settle.
+    const finedVictory = await relay(pilot, combatClaim(pilot, { fineCredits: 100 }));
+    assert.equal(finedVictory.statusCode, 403);
+    assert.match(json(finedVictory).problem, /fine_credits/);
+
     const malformed = await app.inject({
       method: 'POST', url: '/game/combat/settle', headers: pilot.headers,
       payload: { claim: { ...CombatOutcomeClaim.toJSON(combatClaim(pilot)), rewardCredits: 'lots' } }
@@ -998,6 +1110,11 @@ describe('refusals', () => {
     const forged = await deliver(deliveryOf({ ...claim, penaltyCredits: 1 }));
     assert.equal(forged.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
     assert.equal(forged.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF);
+    const addedFine = await deliver(deliveryOf({ ...claim, fineCredits: 1 }));
+    assert.equal(addedFine.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF);
+    const finedVictory = combatClaim(pilot, { fineCredits: 100 });
+    const victoryAck = await deliver(deliveryOf(finedVictory));
+    assert.equal(victoryAck.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF);
     const wrongKind = await deliver(deliveryOf(claim, { kind: PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE }));
     assert.equal(wrongKind.rejectionReason, PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH);
     assert.equal(await app.prisma.combatLedger.count({ where: { pilotId: pilot.id } }), 0);
