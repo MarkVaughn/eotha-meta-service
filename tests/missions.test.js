@@ -19,7 +19,7 @@ import {
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { canonicalMissionOfferPayload, verifyMissionOffer } from '../src/lib/mission-offer.js';
-import { underMissionLimit } from '../src/config/missions.js';
+import { maxRewardCredits, underMissionLimit } from '../src/config/missions.js';
 
 // The fixed vector from eotha-contracts `scripts/check-mission-offer-vector.js`: Ed25519 seed [7; 32],
 // the seed the RTSE verifier tests use.
@@ -684,20 +684,53 @@ describe('engine-signed missions', () => {
       assert.ok(remaining_ms > 14 * 60_000 && remaining_ms <= 15 * 60_000, String(remaining_ms));
     });
 
-    test('pays at most the offered reward, as there is no speed bonus', async () => {
+    test('pays the offered reward with 150 + 60 per hex Captain XP', async () => {
       const pilot = await armedPilot();
       const offer = escort(pilot);
       const active = await acceptOk(pilot, offer);
-
-      const over = await complete(pilot, signedClaim(pilot, active, paid(offer.reward_credits + 1)));
-      assert.equal(over.statusCode, 400, over.body);
-      assert.equal((await activeIds(pilot)).length, 1);
 
       const res = await complete(pilot, signedClaim(pilot, active, paid(offer.reward_credits)));
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(json(res).payout, 3000);
       assert.equal(json(res).xpGained, 270); // 150 + 60 x 2
       assert.equal(await activeMission(pilot), null);
+    });
+
+    test('pays an ambush bonus the engine signed, up to 1.25 x the offer, and refuses more', async () => {
+      const pilot = await armedPilot();
+      const offer = escort(pilot);
+      const active = await acceptOk(pilot, offer);
+
+      // 1.25 x 3000 = 3750 is the most: one credit more is refused and the mission is still held.
+      const over = await complete(pilot, signedClaim(pilot, active, paid(3751)));
+      assert.equal(over.statusCode, 400, over.body);
+      assert.equal(json(over).error, 'Claim reward exceeds the most this mission can pay.');
+      assert.equal((await activeIds(pilot)).length, 1);
+
+      const res = await complete(pilot, signedClaim(pilot, active, paid(3750)));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).payout, 3750);
+      // The bonus pays credits only: no speed-bonus XP (the fight earned its own when it settled).
+      assert.equal(json(res).xpGained, 270);
+      assert.equal(await activeMission(pilot), null);
+    });
+
+    test('a Perfectionist does not count an escort ambush bonus as a missed or earned speed bonus', async () => {
+      const pilot = await armedPilot();
+      const perfectionist = await addCrew(pilot, { crewClass: 'PILOT', quirkId: 'Q15' });
+      const offer = escort(pilot);
+      const active = await acceptOk(pilot, offer);
+      await app.prisma.crewMember.update({ where: { id: perfectionist.id }, data: { morale: 70 } });
+      const res = await complete(pilot, signedClaim(pilot, active, paid(3750)));
+      assert.equal(res.statusCode, 200, res.body);
+      // As for an escort paid at its offer (see the next test): the utilized Pilot's usual gain, nothing else.
+      assert.equal((await app.prisma.crewMember.findUnique({ where: { id: perfectionist.id } })).morale, 74);
+    });
+
+    test('a survivor passage still pays at most its offer', () => {
+      assert.equal(maxRewardCredits({ type: 'MISSION_TYPE_RESCUE_PASSAGE', reward_credits: 3000 }), 3000);
+      assert.equal(maxRewardCredits({ type: 'MISSION_TYPE_CONVOY_ESCORT', reward_credits: 3000 }), 3750);
+      assert.equal(maxRewardCredits({ type: 'MISSION_TYPE_PASSAGE', reward_credits: 3000 }), 3750);
     });
 
     test('a Perfectionist minds a late escort only', async () => {

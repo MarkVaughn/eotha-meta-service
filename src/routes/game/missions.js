@@ -740,7 +740,8 @@ export default async function missionsRoutes(fastify) {
         // Morale and seniority follow the settlement; the token below carries the crew as it now stands.
         // The speed bonus is earned when the claim paid above the offered reward, not counting the clean
         // covert bonus the engine adds after the speed and late terms. A type without one cannot earn it,
-        // so only a late (reduced) payout counts as missing it.
+        // so only a late (reduced) payout counts as missing it (a convoy escort paid above its offer earned the
+        // ambush bonus, which is no speed bonus).
         const cleanBonus = covert && !claim.wasDetected && bribe === 0 ? active.offer.clandestine_bonus_credits ?? 0 : 0;
         const paid = claim.rewardCredits - cleanBonus;
         const speedBonus = hasSpeedBonus(active.offer.type)

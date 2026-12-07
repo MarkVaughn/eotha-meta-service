@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
 import { addCrew, app, closeApp, internalRtseHeaders, json, newPilot, rtseKey, setCredits } from './helpers.js';
 import env from '../src/config/env.js';
-import { COMBAT_TRAUMA_DURATION_MS } from '../src/config/combat.js';
+import { COMBAT_CITATION_MS, COMBAT_TRAUMA_DURATION_MS } from '../src/config/combat.js';
 import { SETTLEMENT, isUtilized } from '../src/config/crew-morale.js';
 import { FLYING_COLORS_MIN_REP } from '../src/config/factions.js';
 import {
@@ -14,6 +14,7 @@ import {
   claimFromProto,
   combatClaimProblem,
   combatCrewXp,
+  combatCrime,
   crewFoughtIn,
   combatQuirkReactions,
   isContestedBorder,
@@ -23,6 +24,7 @@ import {
 } from '../src/lib/combat-settlement.js';
 import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
 import {
+  EnforcementProjection,
   PenaltyAckStatus,
   PenaltyDelivery,
   PenaltyDeliveryAck,
@@ -836,6 +838,129 @@ describe('war privateering', () => {
       assert.deepEqual(asked, []);
     });
     assert.equal((await ledgerOf(pilot)).length, 0);
+  });
+});
+
+// --- Crimes: a merchant, barge or Sentinel attacked in a faction's space (phase 2B) -----------------------------------
+
+describe('crimes', () => {
+  // A High-Sec raid as the engine signs it: -100 with alpha, the system's controller, a 30 minute lockout and a citation.
+  const crime = (pilot, overrides = {}) => combatClaim(pilot, {
+    primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'alpha', factionRepDelta: -100, repTargetFaction: 'alpha',
+    stationLockoutMin: 30, issueCustomsCitation: true, ...overrides
+  });
+  const tokenFactions = (body) => app.jwt.verify(body.token).factions;
+  async function projectionOf(pilot) {
+    const response = await app.inject({ method: 'GET', url: `/internal/v1/rtse/players/${pilot.id}/authority`, headers: internalRtseHeaders });
+    assert.equal(response.statusCode, 200, response.body);
+    return EnforcementProjection.decode(raw(response));
+  }
+
+  test('what a claim imposes, and who imposes it', () => {
+    const at = 1_800_000_000_000;
+    const signed = {
+      completedAtMs: at, stationLockoutMin: 15, issueCustomsCitation: true, repTargetFaction: 'gamma', factionRepDelta: -60
+    };
+    assert.deepEqual(combatCrime(signed), {
+      factionId: 'gamma', lockoutUntilMs: at + 15 * 60_000, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
+    });
+    assert.deepEqual(combatCrime({ ...signed, issueCustomsCitation: false }), {
+      factionId: 'gamma', lockoutUntilMs: at + 15 * 60_000, citationIssuedAtMs: 0, citationUntilMs: 0
+    });
+    assert.deepEqual(combatCrime({ ...signed, stationLockoutMin: 0 }), {
+      factionId: 'gamma', lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
+    });
+    // Signed, but no great faction to punish it.
+    for (const repTargetFaction of ['independent', '']) {
+      assert.deepEqual(combatCrime({ ...signed, repTargetFaction }), {
+        factionId: null, lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0
+      });
+    }
+    assert.equal(combatCrime({ ...signed, stationLockoutMin: 0, issueCustomsCitation: false }), null);
+    assert.equal(COMBAT_CITATION_MS, 60 * 60_000);
+  });
+
+  test('locks the pilot out of the faction\'s docks and cites it, from the end of the fight, once', async () => {
+    const pilot = await newPilot('Corsair');
+    const claim = crime(pilot);
+    const endMs = Number(claim.completedAtMs);
+    const body = await settled(pilot, claim);
+    assert.equal(body.reputation.factionId, 'alpha');
+    assert.equal(body.reputation.delta, -100);
+    assert.deepEqual(body.crime, {
+      factionId: 'alpha', lockoutUntilMs: endMs + 30 * 60_000, citationIssuedAtMs: endMs, citationUntilMs: endMs + COMBAT_CITATION_MS
+    });
+    // The session token's citation flag, as a mining Patrol Alert sets it.
+    const factions = tokenFactions(body);
+    assert.equal(factions.customs_flagged_until_ms, endMs + COMBAT_CITATION_MS);
+    assert.equal(factions.customs_flagged_faction_id, 'alpha');
+
+    // The signed enforcement projection carries both, a lockout by alpha's faction id.
+    const nonce = Buffer.from(claim.nonce).toString('hex');
+    const projection = await projectionOf(pilot);
+    assert.deepEqual(projection.lockouts.map((l) => [l.factionId, l.expiresAtMs]), [['alpha', String(endMs + 30 * 60_000)]]);
+    assert.deepEqual(projection.customsCitations.map((c) => [c.citationId, c.factionId, c.issuedAtMs, c.expiresAtMs]), [
+      [`combat:${nonce}`, 'alpha', String(endMs), String(endMs + COMBAT_CITATION_MS)]
+    ]);
+
+    // The engine's delivery of the same claim is a duplicate, answered with the same projection.
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.deepEqual(ack.projection.lockouts.map((l) => l.factionId), ['alpha']);
+    assert.equal(ack.projection.customsCitations.length, 1);
+    assert.equal(await app.prisma.combatLedger.count({ where: { pilotId: pilot.id, lockoutFactionId: 'alpha' } }), 1);
+  });
+
+  test('the engine\'s own delivery imposes it too, and the projection it is answered with carries it', async () => {
+    const pilot = await newPilot('Delivered');
+    const claim = crime(pilot, { repTargetFaction: 'gamma', primaryEnemyFaction: 'gamma', factionRepDelta: -80, stationLockoutMin: 15 });
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
+    assert.deepEqual(ack.projection.lockouts.map((l) => [l.factionId, l.expiresAtMs]), [
+      ['gamma', String(Number(claim.completedAtMs) + 15 * 60_000)]
+    ]);
+    assert.deepEqual(ack.projection.customsCitations.map((c) => c.factionId), ['gamma']);
+  });
+
+  test('two crimes against one faction lock it out until the later end; one against another adds its own', async () => {
+    const pilot = await newPilot('Repeat');
+    const now = Date.now();
+    await settled(pilot, crime(pilot, { completedAtMs: now - 10 * 60_000, issueCustomsCitation: false }));
+    await settled(pilot, crime(pilot, { completedAtMs: now - 1_000, stationLockoutMin: 15, issueCustomsCitation: false }));
+    await settled(pilot, crime(pilot, {
+      completedAtMs: now - 2_000, repTargetFaction: 'beta', primaryEnemyFaction: 'beta', factionRepDelta: -60,
+      stationLockoutMin: 15, issueCustomsCitation: false
+    }));
+    const projection = await projectionOf(pilot);
+    assert.deepEqual(projection.lockouts.map((l) => [l.factionId, l.expiresAtMs]), [
+      ['alpha', String(now - 10 * 60_000 + 30 * 60_000)], // the first's end is the later: 20 minutes from now
+      ['beta', String(now - 2_000 + 15 * 60_000)]
+    ]);
+    assert.deepEqual(projection.customsCitations, []);
+  });
+
+  test('a late settlement can neither extend nor revive them', async () => {
+    const pilot = await newPilot('Late');
+    // Ended 2 hours ago: the 30 minute lockout and the hour's citation are both over.
+    const claim = crime(pilot, { completedAtMs: Date.now() - 2 * 60 * 60_000 });
+    const body = await settled(pilot, claim);
+    assert.equal(body.crime.factionId, 'alpha');
+    assert.equal(tokenFactions(body).customs_flagged_until_ms, 0);
+    const projection = await projectionOf(pilot);
+    assert.deepEqual(projection.lockouts, []);
+    assert.deepEqual(projection.customsCitations, []);
+  });
+
+  test('a claim with no great faction to punish it, or no crime, imposes nothing', async () => {
+    const pilot = await newPilot('Lawful');
+    const unpunished = await settled(pilot, crime(pilot, { repTargetFaction: 'independent', primaryEnemyFaction: 'independent', factionRepDelta: -10 }));
+    assert.deepEqual(unpunished.crime, { factionId: null, lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 });
+    assert.equal(tokenFactions(unpunished).customs_flagged_until_ms, 0);
+    const lawful = await settled(pilot, combatClaim(pilot));
+    assert.equal(lawful.crime, null);
+    const projection = await projectionOf(pilot);
+    assert.deepEqual(projection.lockouts, []);
+    assert.deepEqual(projection.customsCitations, []);
   });
 });
 

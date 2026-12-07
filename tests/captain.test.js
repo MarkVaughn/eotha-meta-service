@@ -101,6 +101,10 @@ describe('captain config', () => {
     assert.equal(missionXp(gather, { rewardCredits: 5000 }), 390); // 150 + 60 x 4
     assert.equal(missionXp(gather, { rewardCredits: 6000 }), 487);
     assert.equal(missionXp({ type: 'MISSION_TYPE_UNKNOWN' }, { rewardCredits: 0 }), 0);
+    // A convoy escort paid above its offer earned the ambush bonus, not a speed bonus: no extra XP.
+    const escort = { type: 'MISSION_TYPE_CONVOY_ESCORT', distance_hexes: 2, required_berths: 0, reward_credits: 3000 };
+    assert.equal(missionXp(escort, { rewardCredits: 3000 }), 270); // 150 + 60 x 2
+    assert.equal(missionXp(escort, { rewardCredits: 3750 }), 270);
   });
 
   test('Tier II needs 2 points in its branch and a capstone 4; other branches do not count', () => {

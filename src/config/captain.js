@@ -1,5 +1,6 @@
 // Captain progression: the leveling curve, the XP each verified claim awards and the 18-trait catalog.
 // Pure data and functions; the database side is src/lib/captain.js.
+import { hasSpeedBonus } from './missions.js';
 export const MAX_CAPTAIN_LEVEL = 10;
 export const TOTAL_TRAITS_DEFINED = 18;
 // Points already spent in a branch before its Tier II traits, and its Tier III capstone, can be unlocked.
@@ -45,14 +46,15 @@ export function gatherRouteHexes(offer) {
   return Number.isFinite(route) ? Math.max(0, route) : 0;
 }
 
-// Captain XP for completing `offer` with the verified `claim`: a claim paid above the offer's reward
-// earned the speed bonus. A type without an XP row earns nothing.
+// Captain XP for completing `offer` with the verified `claim`: a claim of a type with a speed bonus paid above the
+// offer's reward earned it. A convoy escort paid above its offer earned the ambush bonus instead, which pays credits
+// only: the fight itself earned its XP when it settled. A type without an XP row earns nothing.
 export function missionXp(offer, claim) {
   const row = MISSION_XP[offer.type];
   if (!row) return 0;
   const hexes = offer.type === 'MISSION_TYPE_GATHER' ? gatherRouteHexes(offer) : offer.distance_hexes;
   const base = row.base + row.perHex * hexes + row.perBerth * offer.required_berths;
-  return claim.rewardCredits > offer.reward_credits ? Math.floor(base * SPEED_BONUS_XP_MULT) : base;
+  return hasSpeedBonus(offer.type) && claim.rewardCredits > offer.reward_credits ? Math.floor(base * SPEED_BONUS_XP_MULT) : base;
 }
 
 const roundTo50 = (value) => Math.round(value / 50) * 50;

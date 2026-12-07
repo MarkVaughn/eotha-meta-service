@@ -615,6 +615,14 @@ model CombatLedger {
   settledAt             DateTime
   authorityRevision     BigInt   @default(0)
   enginesOfflineUntilMs BigInt   @default(0)
+  // The crime the claim signed, as imposed (src/lib/combat-settlement.js combatCrime): a docking lockout by a great
+  // faction until lockoutUntil, and a customs citation by one from citationIssuedAtMs until citationUntil. Each null
+  // when not imposed. The signed enforcement projection lists those still running.
+  lockoutFactionId      String?
+  lockoutUntil          DateTime?
+  citationFactionId     String?
+  citationIssuedAtMs    BigInt?
+  citationUntil         DateTime?
   summaryJson           Json
   createdAt             DateTime @default(now())
 
