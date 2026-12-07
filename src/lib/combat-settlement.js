@@ -415,7 +415,7 @@ export function combatQuirkReactions(member, claim) {
  * harmless ship (attackedCivilian) costs every member CIVILIAN_ATTACK_MORALE_LOSS (`civilianAttackLoss`, 0 otherwise),
  * without stacking it on its quirk's losses (combatQuirkReactions): a member whose quirk losses for the fight already
  * come to at least that much keeps only those, and smaller ones give way to it and are left out of `quirkEffects`. A
- * quirk's gain always stands.
+ * quirk's gain is never left out here (but see applyMoraleReactions for a member the loss resigns).
  */
 export function combatMoraleReactions(member, claim) {
   const quirkEffects = combatQuirkReactions(member, claim);
@@ -625,7 +625,8 @@ export async function applyDefeatOutcome(tx, { playerId, ship, claim, nowMs }) {
 
 // Inside `tx`, after every other effect on the crew: each working member's reaction to the fight
 // (combatMoraleReactions) moves its morale from where those left it, the loss for attacking a harmless ship first, then
-// its quirk's reactions, a gain like any other and a loss scaled by the captain's traits like any other. Returns
+// its quirk's reactions, a gain like any other and a loss scaled by the captain's traits like any other. A member the
+// first loss leaves at morale 0 stays resigned: none of its quirk's reactions apply or are reported. Returns
 // `[{ crewId, crewClass, moraleBefore, morale, civilianAttackLoss, quirkEffects }]`, `civilianAttackLoss` the morale
 // that loss took (0 for none).
 async function applyMoraleReactions(tx, ship, claim) {
