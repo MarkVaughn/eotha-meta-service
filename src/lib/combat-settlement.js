@@ -7,7 +7,8 @@
 // (the engine signs it again, with a new nonce, after a crash) is answered with the first settlement.
 //
 // The engine reports what happened in numbers and crew ids; this service decides what they mean. Cargo is never settled
-// from a claim: a forfeit or loaded salvage reaches it only through the signed CargoManifest (POST /game/cargo/manifest).
+// from this claim: a forfeit or loaded salvage reaches it through the signed CargoManifest (POST /game/cargo/manifest),
+// and a forfeit also through the engine's own CargoLossClaim (src/lib/cargo-loss.js).
 import { verify } from 'node:crypto';
 import {
   BY_THE_BOOK_PIRACY_MORALE_LOSS,
