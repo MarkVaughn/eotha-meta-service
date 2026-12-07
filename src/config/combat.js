@@ -213,6 +213,12 @@ export const SPARTAN_DAMAGED_WIN_MORALE_GAIN = 3;
 export const SPARTAN_DAMAGED_WIN_HULL_PCT = 70;
 export const PERFECTIONIST_DISENGAGE_MORALE_LOSS = 6;
 
+// The morale every working crew member aboard loses when the pilot attacked a harmless ship (a merchant or a mining
+// barge), in any zone and however the fight ended, settled with the quirk reactions above. It does not stack with
+// them: a member whose quirk reactions to the same fight already cost it at least this much loses only those, and one
+// whose quirk losses are smaller loses this in their place.
+export const CIVILIAN_ATTACK_MORALE_LOSS = 5;
+
 // War privateering (design 6): a pilot flying a great faction's colors who wins a fight it started against a merchant
 // or mining barge of that faction's rival, in a contested border system (an uncontrolled cell whose ring-1 neighbors
 // include both rivals), gains this much standing with the faction whose colors it flies.

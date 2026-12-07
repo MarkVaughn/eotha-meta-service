@@ -1,5 +1,5 @@
 // Combat settlement (eotha-contracts 1.33.0, a defeat's fine 1.36.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
-// vectors, and the one settlement per nonce shared by the engine's penalty delivery and the client's relay.
+// vectors, and the one settlement per nonce and per fight shared by the engine's penalty delivery and the client's relay.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign } from 'node:crypto';
@@ -16,6 +16,7 @@ import {
   combatCrewXp,
   combatCrime,
   crewFoughtIn,
+  combatMoraleReactions,
   combatQuirkReactions,
   isContestedBorder,
   isLateDefeatSettlement,
@@ -873,6 +874,33 @@ describe('quirk reactions to a fight', () => {
     assert.deepEqual(lossOf(member(MODEST), fight({ outcome: OUTCOME.DISENGAGED, primaryEnemyRole: ROLE.MERCHANT })), []);
   });
 
+  test('attacking a merchant or a barge costs the whole crew 5, never stacked on a quirk that already minds it more', () => {
+    const reactionOf = (m, claim) => {
+      const { civilianAttackLoss, quirkEffects } = combatMoraleReactions(m, claim);
+      return [civilianAttackLoss, quirkEffects.map((r) => r.effect)];
+    };
+    for (const role of [ROLE.MERCHANT, ROLE.MINER]) {
+      for (const outcome of [OUTCOME.VICTORY_CLEAR, OUTCOME.DEFEAT_DISABLED, OUTCOME.DISENGAGED, OUTCOME.PARLEY_ENDED]) {
+        assert.deepEqual(reactionOf(member(MODEST), fight({ primaryEnemyRole: role, outcome })), [5, []]);
+      }
+    }
+    // A By-the-Book member's 8 and a Loyalist's 12 for its home are larger: they keep those and lose no 5 more.
+    assert.deepEqual(reactionOf(member(BY_THE_BOOK), fight({ primaryEnemyRole: ROLE.MERCHANT })), [0, ['ATTACKED_CIVILIAN']]);
+    assert.deepEqual(reactionOf(member(LOYALIST, 'alpha'), fight({ primaryEnemyRole: ROLE.MINER, primaryEnemyFaction: 'alpha' })),
+      [0, ['FOUGHT_HOME_FACTION']]);
+    assert.deepEqual(reactionOf(member(PERFECTIONIST), fight({ primaryEnemyRole: ROLE.MERCHANT, outcome: OUTCOME.DISENGAGED })),
+      [0, ['DISENGAGED']]);
+    // A gain is no loss: a Spartan or a Loyalist glad of the win still loses the 5.
+    assert.deepEqual(reactionOf(member(SPARTAN), fight({ primaryEnemyRole: ROLE.MERCHANT, hullEndPct: 40 })), [5, ['DAMAGED_WIN']]);
+    assert.deepEqual(reactionOf(member(LOYALIST, 'alpha'), fight({ primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta' })),
+      [5, ['BEAT_RIVAL_FACTION']]);
+    // Not a fight the pilot started, and not a harmless ship: nothing.
+    assert.deepEqual(reactionOf(member(MODEST), fight({ primaryEnemyRole: ROLE.MERCHANT, playerInitiated: false })), [0, []]);
+    for (const role of [ROLE.PIRATE, ROLE.RAIDER, ROLE.SENTINEL]) {
+      assert.deepEqual(reactionOf(member(MODEST), fight({ primaryEnemyRole: role })), [0, []]);
+    }
+  });
+
   test('settles each reaction on the crew aboard, after the rest of the fight, and reports it', async () => {
     const pilot = await newPilot('Reactions');
     const book = await addCrew(pilot, { crewClass: 'NAVIGATOR', quirkId: BY_THE_BOOK, morale: 70 });
@@ -881,28 +909,53 @@ describe('quirk reactions to a fight', () => {
     // A Quartermaster, never utilized by a fight (a Chef would be, with two crew aboard).
     const perfectionist = await addCrew(pilot, { crewClass: 'QUARTERMASTER', quirkId: PERFECTIONIST, morale: 70 });
     const resigned = await addCrew(pilot, { crewClass: 'DOCTOR', quirkId: BY_THE_BOOK, morale: 0 });
-    // An unpaid damaged win over a beta merchant the pilot attacked: nothing else moves morale.
+    // An unpaid damaged win over a beta merchant the pilot attacked: the attack costs every working member 5 unless its
+    // quirk already costs it more, and nothing else moves morale.
     const body = await settled(pilot, combatClaim(pilot, {
       primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta', hullEndPct: 40
     }));
     assert.equal((await crewRow(book.id)).morale, 62);
     assert.equal((await crewRow(loyalist.id)).morale, 58);
-    assert.equal((await crewRow(spartan.id)).morale, 73);
-    assert.equal((await crewRow(perfectionist.id)).morale, 70);
+    assert.equal((await crewRow(spartan.id)).morale, 68);
+    assert.equal((await crewRow(perfectionist.id)).morale, 65);
     assert.equal((await crewRow(resigned.id)).morale, 0);
     const update = (id) => body.crewUpdates.find((u) => u.crewId === id);
     assert.deepEqual(update(book.id).quirkEffects, [{ quirk: 'BY_THE_BOOK', effect: 'ATTACKED_CIVILIAN', moraleLoss: 8 }]);
+    assert.equal(update(book.id).civilianAttackLoss, undefined);
     assert.equal(update(book.id).moraleBefore, 70);
     assert.equal(update(book.id).morale, 62);
     assert.deepEqual(update(loyalist.id).quirkEffects, [{ quirk: 'LOYALIST', effect: 'FOUGHT_HOME_FACTION', moraleLoss: 12 }]);
+    assert.equal(update(loyalist.id).civilianAttackLoss, undefined);
     assert.deepEqual(update(spartan.id).quirkEffects, [{ quirk: 'SPARTAN', effect: 'DAMAGED_WIN', moraleGain: 3 }]);
-    assert.equal(update(perfectionist.id), undefined);
+    assert.equal(update(spartan.id).civilianAttackLoss, 5);
+    assert.equal(update(spartan.id).morale, 68);
+    assert.equal(update(perfectionist.id).civilianAttackLoss, 5);
+    assert.equal(update(perfectionist.id).quirkEffects, undefined);
+    assert.equal(update(perfectionist.id).moraleBefore, 70);
+    assert.equal(update(perfectionist.id).morale, 65);
     assert.equal(update(resigned.id), undefined);
 
-    // Broke off: only the Perfectionist minds it.
+    // Broke off from a pirate: only the Perfectionist minds it.
     await settled(pilot, combatClaim(pilot, { outcome: OUTCOME.DISENGAGED }));
-    assert.equal((await crewRow(perfectionist.id)).morale, 64);
-    assert.equal((await crewRow(spartan.id)).morale, 73);
+    assert.equal((await crewRow(perfectionist.id)).morale, 59);
+    assert.equal((await crewRow(spartan.id)).morale, 68);
+    assert.equal((await crewRow(book.id)).morale, 62);
+  });
+
+  test('a member the attack on a harmless ship leaves resigned gains nothing back from the fight', async () => {
+    const pilot = await newPilot('Walkout');
+    const spartan = await addCrew(pilot, { crewClass: 'PILOT', quirkId: SPARTAN, morale: 2 });
+    const loyalist = await addCrew(pilot, { crewClass: 'SCIENCE', quirkId: LOYALIST, homeFactionId: 'alpha', morale: 5 });
+    const body = await settled(pilot, combatClaim(pilot, {
+      primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta', hullEndPct: 40
+    }));
+    for (const [{ id }, before] of [[spartan, 2], [loyalist, 5]]) {
+      assert.equal((await crewRow(id)).morale, 0);
+      const update = body.crewUpdates.find((u) => u.crewId === id);
+      assert.equal(update.morale, 0);
+      assert.equal(update.civilianAttackLoss, before);
+      assert.equal(update.quirkEffects, undefined);
+    }
   });
 
   test('a reaction comes on top of a defeat\'s morale shock', async () => {
@@ -1192,6 +1245,43 @@ describe('crimes', () => {
     const projection = await projectionOf(pilot);
     assert.deepEqual(projection.lockouts, []);
     assert.deepEqual(projection.customsCitations, []);
+  });
+});
+
+describe('one settlement per fight', () => {
+  test('a fight signed again with a new nonce is answered with its first settlement, on either path', async () => {
+    const pilot = await newPilot('Refought');
+    await setCredits(pilot, 1_000);
+    const combatId = randomBytes(16);
+    const first = defeatClaim(pilot, { combatId });
+    const body = await settled(pilot, first);
+    assert.equal(body.replayed, false);
+    assert.equal(await creditsOf(pilot), 650);
+
+    // The engine restarted before it recorded the first claim and signed the fight again, with a fresh nonce.
+    const again = defeatClaim(pilot, { combatId });
+    const ack = await deliver(deliveryOf(again));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(ack.enginesOfflineUntilMs, '0');
+    const replay = await settled(pilot, again);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.nonce, Buffer.from(first.nonce).toString('hex'));
+    assert.equal(replay.combatId, combatId.toString('hex'));
+    assert.equal(replay.towFeeCredits, 350);
+    assert.equal(replay.credits, 650);
+    assert.equal(await creditsOf(pilot), 650);
+    const rows = await app.prisma.combatLedger.findMany({ where: { pilotId: pilot.id } });
+    assert.deepEqual(rows.map((row) => [row.nonce, row.combatId]), [[Buffer.from(first.nonce).toString('hex'), combatId.toString('hex')]]);
+  });
+
+  test('another pilot\'s fight with the same id is its own', async () => {
+    const [one, two] = [await newPilot('FightOne'), await newPilot('FightTwo')];
+    const combatId = randomBytes(16);
+    for (const pilot of [one, two]) {
+      await setCredits(pilot, 1_000);
+      assert.equal((await settled(pilot, defeatClaim(pilot, { combatId }))).replayed, false);
+      assert.equal(await creditsOf(pilot), 650);
+    }
   });
 });
 
