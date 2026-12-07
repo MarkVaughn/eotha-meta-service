@@ -468,7 +468,10 @@ async function lockOutOfStations(tx, playerId, crime, nowMs) {
     const existing = await tx.stationLockout.findUnique({ where });
     await tx.stationLockout.upsert({
       where,
-      update: { until: new Date(Math.max(crime.lockoutUntilMs, existing?.until.getTime() ?? 0)) },
+      update: {
+        until: new Date(Math.max(crime.lockoutUntilMs, existing?.until.getTime() ?? 0)),
+        ...(existing?.until.getTime() > nowMs ? {} : { tier: COMBAT_LOCKOUT_TIER })
+      },
       create: { playerId, stationId, until: new Date(crime.lockoutUntilMs), tier: COMBAT_LOCKOUT_TIER }
     });
   }

@@ -1148,6 +1148,15 @@ describe('crimes', () => {
     assert.deepEqual(await listedLockouts(pilot), [[station, 3, customsUntil.getTime()]]);
   });
 
+  test('an expired customs lockout gives its tier to no later crime', async () => {
+    const pilot = await newPilot('Released');
+    const station = randomUUID();
+    await app.prisma.stationLockout.create({ data: { playerId: pilot.id, stationId: station, until: new Date(Date.now() - 1000), tier: 3 } });
+    const claim = crime(pilot, { issueCustomsCitation: false, lockoutStationIds: [station] });
+    await settled(pilot, claim);
+    assert.deepEqual(await listedLockouts(pilot), [[station, COMBAT_LOCKOUT_TIER, Number(claim.completedAtMs) + 30 * 60_000]]);
+  });
+
   test('a late settlement can neither extend nor revive them', async () => {
     const pilot = await newPilot('Late');
     // Ended 2 hours ago: the 30 minute lockout and the hour's citation are both over.
