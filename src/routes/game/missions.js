@@ -280,7 +280,7 @@ export default async function missionsRoutes(fastify) {
   fastify.get('/missions/cooldown', { schema: cooldownSchema }, async (request) => {
     const nowMs = Date.now();
     const cooldownMs = await cooldownRemainingMs(prisma, request.user.sub, request.query.originId, nowMs);
-    // A customs lockout shuts the station's board as a cooldown does, and is reported beside it.
+    // A station lockout shuts the station's board as a cooldown does, and is reported beside it.
     const lockout = await stationLockoutRefusal(prisma, request.user.sub, request.query.originId, nowMs);
     const remainingMs = Math.max(cooldownMs, lockout?.remaining_ms ?? 0);
     return remainingMs > 0
@@ -288,8 +288,8 @@ export default async function missionsRoutes(fastify) {
       : { active: false, remaining_ms: 0, available_at_ms: 0 };
   });
 
-  // The pilot's customs lockouts still running, by station: each refuses that station's docking services and
-  // mission board (the engine does not enforce them; see POST /missions/seizure).
+  // The pilot's station lockouts (customs captures' and combat crimes') still running, by station: each refuses that
+  // station's docking services and mission board (see POST /missions/seizure).
   fastify.get('/missions/lockouts', async (request) => ({ lockouts: await activeLockouts(prisma, request.user.sub, Date.now()) }));
 
   fastify.post('/missions/accept', { schema: acceptSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
@@ -329,7 +329,7 @@ export default async function missionsRoutes(fastify) {
         return reply.code(403).send({ error: 'Missions can only be accepted while docked where they are offered.', code: 'not_docked_at_origin' });
       }
 
-      // A station that has locked the pilot out after a customs capture offers it nothing.
+      // A station that has locked the pilot out offers it nothing.
       const lockout = await stationLockoutRefusal(prisma, playerId, offer.origin_station_id, nowMs);
       if (lockout) return reply.code(403).send(lockout);
     }

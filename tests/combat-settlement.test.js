@@ -2,10 +2,10 @@
 // vectors, and the one settlement per nonce shared by the engine's penalty delivery and the client's relay.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
+import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign } from 'node:crypto';
 import { addCrew, app, closeApp, internalRtseHeaders, json, newPilot, rtseKey, setCredits } from './helpers.js';
 import env from '../src/config/env.js';
-import { COMBAT_CITATION_MS, COMBAT_TRAUMA_DURATION_MS } from '../src/config/combat.js';
+import { COMBAT_CITATION_MS, COMBAT_LOCKOUT_TIER, COMBAT_TRAUMA_DURATION_MS } from '../src/config/combat.js';
 import { SETTLEMENT, isUtilized } from '../src/config/crew-morale.js';
 import { FLYING_COLORS_MIN_REP } from '../src/config/factions.js';
 import {
@@ -23,6 +23,7 @@ import {
   verifyCombatOutcomeClaim
 } from '../src/lib/combat-settlement.js';
 import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
+import { stationLockoutRefusal } from '../src/lib/customs.js';
 import {
   EnforcementProjection,
   PenaltyAckStatus,
@@ -100,6 +101,19 @@ const DEFEAT_SIGNATURE_B64 = 'ib3H+XIGNJGpp2DT1ozvOgBUIFgukfd2TRgL7ZVUDIX6px8p/s
 // The same defeat with a 500 cr fine (1.36.0): the bytes above, then the fine suffix.
 const FINED_DEFEAT_VECTOR = DEFEAT_VECTOR + 'f4010000'; // fine_credits 500
 const FINED_DEFEAT_SIGNATURE_B64 = '/kKxOP2lujDQn0wYCPJ/J7Go0WFDrvgJ6HPns4Ps0RNQAdLKPtA2ptozaA2D3wrhPqPLNnKgvRqPBx5SRcEnBQ==';
+// Locked-out stations (1.37.0): lp(station_id) of each, signed in a last suffix after the fine suffix.
+const STATION_A = '5b0f6c1e-2a7d-4c39-9f4a-1d2e3f4a5b6c';
+const STATION_B = 'c3a9d7f0-8b14-4e62-a5d1-7f9e0b2c4d68';
+const LP_STATION_A = '24000000' + '35623066366331652d326137642d346333392d396634612d316432653366346135623663';
+const LP_STATION_B = '24000000' + '63336139643766302d386231342d346536322d613564312d376639653062326334643638';
+// The routed pirate pack naming two stations: the bytes of VECTOR, then the station suffix.
+const LOCKED_VECTOR = VECTOR + '02000000' + LP_STATION_A + LP_STATION_B;
+const LOCKED_SIGNATURE_B64 = 'STSeagvH6A/sG91Lpa9l25VenfgMTSjU1oPwupoTGPo6SjnqgBchxkWxmySC/op3A+fRXHyKmaUJf6KQ0DwbBw==';
+// The defeat with a 30 minute lockout, a 500 cr fine and one station: the fine suffix, then the station suffix.
+const LOCKED_FINED_DEFEAT_VECTOR =
+  DEFEAT_VECTOR.replace('00000000' + '00' + '00000000' + '01000000', '1e000000' + '00' + '00000000' + '01000000') +
+  'f4010000' + '01000000' + LP_STATION_A;
+const LOCKED_FINED_DEFEAT_SIGNATURE_B64 = 'scT9yU88GsuFxlDkLagm7afii4dwlSIbraP/XvQn4Tan05m957YOPfjg6wlwt6WZ2P+k0j3Y7+2gaQ1BRyRNBA==';
 
 // The engine key of the vectors: Ed25519 from seed [7; 32].
 const vectorKey = createPublicKey(createPrivateKey({
@@ -160,6 +174,17 @@ const finedDefeatVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.enc
   fineCredits: 500,
   signature: Buffer.from(FINED_DEFEAT_SIGNATURE_B64, 'base64')
 })).finish());
+const lockedVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+  ...fullVector(),
+  lockoutStationIds: [STATION_A, STATION_B],
+  signature: Buffer.from(LOCKED_SIGNATURE_B64, 'base64')
+})).finish());
+const lockedFinedDefeatVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+  ...finedDefeatVector(),
+  stationLockoutMin: 30,
+  lockoutStationIds: [STATION_A],
+  signature: Buffer.from(LOCKED_FINED_DEFEAT_SIGNATURE_B64, 'base64')
+})).finish());
 
 describe('EOTHA_COMBAT_OUTCOME_V1', () => {
   test('signs the contract vectors byte for byte and verifies their signatures', () => {
@@ -196,6 +221,37 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     assert.equal(claimFromJson({ ...relayed, fineCredits: 2 ** 32 }), null);
   });
 
+  test('signs the locked-out stations as a last suffix, and only a non-empty list', () => {
+    for (const [wire, vector, length] of [
+      [lockedVector(), LOCKED_VECTOR, 396],
+      [lockedFinedDefeatVector(), LOCKED_FINED_DEFEAT_VECTOR, 233]
+    ]) {
+      const locked = claimFromProto(wire);
+      assert.equal(canonicalCombatOutcomePayload(locked).toString('hex'), vector);
+      assert.equal(canonicalCombatOutcomePayload(locked).length, length);
+      assert.equal(verifyCombatOutcomeClaim(locked, vectorKey), true);
+      assert.equal(combatClaimProblem(locked, locked.completedAtMs), null);
+      // Stripping, reordering, replacing or adding a station breaks the signature.
+      const ids = locked.lockoutStationIds;
+      for (const lockoutStationIds of [[], [...ids].reverse(), [STATION_B], [...ids, STATION_B]]) {
+        if (lockoutStationIds.join() === ids.join()) continue;
+        assert.equal(verifyCombatOutcomeClaim({ ...locked, lockoutStationIds }, vectorKey), false, String(lockoutStationIds));
+      }
+      // The relayed proto-JSON carries the list too, and a relay that dropped it no longer verifies.
+      const relayed = CombatOutcomeClaim.toJSON(wire);
+      assert.deepEqual(relayed.lockoutStationIds, ids);
+      assert.equal(verifyCombatOutcomeClaim(claimFromJson(relayed), vectorKey), true);
+      assert.equal(verifyCombatOutcomeClaim(claimFromJson({ ...relayed, lockoutStationIds: undefined }), vectorKey), false);
+    }
+    // A claim naming no station signs as before 1.37.0.
+    assert.deepEqual(claimFromProto(fullVector()).lockoutStationIds, []);
+    assert.equal(canonicalCombatOutcomePayload(claimFromProto(fullVector())).toString('hex'), VECTOR);
+    const relayed = CombatOutcomeClaim.toJSON(lockedVector());
+    assert.equal(claimFromJson({ ...relayed, lockoutStationIds: STATION_A }), null);
+    assert.equal(claimFromJson({ ...relayed, lockoutStationIds: [7] }), null);
+    assert.equal(claimFromJson({ ...relayed, lockoutStationIds: Array(65).fill(STATION_A) }), null);
+  });
+
   test('any signed field changed breaks the signature', () => {
     const full = claimFromProto(fullVector());
     const changes = {
@@ -206,7 +262,7 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
       componentWear: [full.componentWear[1], full.componentWear[0]], injuredCrewIds: [],
       usedCrewIds: ['crew-eng', 'crew-gun'], salvageLots: [{ ...full.salvageLots[0], purityBp: 8201 }],
       bountyMissionId: 'bounty-2', restoreDurationMs: 90000, completedAtMs: 1791811012344,
-      combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce), fineCredits: 1
+      combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce), fineCredits: 1, lockoutStationIds: [STATION_A]
     };
     for (const [field, value] of Object.entries(changes)) {
       assert.equal(verifyCombatOutcomeClaim({ ...full, [field]: value }, vectorKey), false, field);
@@ -282,6 +338,14 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     assert.match(wear([{ componentType: 9, wearPct: 101 }]), /100 points/);
     assert.equal(combatClaimProblem(defeat, now - 60_000), null);
     assert.match(combatClaimProblem(defeat, now - 60_001), /future/);
+    // Locked-out stations are lowercase hyphenated UUIDs, named only with a lockout.
+    const locked = { ...defeat, stationLockoutMin: 30, lockoutStationIds: [STATION_A, STATION_B] };
+    assert.equal(combatClaimProblem(locked, now), null);
+    for (const id of [STATION_A.toUpperCase(), STATION_A.replaceAll('-', ''), `${STATION_A}0`, 'alpha', '']) {
+      assert.match(combatClaimProblem({ ...locked, lockoutStationIds: [STATION_A, id] }, now), /lockout_station_ids/, id);
+    }
+    assert.match(combatClaimProblem({ ...locked, stationLockoutMin: 0 }, now), /lockout_station_ids/);
+    assert.equal(combatClaimProblem({ ...locked, stationLockoutMin: 0, lockoutStationIds: [] }, now), null);
   });
 
   test('a defeat settled later than 5 s before the end of its restore is late', () => {
@@ -352,7 +416,8 @@ const signingBytes = (c) => Buffer.concat([
     lp(l.customsStatus)
   ]),
   lp(c.bountyMissionId), u32(c.restoreDurationMs), u64(c.completedAtMs), Buffer.from(c.nonce),
-  ...(c.fineCredits ? [u32(c.fineCredits)] : [])
+  ...(c.fineCredits ? [u32(c.fineCredits)] : []),
+  ...(c.lockoutStationIds.length ? [u32(c.lockoutStationIds.length), ...c.lockoutStationIds.map(lp)] : [])
 ]);
 
 const RESTORE_MS = 300_000;
@@ -951,10 +1016,13 @@ describe('war privateering', () => {
 // --- Crimes: a merchant, barge or Sentinel attacked in a faction's space (phase 2B) -----------------------------------
 
 describe('crimes', () => {
-  // A High-Sec raid as the engine signs it: -100 with alpha, the system's controller, a 30 minute lockout and a citation.
+  // Two stations of the crime's system, as the engine names them (lockout_station_ids, 1.37.0).
+  const stationsOfSystem = () => [randomUUID(), randomUUID()].sort();
+  // A High-Sec raid as the engine signs it: -100 with alpha, the system's controller, a 30 minute lockout of alpha's
+  // stations in the system and a citation.
   const crime = (pilot, overrides = {}) => combatClaim(pilot, {
     primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'alpha', factionRepDelta: -100, repTargetFaction: 'alpha',
-    stationLockoutMin: 30, issueCustomsCitation: true, ...overrides
+    stationLockoutMin: 30, issueCustomsCitation: true, lockoutStationIds: stationsOfSystem(), ...overrides
   });
   const tokenFactions = (body) => app.jwt.verify(body.token).factions;
   async function projectionOf(pilot) {
@@ -962,50 +1030,77 @@ describe('crimes', () => {
     assert.equal(response.statusCode, 200, response.body);
     return EnforcementProjection.decode(raw(response));
   }
+  const projectedLockouts = (projection) => projection.lockouts.map((l) => [l.factionId, l.expiresAtMs]);
+  async function listedLockouts(pilot) {
+    const response = await app.inject({ method: 'GET', url: '/game/missions/lockouts', headers: pilot.headers });
+    assert.equal(response.statusCode, 200, response.body);
+    return json(response).lockouts.map((l) => [l.station_id, l.tier, l.until_ms]).sort(([a], [b]) => (a < b ? -1 : 1));
+  }
 
   test('what a claim imposes, and who imposes it', () => {
     const at = 1_800_000_000_000;
+    const stations = [STATION_A, STATION_B];
     const signed = {
-      completedAtMs: at, stationLockoutMin: 15, issueCustomsCitation: true, repTargetFaction: 'gamma', factionRepDelta: -60
+      completedAtMs: at, stationLockoutMin: 15, issueCustomsCitation: true, repTargetFaction: 'gamma', factionRepDelta: -60,
+      lockoutStationIds: stations
     };
     assert.deepEqual(combatCrime(signed), {
-      factionId: 'gamma', lockoutUntilMs: at + 15 * 60_000, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
+      factionId: 'gamma', lockoutStationIds: stations, lockoutUntilMs: at + 15 * 60_000,
+      citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
     });
     assert.deepEqual(combatCrime({ ...signed, issueCustomsCitation: false }), {
-      factionId: 'gamma', lockoutUntilMs: at + 15 * 60_000, citationIssuedAtMs: 0, citationUntilMs: 0
+      factionId: 'gamma', lockoutStationIds: stations, lockoutUntilMs: at + 15 * 60_000, citationIssuedAtMs: 0, citationUntilMs: 0
     });
-    assert.deepEqual(combatCrime({ ...signed, stationLockoutMin: 0 }), {
-      factionId: 'gamma', lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
+    // Each station once.
+    assert.deepEqual(combatCrime({ ...signed, lockoutStationIds: [STATION_A, STATION_A] }).lockoutStationIds, [STATION_A]);
+    // A claim naming no station (an engine older than 1.37.0) bars none; its citation still stands.
+    assert.deepEqual(combatCrime({ ...signed, lockoutStationIds: [] }), {
+      factionId: 'gamma', lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
+    });
+    assert.deepEqual(combatCrime({ ...signed, stationLockoutMin: 0, lockoutStationIds: [] }), {
+      factionId: 'gamma', lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
     });
     // Signed, but no great faction to punish it.
     for (const repTargetFaction of ['independent', '']) {
       assert.deepEqual(combatCrime({ ...signed, repTargetFaction }), {
-        factionId: null, lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0
+        factionId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0
       });
     }
-    assert.equal(combatCrime({ ...signed, stationLockoutMin: 0, issueCustomsCitation: false }), null);
+    assert.equal(combatCrime({ ...signed, stationLockoutMin: 0, issueCustomsCitation: false, lockoutStationIds: [] }), null);
     assert.equal(COMBAT_CITATION_MS, 60 * 60_000);
+    assert.equal(COMBAT_LOCKOUT_TIER, 0);
   });
 
-  test('locks the pilot out of the faction\'s docks and cites it, from the end of the fight, once', async () => {
+  test('locks the pilot out of the named stations only and cites it, from the end of the fight, once', async () => {
     const pilot = await newPilot('Corsair');
     const claim = crime(pilot);
+    const [stationA, stationB] = claim.lockoutStationIds;
     const endMs = Number(claim.completedAtMs);
+    const untilMs = endMs + 30 * 60_000;
     const body = await settled(pilot, claim);
     assert.equal(body.reputation.factionId, 'alpha');
     assert.equal(body.reputation.delta, -100);
     assert.deepEqual(body.crime, {
-      factionId: 'alpha', lockoutUntilMs: endMs + 30 * 60_000, citationIssuedAtMs: endMs, citationUntilMs: endMs + COMBAT_CITATION_MS
+      factionId: 'alpha', lockoutStationIds: [stationA, stationB], lockoutUntilMs: untilMs,
+      citationIssuedAtMs: endMs, citationUntilMs: endMs + COMBAT_CITATION_MS
     });
-    // The session token's citation flag, as a mining Patrol Alert sets it.
+    // The session token lists the locked-out stations, and its citation flag is set as a mining Patrol Alert sets it.
     const factions = tokenFactions(body);
+    assert.deepEqual([...factions.active_lockouts].sort(), [stationA, stationB]);
     assert.equal(factions.customs_flagged_until_ms, endMs + COMBAT_CITATION_MS);
     assert.equal(factions.customs_flagged_faction_id, 'alpha');
+    assert.deepEqual(await listedLockouts(pilot), [[stationA, COMBAT_LOCKOUT_TIER, untilMs], [stationB, COMBAT_LOCKOUT_TIER, untilMs]]);
 
-    // The signed enforcement projection carries both, a lockout by alpha's faction id.
+    // Those stations refuse their services as after a customs capture; another of alpha's stations does not.
+    const refusal = await stationLockoutRefusal(app.prisma, pilot.id, stationA.toUpperCase(), Date.now());
+    assert.equal(refusal.code, 'station_locked_out');
+    assert.equal(refusal.until_ms, untilMs);
+    assert.equal(await stationLockoutRefusal(app.prisma, pilot.id, randomUUID(), Date.now()), null);
+
+    // The signed enforcement projection carries one lockout per station, by station id, and none by faction.
     const nonce = Buffer.from(claim.nonce).toString('hex');
     const projection = await projectionOf(pilot);
-    assert.deepEqual(projection.lockouts.map((l) => [l.factionId, l.expiresAtMs]), [['alpha', String(endMs + 30 * 60_000)]]);
+    assert.deepEqual(projectedLockouts(projection), [[stationA, String(untilMs)], [stationB, String(untilMs)]]);
     assert.deepEqual(projection.customsCitations.map((c) => [c.citationId, c.factionId, c.issuedAtMs, c.expiresAtMs]), [
       [`combat:${nonce}`, 'alpha', String(endMs), String(endMs + COMBAT_CITATION_MS)]
     ]);
@@ -1013,9 +1108,9 @@ describe('crimes', () => {
     // The engine's delivery of the same claim is a duplicate, answered with the same projection.
     const ack = await deliver(deliveryOf(claim));
     assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
-    assert.deepEqual(ack.projection.lockouts.map((l) => l.factionId), ['alpha']);
+    assert.deepEqual(ack.projection.lockouts.map((l) => l.factionId), [stationA, stationB]);
     assert.equal(ack.projection.customsCitations.length, 1);
-    assert.equal(await app.prisma.combatLedger.count({ where: { pilotId: pilot.id, lockoutFactionId: 'alpha' } }), 1);
+    assert.equal(await app.prisma.stationLockout.count({ where: { playerId: pilot.id } }), 2);
   });
 
   test('the engine\'s own delivery imposes it too, and the projection it is answered with carries it', async () => {
@@ -1023,27 +1118,34 @@ describe('crimes', () => {
     const claim = crime(pilot, { repTargetFaction: 'gamma', primaryEnemyFaction: 'gamma', factionRepDelta: -80, stationLockoutMin: 15 });
     const ack = await deliver(deliveryOf(claim));
     assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
-    assert.deepEqual(ack.projection.lockouts.map((l) => [l.factionId, l.expiresAtMs]), [
-      ['gamma', String(Number(claim.completedAtMs) + 15 * 60_000)]
-    ]);
+    const untilMs = String(Number(claim.completedAtMs) + 15 * 60_000);
+    assert.deepEqual(projectedLockouts(ack.projection), claim.lockoutStationIds.map((id) => [id, untilMs]));
     assert.deepEqual(ack.projection.customsCitations.map((c) => c.factionId), ['gamma']);
   });
 
-  test('two crimes against one faction lock it out until the later end; one against another adds its own', async () => {
+  test('two crimes at one station lock it out until the later end; another station keeps its own', async () => {
     const pilot = await newPilot('Repeat');
     const now = Date.now();
-    await settled(pilot, crime(pilot, { completedAtMs: now - 10 * 60_000, issueCustomsCitation: false }));
-    await settled(pilot, crime(pilot, { completedAtMs: now - 1_000, stationLockoutMin: 15, issueCustomsCitation: false }));
+    const [shared, first, second] = [randomUUID(), randomUUID(), randomUUID()];
+    await settled(pilot, crime(pilot, { completedAtMs: now - 10 * 60_000, issueCustomsCitation: false, lockoutStationIds: [shared, first] }));
     await settled(pilot, crime(pilot, {
-      completedAtMs: now - 2_000, repTargetFaction: 'beta', primaryEnemyFaction: 'beta', factionRepDelta: -60,
-      stationLockoutMin: 15, issueCustomsCitation: false
+      completedAtMs: now - 1_000, stationLockoutMin: 15, issueCustomsCitation: false, lockoutStationIds: [shared, second]
     }));
+    const firstEnd = String(now - 10 * 60_000 + 30 * 60_000); // 20 minutes from now: the later end at the shared station
     const projection = await projectionOf(pilot);
-    assert.deepEqual(projection.lockouts.map((l) => [l.factionId, l.expiresAtMs]), [
-      ['alpha', String(now - 10 * 60_000 + 30 * 60_000)], // the first's end is the later: 20 minutes from now
-      ['beta', String(now - 2_000 + 15 * 60_000)]
-    ]);
+    assert.deepEqual(projectedLockouts(projection), [
+      [shared, firstEnd], [first, firstEnd], [second, String(now - 1_000 + 15 * 60_000)]
+    ].sort(([a], [b]) => (a < b ? -1 : 1)));
     assert.deepEqual(projection.customsCitations, []);
+  });
+
+  test('a customs lockout that ends later keeps its end and tier', async () => {
+    const pilot = await newPilot('Captured');
+    const station = randomUUID();
+    const customsUntil = new Date(Date.now() + 2 * 60 * 60_000);
+    await app.prisma.stationLockout.create({ data: { playerId: pilot.id, stationId: station, until: customsUntil, tier: 3 } });
+    await settled(pilot, crime(pilot, { issueCustomsCitation: false, lockoutStationIds: [station] }));
+    assert.deepEqual(await listedLockouts(pilot), [[station, 3, customsUntil.getTime()]]);
   });
 
   test('a late settlement can neither extend nor revive them', async () => {
@@ -1053,15 +1155,28 @@ describe('crimes', () => {
     const body = await settled(pilot, claim);
     assert.equal(body.crime.factionId, 'alpha');
     assert.equal(tokenFactions(body).customs_flagged_until_ms, 0);
+    assert.equal(await app.prisma.stationLockout.count({ where: { playerId: pilot.id } }), 0);
     const projection = await projectionOf(pilot);
     assert.deepEqual(projection.lockouts, []);
     assert.deepEqual(projection.customsCitations, []);
   });
 
+  test('a claim from an engine that names no station bars none, and still cites the pilot', async () => {
+    const pilot = await newPilot('Unnamed');
+    const claim = crime(pilot, { lockoutStationIds: [] });
+    const body = await settled(pilot, claim);
+    assert.deepEqual(body.crime.lockoutStationIds, []);
+    assert.equal(body.crime.lockoutUntilMs, 0);
+    assert.deepEqual(tokenFactions(body).active_lockouts, []);
+    const projection = await projectionOf(pilot);
+    assert.deepEqual(projection.lockouts, []);
+    assert.deepEqual(projection.customsCitations.map((c) => c.factionId), ['alpha']);
+  });
+
   test('a claim with no great faction to punish it, or no crime, imposes nothing', async () => {
     const pilot = await newPilot('Lawful');
     const unpunished = await settled(pilot, crime(pilot, { repTargetFaction: 'independent', primaryEnemyFaction: 'independent', factionRepDelta: -10 }));
-    assert.deepEqual(unpunished.crime, { factionId: null, lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 });
+    assert.deepEqual(unpunished.crime, { factionId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 });
     assert.equal(tokenFactions(unpunished).customs_flagged_until_ms, 0);
     const lawful = await settled(pilot, combatClaim(pilot));
     assert.equal(lawful.crime, null);

@@ -49,14 +49,14 @@ export async function takeCredits(tx, playerId, wanted) {
 
 /**
  * `db` is the Prisma client or an open transaction. The 403 body refusing `playerId` the services of
- * `stationId` while a customs lockout stands there at `nowMs`, or null.
+ * `stationId` while a station lockout (a customs capture's or a combat crime's) stands there at `nowMs`, or null.
  */
 export async function stationLockoutRefusal(db, playerId, rawStationId, nowMs) {
   const stationId = String(rawStationId ?? '').toLowerCase();
   const row = await db.stationLockout.findUnique({ where: { playerId_stationId: { playerId, stationId } } });
   if (!row || row.until.getTime() <= nowMs) return null;
   return {
-    error: 'This station has locked you out after a customs capture.',
+    error: 'This station has locked you out.',
     code: 'station_locked_out',
     station_id: stationId,
     until_ms: row.until.getTime(),
@@ -64,7 +64,7 @@ export async function stationLockoutRefusal(db, playerId, rawStationId, nowMs) {
   };
 }
 
-/** `db` is the Prisma client or an open transaction. The pilot's customs lockouts still running at `nowMs`. */
+/** `db` is the Prisma client or an open transaction. The pilot's station lockouts still running at `nowMs`. */
 export async function activeLockouts(db, playerId, nowMs) {
   const rows = await db.stationLockout.findMany({ where: { playerId, until: { gt: new Date(nowMs) } }, orderBy: { until: 'asc' } });
   return rows.map((row) => ({ station_id: row.stationId, tier: row.tier, until_ms: row.until.getTime(), remaining_ms: row.until.getTime() - nowMs }));

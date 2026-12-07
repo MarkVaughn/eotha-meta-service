@@ -174,7 +174,7 @@ export default async function factionsRoutes(fastify) {
   // the faction governing the system, read under the pilot's lock rather than from the token. Each receipt is
   // redeemed once (by its nonce, so also across the permit's expiry): a repeat of it is answered with its first
   // result, uncharged, while a further receipt buys the permit again, renewing one that still runs to 2 hours from
-  // now. The station need not be docked at, but a customs lockout there still refuses the pilot.
+  // now. The station need not be docked at, but a station lockout there still refuses the pilot.
   fastify.post('/factions/mining-permit', { schema: permitSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { hailReceipt } = request.body;

@@ -222,14 +222,17 @@ export const PRIVATEERING_STANDING_GAIN = 10;
 // punished by the faction whose standing the claim changes (rep_target_faction, the faction controlling the system),
 // on top of that standing change. Only a great faction (alpha, beta, gamma) punishes; a claim naming no great faction
 // imposes neither of these.
-// - station_lockout_min: the faction's stations refuse the pilot docking for that many minutes from the end of the
-//   fight (completed_at_ms). The claim names no station and this service keeps no map of the stations of a system, so
-//   the lockout is the faction's, carried as a faction lockout in the signed enforcement projection that the engine
-//   checks at every one of its docks.
+// - station_lockout_min: the stations the claim names (lockout_station_ids, 1.37.0: the faction's stations and outposts
+//   in the fight's system, never its stations elsewhere) refuse the pilot docking for that many minutes from the end
+//   of the fight (completed_at_ms). Each is a station lockout as a customs capture imposes one (StationLockout, tier
+//   COMBAT_LOCKOUT_TIER), carried by station id in the signed enforcement projection. A claim naming no station (an
+//   engine older than 1.37.0) bars none.
 // - issue_customs_citation: a customs citation by the faction for COMBAT_CITATION_MS from the end of the fight, as a
 //   filled mining Patrol Alert issues one: every docking at the faction's stations is inspected while it runs.
 // Both are counted from the end of the fight, so a late settlement can neither extend nor revive them.
 export const COMBAT_CITATION_MS = 60 * 60_000;
+// The StationLockout.tier of a combat crime's lockout: it is no customs capture (CustomsCaptureTier 1 to 4).
+export const COMBAT_LOCKOUT_TIER = 0;
 
 // Bounds on a relayed claim's lists and strings, far above anything the engine signs.
 export const COMBAT_CLAIM_MAX_LIST = 64;
