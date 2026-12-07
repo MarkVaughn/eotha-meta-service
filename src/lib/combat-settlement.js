@@ -518,7 +518,7 @@ async function applyDefeatMoraleShock(tx, ship, nowMs) {
  * ruleset (a hardcore server's permadeath) replaces this one function.
  *
  * No debt, ever. Settled in time (see isLateDefeatSettlement) by a pilot who can pay the claim's penalty_credits, the
- * tow fee is taken whole and the ship is towed: the engine tows it on an answer of 0. Otherwise nothing is charged and
+ * tow fee is taken whole and the ship is towed: the engine tows it on an answer of 0. Otherwise no tow fee is charged and
  * the ship stays disabled in place from the claim's completed_at_ms (the defeat) for its restore_duration_ms, the
  * countdown the engine already shows, so a late answer never moves it. Both ends are stored on the ship, so a
  * reconnect, an engine restart or a reissued token resumes the same countdown. Of two defeats the later one
