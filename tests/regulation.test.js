@@ -488,6 +488,125 @@ describe('POST /game/factions/mining-permit', () => {
   });
 });
 
+describe('POST /game/factions/mining-permit with a docked receipt', () => {
+  const buyDocked = (pilot, receipt) => call(pilot, 'POST', '/game/factions/mining-permit', { dockedReceipt: receipt });
+  const flyColors = (pilot, factionId) => app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: factionId } });
+
+  test('sells the 2 hour permit for the dock\'s system and faction at the tier price a hail pays', async () => {
+    for (const [standing, cost] of [[800, 0], [150, 150], [0, 400], [-150, 900]]) {
+      const pilot = await newPilot('DockPermit');
+      await setStanding(pilot, 'beta', standing);
+      await setCredits(pilot, 1000);
+      const before = Date.now();
+      const res = await buyDocked(pilot, dockedAt(pilot, randomUUID(), 'beta', OTHER_SYSTEM));
+      assert.equal(res.statusCode, 200, `${standing}: ${res.body}`);
+      const body = json(res);
+      assert.equal(body.replayed, false);
+      assert.equal(body.cost_credits, cost, String(standing));
+      assert.equal(body.credits, 1000 - cost);
+      assert.equal(await creditsOf(pilot), 1000 - cost);
+      assert.deepEqual([body.permit.system_h3, body.permit.faction_id], [OTHER_SYSTEM, 'beta']);
+      assert.ok(body.permit.expires_at_ms >= before + 2 * 3_600_000 && body.permit.expires_at_ms <= Date.now() + 2 * 3_600_000);
+      assert.deepEqual(tokenFactions(res).mining_permits, { [OTHER_SYSTEM]: body.permit.expires_at_ms });
+    }
+  });
+
+  test('a repeat of the docked receipt is answered with its first result and charged once; a new receipt renews', async () => {
+    const pilot = await newPilot('DockTwice');
+    await setCredits(pilot, 1000);
+    const station = randomUUID();
+    const receipt = dockedAt(pilot, station, 'alpha');
+    const first = json(await buyDocked(pilot, receipt));
+    assert.equal(first.replayed, false);
+    const results = await Promise.all([1, 2, 3].map(() => buyDocked(pilot, receipt)));
+    for (const again of results) {
+      assert.equal(again.statusCode, 200, again.body);
+      assert.deepEqual([json(again).replayed, json(again).cost_credits], [true, 0]);
+      assert.equal(json(again).permit.expires_at_ms, first.permit.expires_at_ms);
+    }
+    assert.equal(await creditsOf(pilot), 600);
+    const renewed = json(await buyDocked(pilot, dockedAt(pilot, station, 'alpha')));
+    assert.deepEqual([renewed.replayed, renewed.cost_credits], [false, 400]);
+    assert.equal(await creditsOf(pilot), 200);
+    assert.equal((await permitRows(pilot)).length, 1);
+    assert.equal(await app.prisma.miningPermitRedemption.count({ where: { playerId: pilot.id } }), 2);
+  });
+
+  test('an independent dock sells no permit', async () => {
+    const pilot = await newPilot('DockFree');
+    await setCredits(pilot, 1000);
+    const res = await buyDocked(pilot, dockedAt(pilot, randomUUID(), ''));
+    assert.equal(res.statusCode, 409, res.body);
+    assert.equal(codeOf(res), 'permit_not_required');
+    assert.equal(await creditsOf(pilot), 1000);
+  });
+
+  test('refuses, uncharged, the pilot a hail would refuse: Hostile standing, the rival\'s colors, a lockout at the dock', async () => {
+    const hostile = await newPilot('DockHostile');
+    await setStanding(hostile, 'alpha', -500);
+    await setCredits(hostile, 5000);
+    const denied = await buyDocked(hostile, dockedAt(hostile, randomUUID(), 'alpha'));
+    assert.equal(denied.statusCode, 403, denied.body);
+    assert.equal(codeOf(denied), 'permit_denied_hostile');
+    assert.equal(await creditsOf(hostile), 5000);
+
+    const rival = await newPilot('DockRival');
+    await setStanding(rival, 'beta', 520);
+    await flyColors(rival, 'beta');
+    await setCredits(rival, 5000);
+    const colors = await buyDocked(rival, dockedAt(rival, randomUUID(), 'alpha'));
+    assert.equal(colors.statusCode, 403, colors.body);
+    assert.equal(codeOf(colors), 'permit_denied_enemy_colors');
+    assert.deepEqual([json(colors).faction_id, json(colors).active_colors], ['alpha', 'beta']);
+    assert.equal(await creditsOf(rival), 5000);
+    assert.deepEqual(await permitRows(rival), []);
+    // Gamma has no rival: beta's colors buy there at the tier price, and beta's own dock is free.
+    assert.equal(json(await buyDocked(rival, dockedAt(rival, randomUUID(), 'gamma', OTHER_SYSTEM))).cost_credits, 400);
+    assert.equal(json(await buyDocked(rival, dockedAt(rival, randomUUID(), 'beta'))).cost_credits, 0);
+
+    const locked = await newPilot('DockLocked');
+    await setCredits(locked, 1000);
+    const station = randomUUID();
+    await app.prisma.stationLockout.create({ data: { playerId: locked.id, stationId: station, tier: 3, until: new Date(Date.now() + 600_000) } });
+    const lockout = await buyDocked(locked, dockedAt(locked, station, 'alpha'));
+    assert.equal(lockout.statusCode, 403, lockout.body);
+    assert.equal(codeOf(lockout), 'station_locked_out');
+    assert.equal(await creditsOf(locked), 1000);
+    assert.equal((await buyDocked(locked, dockedAt(locked, randomUUID(), 'alpha'))).statusCode, 200);
+  });
+
+  test('a hail receipt is refused to a pilot flying the rival\'s colors too', async () => {
+    const pilot = await newPilot('HailRival');
+    await setStanding(pilot, 'alpha', 520);
+    await flyColors(pilot, 'alpha');
+    await setCredits(pilot, 1000);
+    const res = await buyPermit(pilot, hailFor(pilot, { controllingFactionId: 'beta' }));
+    assert.equal(res.statusCode, 403, res.body);
+    assert.equal(codeOf(res), 'permit_denied_enemy_colors');
+    assert.equal(await creditsOf(pilot), 1000);
+  });
+
+  test('a docked receipt that is forged, for another pilot or stale is refused; both or neither receipt is a 400', async () => {
+    const pilot = await newPilot('DockBad');
+    const other = await newPilot('DockOther');
+    await setCredits(pilot, 1000);
+    const refused = async (receipt, code) => {
+      const res = await buyDocked(pilot, receipt);
+      assert.equal(res.statusCode, 403, res.body);
+      assert.equal(codeOf(res), code);
+    };
+    await refused(dockedReceipt(pilot, { controllingFactionId: 'alpha' }, vectorKey), 'docked_receipt_invalid');
+    await refused({ ...dockedAt(pilot, randomUUID(), 'alpha'), controllingFactionId: 'beta' }, 'docked_receipt_invalid');
+    await refused(dockedAt(other, randomUUID(), 'alpha'), 'docked_receipt_invalid');
+    await refused(dockedReceipt(pilot, { controllingFactionId: 'alpha', issuedAtMs: Date.now() - 301_000, dockedAtMs: Date.now() - 302_000 }), 'docked_receipt_expired');
+    const both = await call(pilot, 'POST', '/game/factions/mining-permit', { hailReceipt: hailFor(pilot), dockedReceipt: dockedAt(pilot, randomUUID(), 'alpha') });
+    assert.equal(both.statusCode, 400, both.body);
+    assert.equal((await call(pilot, 'POST', '/game/factions/mining-permit', {})).statusCode, 400);
+    assert.equal(await creditsOf(pilot), 1000);
+    assert.deepEqual(await permitRows(pilot), []);
+  });
+});
+
 // --- Mining violations ----------------------------------------------------------------------------------------
 
 describe('POST /game/factions/mining-violation', () => {

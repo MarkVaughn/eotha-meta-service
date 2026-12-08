@@ -2,6 +2,9 @@ import { TRAIT_IDS, traitUnlockRefusal } from '../../config/captain.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { captainTraits, captainView } from '../../lib/captain.js';
+import { crewMemberView } from '../../lib/crew.js';
+import { recordCrewDock } from '../../lib/crew-docking.js';
+import { innStayCredits, nextLeaveAtMs, restCrew } from '../../lib/inn.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
@@ -20,15 +23,28 @@ const traitSchema = {
   }
 };
 
+const restSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      stationId: { type: 'string', pattern: DOCKED_ENTITY_ID_PATTERN },
+      dockedReceipt: dockedReceiptSchema
+    }
+  }
+};
+
 const MESSAGES = {
-  docked_receipt_required: 'Unlocking a trait requires a current docked receipt from the engine.',
+  docked_receipt_required: 'This needs a current docked receipt from the engine.',
   docked_receipt_invalid: 'The docked receipt is not valid for this pilot.',
   docked_receipt_wrong_station: 'The docked receipt is for a different station.',
   trait_already_unlocked: 'This trait is already unlocked.',
   prerequisite_not_met: 'Not enough points are spent in this branch to unlock this trait.',
-  no_trait_points: 'No trait points are available.'
+  no_trait_points: 'No trait points are available.',
+  rest_cooldown: 'The crew took shore leave at this dock too recently to rest again; next_rest_at_ms is when they can.',
+  insufficient_credits: 'Not enough credits for the stay; cost_credits is its price.'
 };
-const STATUS = { trait_already_unlocked: 409, prerequisite_not_met: 400, no_trait_points: 409 };
+const STATUS = { trait_already_unlocked: 409, prerequisite_not_met: 400, no_trait_points: 409, rest_cooldown: 409, insufficient_credits: 402 };
 
 // `{ error: <code>, message, ...details }`, the shape the captain routes answer refusals with.
 const refusal = ({ code, ...details }) => ({ error: code, message: MESSAGES[code], ...details });
@@ -36,6 +52,29 @@ const refusal = ({ code, ...details }) => ({ error: code, message: MESSAGES[code
 export default async function captainRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
+
+  // The refusal of a request whose docked receipt does not prove the pilot is docked now at the `stationId` it may name,
+  // as `[status, body]`, or null. Stateless apart from the lockout read, so a refusal changes nothing. An expired
+  // receipt is answered like a missing one: either way the client must fetch a fresh one.
+  async function dockedRefusal(request) {
+    const { stationId, dockedReceipt } = request.body;
+    if (!dockedReceipt) return [403, refusal({ code: 'docked_receipt_required' })];
+    const receiptRefusal = dockedReceiptRefusal(dockedReceipt, {
+      pilotId: request.user.sub,
+      publicKey: fastify.claimKey.key,
+      nowMs: Date.now(),
+      log: request.log
+    });
+    if (receiptRefusal) {
+      const code = receiptRefusal.code === 'docked_receipt_expired' ? 'docked_receipt_required' : receiptRefusal.code;
+      return [403, refusal({ code })];
+    }
+    if (stationId !== undefined && stationId !== dockedReceipt.dockedEntityId) {
+      return [403, refusal({ code: 'docked_receipt_wrong_station' })];
+    }
+    const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
+    return lockout ? [403, lockout] : null;
+  }
 
   fastify.get('/captain', async (request) => {
     const ship = await prisma.$transaction((tx) => lockActiveShip(tx, request.user));
@@ -45,27 +84,11 @@ export default async function captainRoutes(fastify) {
   // Spends one trait point and answers with a token re-signed with the new ship attributes, which the
   // engine adopts while docked. Trait points are only spent in port, and the engine alone knows that.
   fastify.post('/captain/trait', { schema: traitSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
-    const { traitId, stationId, dockedReceipt } = request.body;
-    const playerId = request.user.sub;
+    const { traitId } = request.body;
 
-    // Stateless checks first, so a refusal changes nothing. An expired receipt is answered like a
-    // missing one: either way the client must fetch a fresh one.
-    if (!dockedReceipt) return reply.code(403).send(refusal({ code: 'docked_receipt_required' }));
-    const receiptRefusal = dockedReceiptRefusal(dockedReceipt, {
-      pilotId: playerId,
-      publicKey: fastify.claimKey.key,
-      nowMs: Date.now(),
-      log: request.log
-    });
-    if (receiptRefusal) {
-      const code = receiptRefusal.code === 'docked_receipt_expired' ? 'docked_receipt_required' : receiptRefusal.code;
-      return reply.code(403).send(refusal({ code }));
-    }
-    if (stationId !== undefined && stationId !== dockedReceipt.dockedEntityId) {
-      return reply.code(403).send(refusal({ code: 'docked_receipt_wrong_station' }));
-    }
-    const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
-    if (lockout) return reply.code(403).send(lockout);
+    // Checks that change nothing first.
+    const notDocked = await dockedRefusal(request);
+    if (notDocked) return reply.code(notDocked[0]).send(notDocked[1]);
 
     // The pilot's lock serialises every unlock, so one point is never spent twice.
     const outcome = await prisma.$transaction(async (tx) => {
@@ -83,6 +106,49 @@ export default async function captainRoutes(fastify) {
     const loadout = toLoadout(ship.id, ship.components, ship.passengersAboard, outcome.traits, ship.crew);
     return {
       captain: captainView(outcome.captain),
+      ship_attributes: loadout.ship_attributes,
+      token: await reissueToken(fastify, request, loadout.ship_attributes, ship.factions)
+    };
+  });
+
+  // An inn stay (docked-stations design Captain Decision #7): while docked, the captain pays innStayCredits (5 to 15 cr
+  // by the dock's Wealth) and the crew aboard take shore leave, recovering the morale a docking's leave gives up to the
+  // rested cap. A stay is shore leave, so it shares the docking's SHORE_LEAVE_COOLDOWN_MS at this dock: it is refused,
+  // uncharged, until that long after the last leave there (the docking's own, which the receipt's dock records first,
+  // included). Every dock sells one; rooms gate nothing here. Trait points stay free to spend while docked, stay or no.
+  fastify.post('/captain/rest', { schema: restSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+    const notDocked = await dockedRefusal(request);
+    if (notDocked) return reply.code(notDocked[0]).send(notDocked[1]);
+    const { dockedReceipt } = request.body;
+    const playerId = request.user.sub;
+    const costCredits = innStayCredits(dockedReceipt);
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      const nowMs = Date.now();
+      const { ship, docking } = await recordCrewDock(tx, await lockActiveShip(tx, request.user), dockedReceipt);
+      const nextRestAtMs = await nextLeaveAtMs(tx, ship, dockedReceipt);
+      if (nextRestAtMs > nowMs) return { refused: { code: 'rest_cooldown', next_rest_at_ms: nextRestAtMs, retry_after_ms: nextRestAtMs - nowMs } };
+      const paid = await tx.player.updateMany({ where: { id: playerId, credits: { gte: costCredits } }, data: { credits: { decrement: costCredits } } });
+      if (paid.count !== 1) {
+        const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
+        return { refused: { code: 'insufficient_credits', cost_credits: costCredits, credits } };
+      }
+      const rested = await restCrew(tx, ship, dockedReceipt, nowMs);
+      const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
+      return { ...rested, docking, credits, nowMs };
+    });
+    if (outcome.refused) return reply.code(STATUS[outcome.refused.code]).send(refusal(outcome.refused));
+
+    const { ship } = outcome;
+    const loadout = toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
+    return {
+      cost_credits: costCredits,
+      credits: outcome.credits,
+      rested_at_ms: outcome.nowMs,
+      next_rest_at_ms: outcome.nextLeaveAtMs,
+      crew_morale: outcome.moraleGains,
+      crew: ship.crew.map((member) => crewMemberView(member, ship.traits)),
+      docking: outcome.docking,
       ship_attributes: loadout.ship_attributes,
       token: await reissueToken(fastify, request, loadout.ship_attributes, ship.factions)
     };

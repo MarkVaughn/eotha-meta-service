@@ -55,7 +55,7 @@ import {
   effectiveMoraleMult,
   innateMember
 } from '../config/crew.js';
-import { FACTION_IDS, RIVALS } from '../config/factions.js';
+import { FACTION_IDS, rivalFaction } from '../config/factions.js';
 import { defaultComponents } from '../config/components.js';
 import { advancedMechanicsActive, normalizeQuality } from '../config/outfitting.js';
 import { effectIdsFor } from './captain.js';
@@ -96,11 +96,8 @@ export const combatMoraleMult = (member) =>
 export const orderStrengthMilli = (member, bonus = 0) =>
   Math.round(ORDER_RANK_MILLI[member.rank] * toMilli(effectiveMoraleMult(member) + bonus) / 1000);
 
-/** The great faction a LOYALIST homed in `factionId` fights hardest, or null (gamma and the independents have none). */
-export function rivalFaction(factionId) {
-  const pair = RIVALS.find((rivals) => rivals.includes(factionId));
-  return pair ? pair.find((id) => id !== factionId) : null;
-}
+// The great faction a LOYALIST homed in a faction fights hardest (src/config/factions.js), re-exported for the settlement.
+export { rivalFaction };
 
 /** The order `member` (who can give orders) carries for `orderId`, in the claim's shape. */
 function crewOrder(member, orderId) {

@@ -18,8 +18,8 @@ export async function runningMiningPermit(tx, playerId, systemH3, nowMs) {
 }
 
 /**
- * Inside the transaction that holds the pilot's lock (`lockActiveShip`): the permit a hail receipt, by its nonce (hex),
- * was redeemed for, as it was granted, or null when the receipt is unspent. A receipt buys one permit, once, whether or
+ * Inside the transaction that holds the pilot's lock (`lockActiveShip`): the permit a hail or docked receipt, by its nonce
+ * (hex), was redeemed for, as it was granted, or null when the receipt is unspent. A receipt buys one permit, once, whether or
  * not that permit still runs, which is what makes a repeated (or racing) relay of it safe.
  */
 export async function redeemedMiningPermit(tx, playerId, nonce) {
@@ -28,7 +28,7 @@ export async function redeemedMiningPermit(tx, playerId, nonce) {
 
 /**
  * Inside the same transaction: records the permit for `systemH3` as running 2 hours from `nowMs` (a new one, or the
- * renewal of one running or expired), and the redemption of the hail receipt `nonce` that bought it.
+ * renewal of one running or expired), and the redemption of the receipt `nonce` that bought it.
  */
 export async function grantMiningPermit(tx, playerId, systemH3, factionId, nowMs, nonce) {
   const expiresAt = new Date(nowMs + MINING_PERMIT_TTL_MS);
