@@ -9,14 +9,14 @@ import {
   verifyDockedReceipt
 } from '../src/lib/docked-receipt.js';
 
-// The golden DockedReceipt V4 fixtures from eotha-contracts `testdata/` (1.40.0), vendored under
+// The golden DockedReceipt V5 fixtures from eotha-contracts `testdata/` (1.42.0), vendored under
 // tests/fixtures/contracts/ and kept identical to contracts main by scripts/check-contract-drift.sh. They are what
 // every consumer of a DockedReceipt (engine, meta-service, dev client) tests against, so a consumer that falls out of
 // step with the contract fails its own tests instead of a player's session. Per the contracts README the meta-service
 // proves: its body schema requires exactly the schema file's `required` list, it accepts every `meta_service_body` and
 // verifies it with `key.public_key_hex`, and it answers 400 to every `invalid_bodies` entry.
 const fixtureUrl = (name) => new URL(`./fixtures/contracts/${name}`, import.meta.url);
-const golden = JSON.parse(readFileSync(fixtureUrl('docked_receipt_v4_golden.json'), 'utf8'));
+const golden = JSON.parse(readFileSync(fixtureUrl('docked_receipt_v5_golden.json'), 'utf8'));
 const bodySchema = JSON.parse(readFileSync(fixtureUrl('docked_receipt_body.schema.json'), 'utf8'));
 
 // A raw 32-byte Ed25519 public key as the SPKI DER node:crypto wants.
@@ -35,10 +35,10 @@ const without = (body, field) => {
 };
 
 describe('the contracts golden DockedReceipt fixtures', () => {
-  test('are the V4 set this suite was written for', () => {
-    assert.equal(golden.format, 'eotha.rtse.v1.docked-receipt-v4-golden');
-    assert.equal(golden.signing_domain, 'EOTHA_DOCKED_RECEIPT_V4');
-    assert.deepEqual(vectors.map((v) => v.name), ['full-v4', 'independent', 'empty-catalog']);
+  test('are the V5 set this suite was written for', () => {
+    assert.equal(golden.format, 'eotha.rtse.v1.docked-receipt-v5-golden');
+    assert.equal(golden.signing_domain, 'EOTHA_DOCKED_RECEIPT_V5');
+    assert.deepEqual(vectors.map((v) => v.name), ['full-v5', 'independent', 'empty-catalog']);
     assert.ok(golden.invalid_bodies.length > 0);
   });
 });
@@ -107,6 +107,19 @@ describe('verifyDockedReceipt on the golden signed receipts', () => {
       for (const field of ['dockClass', 'dockableKind', 'wealth', 'securityLevel']) {
         const changed = { ...clone(body), [field]: body[field] + 1 };
         assert.equal(verifyDockedReceipt(changed, publicKey), false, field);
+      }
+    });
+
+    test(`${vector.name}: a changed room list does not verify`, () => {
+      const rooms = vector.meta_service_body.stationRooms;
+      const lists = [['room added', [...rooms, 200]]];
+      if (rooms.length > 0) {
+        lists.push(['last room changed', [...rooms.slice(0, -1), rooms.at(-1) + 100]]);
+        lists.push(['first room dropped', rooms.slice(1)]);
+        lists.push(['every room dropped', []]);
+      }
+      for (const [what, stationRooms] of lists) {
+        assert.equal(verifyDockedReceipt({ ...clone(vector.meta_service_body), stationRooms }, publicKey), false, what);
       }
     });
 

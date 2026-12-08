@@ -12,7 +12,7 @@ import {
 } from '../../config/crew.js';
 import { moraleAfterCappedGain, moraleBand, promotionRefusal, promotionTerms, restedMoraleCap } from '../../config/crew-morale.js';
 import { UUID_PATTERN } from '../../config/patterns.js';
-import { candidateView, findCandidate, generateCrewBoard, unavailableReasons } from '../../lib/crew-generator.js';
+import { candidateView, findCandidate, generateCrewBoard, placeCrewBoard, stationRoomIds, unavailableReasons } from '../../lib/crew-generator.js';
 import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, removeCrew, standbyCrewOf } from '../../lib/crew.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
@@ -197,13 +197,16 @@ export default async function crewRoutes(fastify) {
   // station's governing faction comes from the verified docked receipt, which names the station too, so
   // the board is the same for every pilot and cannot be rerolled by refreshing; only what stops a pilot
   // hiring is their own. Only a candidate already on this pilot's roster is left out, so the others keep
-  // their places and the board may show fewer than four.
+  // their places and the board may show fewer than four. Each candidate also names the room of the station they stand
+  // in (`locationId`), placed over the rooms the verified receipt signs and over the whole board, hired or not, so a
+  // candidate stands in the same room for every pilot.
   fastify.post('/crew/board', { schema: boardSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const stationId = await dockedStation(request, reply);
     if (!stationId) return reply;
     const stationFactionId = request.body.dockedReceipt.controllingFactionId;
     const nowMs = Date.now();
     const { window, candidates } = generateCrewBoard(stationId, nowMs, stationFactionId);
+    const placements = placeCrewBoard(stationId, window.index, candidates, stationRoomIds(request.body.dockedReceipt.stationRooms));
     const ctx = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
       const player = await tx.player.findUnique({ where: { id: request.user.sub }, select: { credits: true } });
@@ -219,7 +222,8 @@ export default async function crewRoutes(fastify) {
       stationId,
       stationFactionId: stationFactionId || null,
       window: { startsAt: new Date(window.startsAtMs).toISOString(), expiresAt: new Date(window.expiresAtMs).toISOString() },
-      candidates: candidates.filter((candidate) => !ctx.hired.has(candidate.candidateId)).map((candidate) => candidateView(candidate, ctx)),
+      candidates: candidates.flatMap((candidate, i) =>
+        (ctx.hired.has(candidate.candidateId) ? [] : [candidateView(candidate, ctx, placements[i])])),
       credits: ctx.credits
     };
   });

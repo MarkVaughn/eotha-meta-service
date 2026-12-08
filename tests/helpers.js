@@ -138,6 +138,8 @@ export const CATALOGED_COMPONENT_TYPES = Object.freeze([...Array.from({ length: 
 const FULL_STOCK = CATALOGED_COMPONENT_TYPES.map((componentType) => ({ componentType, maxTier: 5 }));
 /** The QualityGrade bitmask of CHEAP (1), BASIC (2) and ARTISAN (3): bits 1 to 3. */
 export const ALL_GRADES_MASK = 0b1110;
+/** Every LocationType number (eotha-contracts sector.proto), DOCKING_CONCOURSE (1) to OFFICIAL_BUILDING (9), ascending. */
+export const ALL_STATION_ROOMS = Object.freeze(Array.from({ length: 9 }, (_, i) => i + 1));
 
 /**
  * A docked receipt signed the way the engine signs it (eotha-contracts `DockedReceipt`): Ed25519 over
@@ -145,12 +147,14 @@ export const ALL_GRADES_MASK = 0b1110;
  * length-prefixed system cell, both times as u64 LE, the 16-byte nonce, the length-prefixed governing
  * faction (`''`, the default, is an independent station), the outfitting catalog (a u32 entry count, each entry's
  * u32 component type and u32 max tier, the u32 quality mask and the u32 Artisan cap) and the dock profile (V4: the
- * u32 enum numbers of `dockClass`, `dockableKind`, `wealth` and `securityLevel`). The default catalog is a dock that
+ * u32 enum numbers of `dockClass`, `dockableKind`, `wealth` and `securityLevel`) and the room list (V5: a u32 count, then
+ * each u32 LocationType number of `stationRooms`, ascending). The default catalog is a dock that
  * stocks every component type the engine catalogs (the lander is not one) up to tier 5, in every grade, with no
  * Artisan cap, so a test that is not about stock buys anything; override `outfittingStock` (ascending by
  * `componentType`, as the engine signs it), `stockedQualityMask` or `artisanMaxTier` to narrow it. The default profile
  * is a comfortable colony orbital station (an infirmary, landers up to tier 3), high-security in faction space and
- * null-security in independent space, as the engine signs them; override any of the four to dock elsewhere. The bytes are assembled
+ * null-security in independent space, as the engine signs them; override any of the four to dock elsewhere. The default
+ * dock has all nine rooms; override `stationRooms` (ascending, as the engine signs it) for fewer. The bytes are assembled
  * here, not with src/lib/docked-receipt.js, so the verifier is checked against an independent
  * encoder. `overrides` replace any field before signing; pass `signer` to sign with another key.
  * `pilot` is a newPilot() result, a guest session, or a bare player id.
@@ -172,6 +176,7 @@ export function dockedReceipt(pilot, overrides = {}, signer = rtseKey) {
     dockableKind: DockableKind.DOCKABLE_KIND_COLONY,
     wealth: Wealth.WEALTH_COMFORTABLE,
     securityLevel: overrides.controllingFactionId ? SecurityLevel.SECURITY_LEVEL_HIGH : SecurityLevel.SECURITY_LEVEL_NULL,
+    stationRooms: [...ALL_STATION_ROOMS],
     ...overrides
   };
   const u32 = (value) => {
@@ -191,7 +196,7 @@ export function dockedReceipt(pilot, overrides = {}, signer = rtseKey) {
     return buf;
   };
   const payload = Buffer.concat([
-    Buffer.from('EOTHA_DOCKED_RECEIPT_V4', 'ascii'),
+    Buffer.from('EOTHA_DOCKED_RECEIPT_V5', 'ascii'),
     str(receipt.pilotId),
     Buffer.from(receipt.dockedEntityId.replaceAll('-', ''), 'hex'),
     str(receipt.systemH3),
@@ -206,7 +211,9 @@ export function dockedReceipt(pilot, overrides = {}, signer = rtseKey) {
     u32(receipt.dockClass),
     u32(receipt.dockableKind),
     u32(receipt.wealth),
-    u32(receipt.securityLevel)
+    u32(receipt.securityLevel),
+    u32(receipt.stationRooms.length),
+    ...receipt.stationRooms.map((room) => u32(room))
   ]);
   return { ...receipt, signature: overrides.signature ?? sign(null, payload, signer).toString('base64') };
 }

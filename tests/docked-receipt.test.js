@@ -10,11 +10,10 @@ import {
   verifyDockedReceipt
 } from '../src/lib/docked-receipt.js';
 
-// The fixed vectors from eotha-contracts `scripts/check-docked-receipt-vector.js` (V4: the V3 layout, which ends with
-// the signed outfitting catalog, plus the signed dock profile): Ed25519 seed [7; 32], the seed the RTSE verifier tests
-// use.
+// The fixed vectors from eotha-contracts `scripts/check-docked-receipt-vector.js` (V5: the V4 layout, which ends with
+// the signed dock profile, plus the signed room list): Ed25519 seed [7; 32], the seed the RTSE verifier tests use.
 const COMMON_HEX =
-  '454f5448415f444f434b45445f524543454950545f563407000000' +
+  '454f5448415f444f434b45445f524543454950545f563507000000' +
   '70696c6f742d31' +
   '07070707-0707-4707-8707-070707070707'.replaceAll('-', '') +
   '0f000000' +
@@ -25,7 +24,8 @@ const COMMON_HEX =
 // A receipt at a comfortable, high-security trading orbital station governed by `beta` whose catalog is HULL 3,
 // CARGO 3, ENGINES 5 in BASIC and ARTISAN (mask 0b1100, no Artisan cap); one at a thriving, null-security trading
 // orbital station in an independent system, whose empty faction id signs as a zero length prefix, with HULL 3 and
-// ENGINES 4 and Artisan work capped at tier 3; and one at a station that stocks nothing and has no known profile.
+// ENGINES 4 and Artisan work capped at tier 3; and one at a station that stocks nothing and has no known profile or
+// rooms.
 const BETA_STOCK = [{ componentType: 1, maxTier: 3 }, { componentType: 3, maxTier: 3 }, { componentType: 9, maxTier: 5 }];
 const INDEPENDENT_STOCK = [{ componentType: 1, maxTier: 3 }, { componentType: 9, maxTier: 4 }];
 // dockClass ORBITAL_STATION 1, dockableKind TRADING 3, wealth COMFORTABLE 2, securityLevel HIGH 1.
@@ -33,17 +33,23 @@ const BETA_PROFILE = { dockClass: 1, dockableKind: 3, wealth: 2, securityLevel: 
 // dockClass ORBITAL_STATION 1, dockableKind TRADING 3, wealth THRIVING 1, securityLevel NULL 3.
 const INDEPENDENT_PROFILE = { dockClass: 1, dockableKind: 3, wealth: 1, securityLevel: 3 };
 const NO_PROFILE = { dockClass: 0, dockableKind: 0, wealth: 0, securityLevel: 0 };
+// Rooms as LocationType numbers: DOCKING_CONCOURSE 1, MARKETPLACE 3, MESS_BAR 4, OFFICIAL_BUILDING 9; and
+// DOCKING_CONCOURSE 1, WORKSHOP_SHIPYARD 2, MESS_BAR 4.
+const BETA_ROOMS = [1, 3, 4, 9];
+const INDEPENDENT_ROOMS = [1, 2, 4];
 const VECTOR_HEX = COMMON_HEX + '04000000' + '62657461' + '03000000' + '0100000003000000' + '0300000003000000' + '0900000005000000' + '0c000000' + '00000000' +
-  '01000000' + '03000000' + '02000000' + '01000000';
+  '01000000' + '03000000' + '02000000' + '01000000' +
+  '04000000' + '01000000' + '03000000' + '04000000' + '09000000';
 const VECTOR_SIGNATURE =
-  'PAumC30ffzRSwcCVWwhAFbmpOzAdRmC7Gt3vj6Dn9NqyFX/d/Q/ltOPDhHC1PefJyTZHuUtv9pfQRuHd5tXNDQ==';
+  '7LiuCKP8rqMlsfhahygOrEGipUk6mbclP5s1coXgKOktHE6l317Wn1rCgmdKSl+LFsKbgANvv6NAVwKAYSeuDA==';
 const INDEPENDENT_VECTOR_HEX = COMMON_HEX + '00000000' + '02000000' + '0100000003000000' + '0900000004000000' + '0c000000' + '03000000' +
-  '01000000' + '03000000' + '01000000' + '03000000';
+  '01000000' + '03000000' + '01000000' + '03000000' +
+  '03000000' + '01000000' + '02000000' + '04000000';
 const INDEPENDENT_SIGNATURE =
-  'NNIdKiw0uzFkbO3486QDpvd2YKzJYIem+AP7oCmJNg+x6WQ+6eyyFxLzKExfR2pA1bS13kDSxND1Mb1wQXwLCw==';
-const EMPTY_VECTOR_HEX = COMMON_HEX + '04000000' + '62657461' + '00000000' + '00000000' + '00000000' + '00000000'.repeat(4);
+  'L2b8OFARKN/F7OrqySJ/zLCiPLG9QAhYTMiJW8Dvq/GtF02gCLNWn+s7sPTEq+Ry8ZiwcltWKlOum556GzBiAw==';
+const EMPTY_VECTOR_HEX = COMMON_HEX + '04000000' + '62657461' + '00000000'.repeat(8);
 const EMPTY_SIGNATURE =
-  'Uj2uul3DU8zzAn/va0kBJnnXPsw58/y9hhw6GU90sLmoNy2C0FHtFJJBAX1CxiaqIYm36rmcuK7C21xUOzsbDg==';
+  'fe5IZ/qo6h4H299Uk9Q/hsPy3VPNsCEual+K8AZ8ICRtCrGDZcOVru952mumSraGmQoWcBzQ/sPeNKQXhqJ0Bg==';
 const vectorReceipt = (overrides = {}) => ({
   pilotId: 'pilot-1',
   dockedEntityId: '07070707-0707-4707-8707-070707070707',
@@ -56,6 +62,7 @@ const vectorReceipt = (overrides = {}) => ({
   stockedQualityMask: 0b1100,
   artisanMaxTier: 0,
   ...BETA_PROFILE,
+  stationRooms: BETA_ROOMS,
   signature: VECTOR_SIGNATURE,
   ...overrides
 });
@@ -69,16 +76,21 @@ describe('docked receipt verifier', () => {
   test('canonical payload and signature match the eotha-contracts vectors', () => {
     const publicKey = createPublicKey(vectorKey);
     const cases = [
-      [vectorReceipt(), VECTOR_HEX, VECTOR_SIGNATURE, 161],
+      [vectorReceipt(), VECTOR_HEX, VECTOR_SIGNATURE, 181],
       [
         vectorReceipt({
-          controllingFactionId: '', outfittingStock: INDEPENDENT_STOCK, artisanMaxTier: 3, ...INDEPENDENT_PROFILE, signature: INDEPENDENT_SIGNATURE
+          controllingFactionId: '',
+          outfittingStock: INDEPENDENT_STOCK,
+          artisanMaxTier: 3,
+          ...INDEPENDENT_PROFILE,
+          stationRooms: INDEPENDENT_ROOMS,
+          signature: INDEPENDENT_SIGNATURE
         }),
-        INDEPENDENT_VECTOR_HEX, INDEPENDENT_SIGNATURE, 149
+        INDEPENDENT_VECTOR_HEX, INDEPENDENT_SIGNATURE, 165
       ],
       [
-        vectorReceipt({ outfittingStock: [], stockedQualityMask: 0, ...NO_PROFILE, signature: EMPTY_SIGNATURE }),
-        EMPTY_VECTOR_HEX, EMPTY_SIGNATURE, 137
+        vectorReceipt({ outfittingStock: [], stockedQualityMask: 0, ...NO_PROFILE, stationRooms: [], signature: EMPTY_SIGNATURE }),
+        EMPTY_VECTOR_HEX, EMPTY_SIGNATURE, 141
       ]
     ];
     for (const [receipt, hex, signature, length] of cases) {
@@ -120,6 +132,40 @@ describe('docked receipt verifier', () => {
       assert.equal(verifyDockedReceipt(vectorReceipt({ [field]: undefined }), publicKey), false, `${field} missing`);
     }
     assert.equal(verifyDockedReceipt(vectorReceipt(NO_PROFILE), publicKey), false, 'no profile');
+  });
+
+  test('the room list is signed: changing, adding, dropping or emptying a room breaks the signature', () => {
+    const publicKey = createPublicKey(vectorKey);
+    const lists = {
+      'room changed': [1, 3, 4, 8],
+      'room added': [1, 3, 4, 6, 9],
+      'room dropped': [1, 3, 9],
+      'no rooms': []
+    };
+    for (const [what, stationRooms] of Object.entries(lists)) {
+      assert.equal(verifyDockedReceipt(vectorReceipt({ stationRooms }), publicKey), false, what);
+    }
+    assert.equal(verifyDockedReceipt(vectorReceipt({ stationRooms: undefined }), publicKey), false, 'stationRooms missing');
+  });
+
+  test('a room list not in the one canonical form is rejected, even under a valid signature', () => {
+    const lists = {
+      'out of order': [3, 1, 4],
+      duplicate: [1, 3, 3],
+      'UNSPECIFIED room': [0, 1, 3]
+    };
+    for (const [name, stationRooms] of Object.entries(lists)) {
+      assert.equal(verifyDockedReceipt(dockedReceipt('pilot-1', { stationRooms }), app.claimKey.key), false, name);
+    }
+    for (const stationRooms of [[1, -2], [1, 2 ** 32], [1, 2.5], ['1'], 'MESS_BAR']) {
+      assert.throws(() => canonicalDockedReceiptPayload(vectorReceipt({ stationRooms })), /station rooms/);
+      assert.equal(verifyDockedReceipt(vectorReceipt({ stationRooms }), createPublicKey(vectorKey)), false);
+    }
+  });
+
+  test('a room number the service does not know still verifies: it is signed as received', () => {
+    assert.equal(verifyDockedReceipt(dockedReceipt('pilot-1', { stationRooms: [1, 4, 42] }), app.claimKey.key), true);
+    assert.equal(verifyDockedReceipt(dockedReceipt('pilot-1', { stationRooms: [] }), app.claimKey.key), true);
   });
 
   test('a dock profile value that is not a u32 is rejected, never signed', () => {
@@ -167,19 +213,25 @@ describe('docked receipt verifier', () => {
     }
   });
 
-  test('a V1, V2 or V3 receipt (older domain, no profile or catalog) is rejected, never read as a known dock', () => {
-    const v4 = dockedReceipt('pilot-1');
-    const v4Payload = canonicalDockedReceiptPayload(v4);
-    const faction = v4.controllingFactionId.length;
-    const v3Body = v4Payload.subarray(23, v4Payload.length - 16);
-    const v2Body = v3Body.subarray(0, v3Body.length - (4 + 8 * v4.outfittingStock.length + 8));
+  test('a V1 to V4 receipt (older domain, no rooms, profile or catalog) is rejected, never read as a known dock', () => {
+    const v5 = dockedReceipt('pilot-1');
+    const v5Payload = canonicalDockedReceiptPayload(v5);
+    const faction = v5.controllingFactionId.length;
+    const v4Body = v5Payload.subarray(23, v5Payload.length - (4 + 4 * v5.stationRooms.length));
+    const v3Body = v4Body.subarray(0, v4Body.length - 16);
+    const v2Body = v3Body.subarray(0, v3Body.length - (4 + 8 * v5.outfittingStock.length + 8));
     const v1Body = v2Body.subarray(0, v2Body.length - 4 - faction);
-    for (const [domain, body] of [['V3', v3Body], ['V2', v2Body], ['V1', v1Body]]) {
+    for (const [domain, body] of [['V4', v4Body], ['V3', v3Body], ['V2', v2Body], ['V1', v1Body]]) {
       const payload = Buffer.concat([Buffer.from(`EOTHA_DOCKED_RECEIPT_${domain}`, 'ascii'), body]);
-      const older = { ...v4, signature: sign(null, payload, rtseKey).toString('base64') };
+      const older = { ...v5, signature: sign(null, payload, rtseKey).toString('base64') };
       assert.equal(verifyDockedReceipt(older, app.claimKey.key), false, domain);
+      assert.equal(verifyDockedReceipt({ ...older, stationRooms: [] }, app.claimKey.key), false, `${domain} as no rooms`);
       assert.equal(verifyDockedReceipt({ ...older, outfittingStock: [], stockedQualityMask: 0, artisanMaxTier: 0 }, app.claimKey.key), false, `${domain} as empty catalog`);
     }
+    // The V4 layout signed under the V5 domain (no room count at all) is not a V5 receipt either.
+    const noRoomCount = Buffer.concat([Buffer.from('EOTHA_DOCKED_RECEIPT_V5', 'ascii'), v4Body]);
+    const truncated = { ...v5, stationRooms: [], signature: sign(null, noRoomCount, rtseKey).toString('base64') };
+    assert.equal(verifyDockedReceipt(truncated, app.claimKey.key), false, 'V5 domain without the room list');
   });
 
   test('flipping any signed field breaks verification', () => {
@@ -358,6 +410,10 @@ describe('POST /ship/upgrade requires a docked receipt', () => {
       { ...good, systemH3: 'xyz' },
       { ...good, issuedAtMs: -1 },
       { ...good, signature: undefined },
+      { ...good, stationRooms: undefined },
+      { ...good, stationRooms: [0, 1] },
+      { ...good, stationRooms: ['MESS_BAR'] },
+      { ...good, stationRooms: Array.from({ length: 65 }, (_, i) => i + 1) },
       'docked'
     ]) {
       assert.equal((await upgrade(pilot, bad)).statusCode, 400);
