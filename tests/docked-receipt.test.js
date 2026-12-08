@@ -10,10 +10,11 @@ import {
   verifyDockedReceipt
 } from '../src/lib/docked-receipt.js';
 
-// The fixed vectors from eotha-contracts `scripts/check-docked-receipt-vector.js` (V3: the V2 layout plus the signed
-// outfitting catalog): Ed25519 seed [7; 32], the seed the RTSE verifier tests use.
+// The fixed vectors from eotha-contracts `scripts/check-docked-receipt-vector.js` (V4: the V3 layout, which ends with
+// the signed outfitting catalog, plus the signed dock profile): Ed25519 seed [7; 32], the seed the RTSE verifier tests
+// use.
 const COMMON_HEX =
-  '454f5448415f444f434b45445f524543454950545f563307000000' +
+  '454f5448415f444f434b45445f524543454950545f563407000000' +
   '70696c6f742d31' +
   '07070707-0707-4707-8707-070707070707'.replaceAll('-', '') +
   '0f000000' +
@@ -21,20 +22,28 @@ const COMMON_HEX =
   'c0164230a1010000' +
   'f9464230a1010000' +
   'ab'.repeat(16);
-// A receipt at a station governed by `beta` whose catalog is HULL 3, CARGO 3, ENGINES 5 in BASIC and ARTISAN (mask
-// 0b1100, no Artisan cap); one in an independent system, whose empty faction id signs as a zero length prefix, with
-// HULL 3 and ENGINES 4 and Artisan work capped at tier 3; and one at a station that stocks nothing.
+// A receipt at a comfortable, high-security trading orbital station governed by `beta` whose catalog is HULL 3,
+// CARGO 3, ENGINES 5 in BASIC and ARTISAN (mask 0b1100, no Artisan cap); one at a thriving, null-security trading
+// orbital station in an independent system, whose empty faction id signs as a zero length prefix, with HULL 3 and
+// ENGINES 4 and Artisan work capped at tier 3; and one at a station that stocks nothing and has no known profile.
 const BETA_STOCK = [{ componentType: 1, maxTier: 3 }, { componentType: 3, maxTier: 3 }, { componentType: 9, maxTier: 5 }];
 const INDEPENDENT_STOCK = [{ componentType: 1, maxTier: 3 }, { componentType: 9, maxTier: 4 }];
-const VECTOR_HEX = COMMON_HEX + '04000000' + '62657461' + '03000000' + '0100000003000000' + '0300000003000000' + '0900000005000000' + '0c000000' + '00000000';
+// dockClass ORBITAL_STATION 1, dockableKind TRADING 3, wealth COMFORTABLE 2, securityLevel HIGH 1.
+const BETA_PROFILE = { dockClass: 1, dockableKind: 3, wealth: 2, securityLevel: 1 };
+// dockClass ORBITAL_STATION 1, dockableKind TRADING 3, wealth THRIVING 1, securityLevel NULL 3.
+const INDEPENDENT_PROFILE = { dockClass: 1, dockableKind: 3, wealth: 1, securityLevel: 3 };
+const NO_PROFILE = { dockClass: 0, dockableKind: 0, wealth: 0, securityLevel: 0 };
+const VECTOR_HEX = COMMON_HEX + '04000000' + '62657461' + '03000000' + '0100000003000000' + '0300000003000000' + '0900000005000000' + '0c000000' + '00000000' +
+  '01000000' + '03000000' + '02000000' + '01000000';
 const VECTOR_SIGNATURE =
-  'U3iPJWXZrYw1Rq83Aryoe+xjfOO7j+arD4uQIxE2VTg7daEg90XNC3JMdgbEv+mXI4DY9q9JXm1OgfCGVo3aDw==';
-const INDEPENDENT_VECTOR_HEX = COMMON_HEX + '00000000' + '02000000' + '0100000003000000' + '0900000004000000' + '0c000000' + '03000000';
+  'PAumC30ffzRSwcCVWwhAFbmpOzAdRmC7Gt3vj6Dn9NqyFX/d/Q/ltOPDhHC1PefJyTZHuUtv9pfQRuHd5tXNDQ==';
+const INDEPENDENT_VECTOR_HEX = COMMON_HEX + '00000000' + '02000000' + '0100000003000000' + '0900000004000000' + '0c000000' + '03000000' +
+  '01000000' + '03000000' + '01000000' + '03000000';
 const INDEPENDENT_SIGNATURE =
-  'g0ql3zzooOSc/X859oLeLIeC7Yq8BQBEDKIZLqZYFYK+h0h3Od8ISihuT9Y3ZfwquyZfrWC5WjIz2P1kPtAXAg==';
-const EMPTY_VECTOR_HEX = COMMON_HEX + '04000000' + '62657461' + '00000000' + '00000000' + '00000000';
+  'NNIdKiw0uzFkbO3486QDpvd2YKzJYIem+AP7oCmJNg+x6WQ+6eyyFxLzKExfR2pA1bS13kDSxND1Mb1wQXwLCw==';
+const EMPTY_VECTOR_HEX = COMMON_HEX + '04000000' + '62657461' + '00000000' + '00000000' + '00000000' + '00000000'.repeat(4);
 const EMPTY_SIGNATURE =
-  'ean/jy1tu2wO9UBlpIHBVX50yYOkeXgWOdh3fbCKbRQBq3WsJt3lZrpVmVVcZtZlEmYjYZ720/jPanbVigaZCQ==';
+  'Uj2uul3DU8zzAn/va0kBJnnXPsw58/y9hhw6GU90sLmoNy2C0FHtFJJBAX1CxiaqIYm36rmcuK7C21xUOzsbDg==';
 const vectorReceipt = (overrides = {}) => ({
   pilotId: 'pilot-1',
   dockedEntityId: '07070707-0707-4707-8707-070707070707',
@@ -46,6 +55,7 @@ const vectorReceipt = (overrides = {}) => ({
   outfittingStock: BETA_STOCK,
   stockedQualityMask: 0b1100,
   artisanMaxTier: 0,
+  ...BETA_PROFILE,
   signature: VECTOR_SIGNATURE,
   ...overrides
 });
@@ -59,14 +69,16 @@ describe('docked receipt verifier', () => {
   test('canonical payload and signature match the eotha-contracts vectors', () => {
     const publicKey = createPublicKey(vectorKey);
     const cases = [
-      [vectorReceipt(), VECTOR_HEX, VECTOR_SIGNATURE, 145],
+      [vectorReceipt(), VECTOR_HEX, VECTOR_SIGNATURE, 161],
       [
-        vectorReceipt({ controllingFactionId: '', outfittingStock: INDEPENDENT_STOCK, artisanMaxTier: 3, signature: INDEPENDENT_SIGNATURE }),
-        INDEPENDENT_VECTOR_HEX, INDEPENDENT_SIGNATURE, 133
+        vectorReceipt({
+          controllingFactionId: '', outfittingStock: INDEPENDENT_STOCK, artisanMaxTier: 3, ...INDEPENDENT_PROFILE, signature: INDEPENDENT_SIGNATURE
+        }),
+        INDEPENDENT_VECTOR_HEX, INDEPENDENT_SIGNATURE, 149
       ],
       [
-        vectorReceipt({ outfittingStock: [], stockedQualityMask: 0, signature: EMPTY_SIGNATURE }),
-        EMPTY_VECTOR_HEX, EMPTY_SIGNATURE, 121
+        vectorReceipt({ outfittingStock: [], stockedQualityMask: 0, ...NO_PROFILE, signature: EMPTY_SIGNATURE }),
+        EMPTY_VECTOR_HEX, EMPTY_SIGNATURE, 137
       ]
     ];
     for (const [receipt, hex, signature, length] of cases) {
@@ -93,6 +105,33 @@ describe('docked receipt verifier', () => {
     for (const field of ['outfittingStock', 'stockedQualityMask', 'artisanMaxTier']) {
       assert.equal(verifyDockedReceipt(vectorReceipt({ [field]: undefined }), publicKey), false, `${field} missing`);
     }
+  });
+
+  test('the dock profile is signed: changing any of the four, or dropping it to unknown, breaks the signature', () => {
+    const publicKey = createPublicKey(vectorKey);
+    const changes = {
+      dockClass: 4, // PLANET_OUTPOST
+      dockableKind: 2, // MINING
+      wealth: 1, // THRIVING
+      securityLevel: 2 // LOW
+    };
+    for (const [field, value] of Object.entries(changes)) {
+      assert.equal(verifyDockedReceipt(vectorReceipt({ [field]: value }), publicKey), false, field);
+      assert.equal(verifyDockedReceipt(vectorReceipt({ [field]: undefined }), publicKey), false, `${field} missing`);
+    }
+    assert.equal(verifyDockedReceipt(vectorReceipt(NO_PROFILE), publicKey), false, 'no profile');
+  });
+
+  test('a dock profile value that is not a u32 is rejected, never signed', () => {
+    for (const overrides of [{ dockableKind: -1 }, { wealth: 1.5 }, { securityLevel: 2 ** 32 }, { dockClass: '1' }]) {
+      assert.throws(() => canonicalDockedReceiptPayload(vectorReceipt(overrides)), /dock profile/);
+      assert.equal(verifyDockedReceipt(vectorReceipt(overrides), createPublicKey(vectorKey)), false);
+    }
+  });
+
+  test('a profile number the service does not know still verifies: it is signed as received', () => {
+    const receipt = dockedReceipt('pilot-1', { dockableKind: 99, wealth: 99, securityLevel: 99, dockClass: 99 });
+    assert.equal(verifyDockedReceipt(receipt, app.claimKey.key), true);
   });
 
   test('a catalog not in the one canonical form is rejected, even under a valid signature', () => {
@@ -128,15 +167,16 @@ describe('docked receipt verifier', () => {
     }
   });
 
-  test('a V1 or V2 receipt (older domain, no catalog) is rejected, never read as a dock that stocks everything', () => {
-    const v3 = dockedReceipt('pilot-1');
-    const v3Payload = canonicalDockedReceiptPayload(v3);
-    const faction = v3.controllingFactionId.length;
-    const v2Body = v3Payload.subarray(23, v3Payload.length - (4 + 8 * v3.outfittingStock.length + 8));
+  test('a V1, V2 or V3 receipt (older domain, no profile or catalog) is rejected, never read as a known dock', () => {
+    const v4 = dockedReceipt('pilot-1');
+    const v4Payload = canonicalDockedReceiptPayload(v4);
+    const faction = v4.controllingFactionId.length;
+    const v3Body = v4Payload.subarray(23, v4Payload.length - 16);
+    const v2Body = v3Body.subarray(0, v3Body.length - (4 + 8 * v4.outfittingStock.length + 8));
     const v1Body = v2Body.subarray(0, v2Body.length - 4 - faction);
-    for (const [domain, body] of [['V2', v2Body], ['V1', v1Body]]) {
+    for (const [domain, body] of [['V3', v3Body], ['V2', v2Body], ['V1', v1Body]]) {
       const payload = Buffer.concat([Buffer.from(`EOTHA_DOCKED_RECEIPT_${domain}`, 'ascii'), body]);
-      const older = { ...v3, signature: sign(null, payload, rtseKey).toString('base64') };
+      const older = { ...v4, signature: sign(null, payload, rtseKey).toString('base64') };
       assert.equal(verifyDockedReceipt(older, app.claimKey.key), false, domain);
       assert.equal(verifyDockedReceipt({ ...older, outfittingStock: [], stockedQualityMask: 0, artisanMaxTier: 0 }, app.claimKey.key), false, `${domain} as empty catalog`);
     }

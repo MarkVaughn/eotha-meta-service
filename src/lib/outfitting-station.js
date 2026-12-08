@@ -1,33 +1,52 @@
-import { DockableKind, Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
+import { DockableKind, SecurityLevel, Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
 import { ComponentType, QualityGrade } from './contracts/penalty/eotha/common/v1/ship.js';
 
-// What the meta-service knows about the dock a pilot outfits at. The docked receipt signs the station id, its
-// system cell, its governing faction and its outfitting catalog (see `upgradeStockRefusal`), so anything
-// richer (kind, wealth, security) comes from the station capability profile, which is the next ticket (M1-2). Until then this is its seam:
-// the route asks `stationServices` and the defaults assume nothing about the dock, so tests (and M1-2)
-// replace a method here rather than the route.
+// The enum numbers this service knows, UNSPECIFIED excluded. A signed number outside these (a value a newer engine
+// signs) is read as unknown, so it grants nothing that depends on it.
+const KNOWN_DOCKABLE_KINDS = Object.freeze([
+  DockableKind.DOCKABLE_KIND_RESEARCH,
+  DockableKind.DOCKABLE_KIND_MINING,
+  DockableKind.DOCKABLE_KIND_TRADING,
+  DockableKind.DOCKABLE_KIND_COLONY
+]);
+const KNOWN_WEALTHS = Object.freeze([
+  Wealth.WEALTH_THRIVING,
+  Wealth.WEALTH_COMFORTABLE,
+  Wealth.WEALTH_STRUGGLING,
+  Wealth.WEALTH_DESTITUTE
+]);
+// The security levels a low-security dock signs: LOW (a dock in a faction-controlled system that is not a high-security
+// station) and NULL (a dock in an uncontrolled system). HIGH and UNSPECIFIED (unknown) are not low-security.
+const LOW_SEC_LEVELS = Object.freeze([SecurityLevel.SECURITY_LEVEL_LOW, SecurityLevel.SECURITY_LEVEL_NULL]);
+
+// What the meta-service knows about the dock a pilot outfits at, read from the verified docked receipt: the engine
+// signs the station id, its system cell, its governing faction, its outfitting catalog (see `upgradeStockRefusal`)
+// and, since DockedReceipt V4 (eotha-contracts 1.40.0), its dock profile: `dockableKind`, `wealth` and
+// `securityLevel` as enum numbers. Routes ask `stationServices` rather than read the receipt, so tests replace a method
+// here rather than the route. Every method takes a receipt `verifyDockedReceipt` has already accepted.
 export const stationServices = {
-  /** Whether the dock `receipt` vouches for is low-security, where a Hostile pilot can buy a black-market refit. */
-  isLowSecDock: (receipt) => false, // eslint-disable-line no-unused-vars
+  /** Whether the dock `receipt` vouches for is low-security (LOW or NULL), where a Hostile pilot can buy a black-market refit. */
+  isLowSecDock: (receipt) => LOW_SEC_LEVELS.includes(receipt.securityLevel),
   /**
-   * The `DockableKind` of the dock `receipt` vouches for. Receipts do not carry it yet, so until the capability
-   * profile exists every dock is UNSPECIFIED (unknown).
+   * The `DockableKind` of the dock `receipt` vouches for, as the engine signed it. UNSPECIFIED (what the engine signs
+   * for a dock it has no profile for) and any number this service does not know are UNSPECIFIED (unknown).
    */
-  dockableKind: (receipt) => DockableKind.DOCKABLE_KIND_UNSPECIFIED, // eslint-disable-line no-unused-vars
+  dockableKind: (receipt) => (KNOWN_DOCKABLE_KINDS.includes(receipt.dockableKind)
+    ? receipt.dockableKind
+    : DockableKind.DOCKABLE_KIND_UNSPECIFIED),
   /**
-   * Whether a service that needs a dock kind (the infirmary) refuses a dock whose kind is unknown. Off while
-   * kinds are unavailable, so any valid docked receipt will do; switch it on once receipts or the capability
-   * profile carry the kind, and unknown docks then stop qualifying.
+   * Whether a service that needs a dock kind (the infirmary, the lander stock) refuses a dock whose kind is unknown.
+   * On: V4 receipts carry the kind, so an unknown dock qualifies for nothing that depends on it.
    */
-  requireKnownDockableKind: false,
+  requireKnownDockableKind: true,
   /**
-   * The `Wealth` of the dock `receipt` vouches for. Receipts do not carry it yet, so until the capability profile
-   * exists every dock is WEALTH_UNSPECIFIED (unknown).
+   * The `Wealth` of the dock `receipt` vouches for, as the engine signed it. UNSPECIFIED and any number this service
+   * does not know are WEALTH_UNSPECIFIED (unknown).
    */
-  wealth: (receipt) => Wealth.WEALTH_UNSPECIFIED, // eslint-disable-line no-unused-vars
+  wealth: (receipt) => (KNOWN_WEALTHS.includes(receipt.wealth) ? receipt.wealth : Wealth.WEALTH_UNSPECIFIED),
   /**
-   * Whether the dock `receipt` vouches for is a major shipyard. Neither the receipt nor `DockableKind` says so, so
-   * until the capability profile exists no dock is one.
+   * Whether the dock `receipt` vouches for is a major shipyard. Neither the receipt nor `DockableKind` says so, so no
+   * dock is one yet.
    */
   isMajorShipyard: (receipt) => false // eslint-disable-line no-unused-vars
 };

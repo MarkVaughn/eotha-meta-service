@@ -29,6 +29,7 @@ import {
   standingBand
 } from '../src/config/outfitting.js';
 import { stationServices } from '../src/lib/outfitting-station.js';
+import { SecurityLevel } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 
 const quote = (from, to, extra = {}) => quoteOutfit({ from, to, tierCost: upgradeCost, ...extra });
 
@@ -646,6 +647,22 @@ describe('POST /ship/upgrade with quality grades', () => {
       } finally {
         lowSec.mock.restore();
       }
+    });
+
+    test('the security level the receipt signs decides: a LOW dock sells on the black market, a HIGH dock bars', async () => {
+      const pilot = await hostile('SignedLowSec', -600);
+      const high = await upgrade(pilot, 'ENGINES', 3, undefined, { controllingFactionId: 'alpha', securityLevel: SecurityLevel.SECURITY_LEVEL_HIGH });
+      assert.equal(high.statusCode, 403, high.body);
+      assert.equal(json(high).code, 'terminal_barred_hostile');
+      const unknown = await upgrade(pilot, 'ENGINES', 3, undefined, { controllingFactionId: 'alpha', securityLevel: SecurityLevel.SECURITY_LEVEL_UNSPECIFIED });
+      assert.equal(unknown.statusCode, 403, unknown.body);
+      assert.equal(json(unknown).code, 'terminal_barred_hostile');
+      assert.equal(await credits(pilot), 100_000);
+      const receipt = dockedReceipt(pilot, { controllingFactionId: 'alpha', securityLevel: SecurityLevel.SECURITY_LEVEL_LOW });
+      const low = await call(pilot, 'POST', '/ship/upgrade', { componentType: 'ENGINES', targetTier: 3, dockedReceipt: receipt });
+      assert.equal(low.statusCode, 200, low.body);
+      assert.equal(json(low).blackMarket, true);
+      assert.equal(json(low).cost, Math.round(2000 * blackMarketMultiplier(receipt.dockedEntityId)));
     });
 
     test('the black market applies to quality too, and a pilot who cannot afford it is refused', async () => {
