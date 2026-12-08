@@ -34,6 +34,13 @@ const restSchema = {
   }
 };
 
+class StayRefused extends Error {
+  constructor(refused) {
+    super(refused.code);
+    this.refused = refused;
+  }
+}
+
 const MESSAGES = {
   docked_receipt_required: 'This needs a current docked receipt from the engine.',
   docked_receipt_invalid: 'The docked receipt is not valid for this pilot.',
@@ -125,17 +132,19 @@ export default async function captainRoutes(fastify) {
 
     const outcome = await prisma.$transaction(async (tx) => {
       const nowMs = Date.now();
-      const { ship, docking } = await recordCrewDock(tx, await lockActiveShip(tx, request.user), dockedReceipt);
+      const locked = await lockActiveShip(tx, request.user);
+      const { credits: heldCredits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
+      const { ship, docking } = await recordCrewDock(tx, locked, dockedReceipt);
       const nextRestAtMs = await nextLeaveAtMs(tx, ship, dockedReceipt);
-      if (nextRestAtMs > nowMs) return { refused: { code: 'rest_cooldown', next_rest_at_ms: nextRestAtMs, retry_after_ms: nextRestAtMs - nowMs } };
+      if (nextRestAtMs > nowMs) throw new StayRefused({ code: 'rest_cooldown', next_rest_at_ms: nextRestAtMs, retry_after_ms: nextRestAtMs - nowMs });
       const paid = await tx.player.updateMany({ where: { id: playerId, credits: { gte: costCredits } }, data: { credits: { decrement: costCredits } } });
-      if (paid.count !== 1) {
-        const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-        return { refused: { code: 'insufficient_credits', cost_credits: costCredits, credits } };
-      }
+      if (paid.count !== 1) throw new StayRefused({ code: 'insufficient_credits', cost_credits: costCredits, credits: heldCredits });
       const rested = await restCrew(tx, ship, dockedReceipt, nowMs);
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
       return { ...rested, docking, credits, nowMs };
+    }).catch((error) => {
+      if (error instanceof StayRefused) return { refused: error.refused };
+      throw error;
     });
     if (outcome.refused) return reply.code(STATUS[outcome.refused.code]).send(refusal(outcome.refused));
 

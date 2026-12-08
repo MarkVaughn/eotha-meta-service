@@ -51,7 +51,7 @@ describe('POST /game/captain/rest', () => {
     assert.equal(await credits(pilot), 88);
     // The docking 20 minutes ago gave its own leave (+15); the stay gives the next one.
     assert.equal(body.docking.recovery, true);
-    assert.deepEqual(body.crew_morale, [{ crewId: crew.id, crewClass: 'PILOT', moraleBefore: 55, morale: 70, moraleBand: body.crew_morale[0].moraleBand, moraleGain: 15 }]);
+    assert.deepEqual(body.crew_morale, [{ crewId: crew.id, crewClass: 'PILOT', moraleBefore: 55, morale: 70, moraleBand: 'NOMINAL', moraleGain: 15 }]);
     assert.equal((await row(crew.id)).morale, 70);
     assert.equal(body.crew[0].morale, 70);
     assert.ok(body.rested_at_ms >= before && body.rested_at_ms <= Date.now());
@@ -76,14 +76,17 @@ describe('POST /game/captain/rest', () => {
     assert.equal(await credits(pilot), 88);
     assert.equal((await row(crew.id)).morale, 50);
 
-    // A docking just now took its leave, so a stay cannot stack on it; the dock is still recorded.
+    // A docking just now takes its leave, so a stay cannot stack on it; the refusal records nothing.
+    const shipBefore = await shipOf(pilot);
     const fresh = dockedReceipt(pilot, { dockedEntityId: randomUUID() });
     const soon = await rest(pilot, fresh);
     assert.equal(soon.statusCode, 409, soon.body);
     assert.equal(json(soon).error, 'rest_cooldown');
     assert.equal(json(soon).next_rest_at_ms, fresh.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS);
     assert.equal(await credits(pilot), 88);
-    assert.equal((await row(crew.id)).morale, 65);
+    assert.equal((await row(crew.id)).morale, 50);
+    assert.deepEqual(await shipOf(pilot), shipBefore);
+    assert.equal(await leaveAt(pilot, fresh.dockedEntityId), null);
   });
 
   test('the cooldown is per dock: a stay is allowed once it has run since the last leave there', async () => {
@@ -113,21 +116,26 @@ describe('POST /game/captain/rest', () => {
     }
   });
 
-  test('a stay the pilot cannot afford is refused 402 and takes no leave', async () => {
+  test('a stay the pilot cannot afford is refused 402 and changes nothing', async () => {
     const pilot = await newPilot('RestBroke');
     const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: NEUTRAL, morale: 40 });
     await setCredits(pilot, 11);
     const receipt = dockedFor(pilot, 20);
+    // A long leg ends at this dock, so recording it would charge a flight stipend.
+    await app.prisma.spaceship.update({ where: { id: (await shipOf(pilot)).id }, data: { lastCrewDockedAtMs: BigInt(receipt.dockedAtMs - 180 * MIN) } });
+    const shipBefore = await shipOf(pilot);
+    const crewBefore = await row(crew.id);
     const res = await rest(pilot, receipt);
     assert.equal(res.statusCode, 402, res.body);
     assert.deepEqual([json(res).error, json(res).cost_credits, json(res).credits], ['insufficient_credits', 12, 11]);
     assert.equal(await credits(pilot), 11);
-    // Only the docking's own leave was taken.
-    assert.equal((await row(crew.id)).morale, 55);
-    assert.equal(await leaveAt(pilot, receipt.dockedEntityId), receipt.dockedAtMs);
-    await setCredits(pilot, 12);
-    assert.equal((await rest(pilot, receipt)).statusCode, 200);
-    assert.equal((await row(crew.id)).morale, 70);
+    assert.deepEqual(await row(crew.id), crewBefore);
+    assert.deepEqual(await shipOf(pilot), shipBefore);
+    assert.equal(await leaveAt(pilot, receipt.dockedEntityId), null);
+    await setCredits(pilot, 100);
+    const paid = await rest(pilot, receipt);
+    assert.equal(paid.statusCode, 200, paid.body);
+    assert.equal(json(paid).docking.applied, true);
   });
 
   test('the rested cap holds and a resigned member is not revived', async () => {
