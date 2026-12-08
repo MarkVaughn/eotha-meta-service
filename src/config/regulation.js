@@ -2,6 +2,7 @@
 // permit costs, the export toll, the amnesty on poached ore sold at home and the reputation domestic ore earns.
 // Pure data and functions; the database side is src/lib/mining-permits.js, src/lib/export-toll.js and
 // src/lib/domestic-sale.js. The engine owns where the pilot is and what the ore is; the meta-service owns the wallet.
+import { rivalFaction } from './factions.js';
 
 // --- Standing tiers ---------------------------------------------------------------------------------------
 
@@ -54,12 +55,29 @@ export function miningPermitCost(standing, factionId, activeColors) {
 // --- The mining violation (§7.2) --------------------------------------------------------------------------
 
 // The reputation a Patrol Alert that filled costs with the faction governing the system, and how long the
-// pilot's transponder stays flagged for a mandatory customs inspection at that faction's docks.
+// pilot's transponder stays flagged for a mandatory customs inspection at that faction's docks. It is the loss of one
+// negative encounter with a faction's sentinels or customs (SENTINEL_ENCOUNTER_REPUTATION, below).
 export const MINING_VIOLATION_REPUTATION = -10;
 export const CUSTOMS_FLAG_MS = 60 * 60_000;
 // A notice from further ahead than this of our clock is refused (it is signed by the engine; a clock this far
 // out is a fault, not a notice). A notice never expires on a clock: its nonce is what makes it once-only.
 export const MINING_VIOLATION_MAX_FUTURE_SKEW_MS = 60_000;
+
+// --- Rival colors enforcement (eotha-contracts 1.43.0, "Rival colors enforcement") --------------------------
+
+// What one negative encounter with a faction's sentinels or customs costs in standing with that faction, once: caught
+// poaching (MINING_VIOLATION_REPUTATION), a boarding, a refused order or border challenge the engine could not fight
+// over, a customs capture. One that becomes a fight costs 25 in all instead, which the engine signs into the fight's
+// CombatOutcomeClaim (faction_rep_delta). Obeying a warning costs nothing.
+export const SENTINEL_ENCOUNTER_REPUTATION = MINING_VIOLATION_REPUTATION;
+
+// The fine for poaching while flying the rival's colors: three times the dearest permit, above any amnesty fee and any
+// combat crime's fine. The engine signs it into a PatrolFineClaim (src/lib/patrol-fine.js); the amnesty charges it
+// instead of the standing-based fee to a pilot flying the rival's colors.
+export const RIVAL_COLORS_POACHING_FINE = 3 * MINING_PERMIT_COSTS.UNFRIENDLY;
+// A claim from further ahead than this of our clock is refused, as a mining violation notice is. Its nonce, not a clock,
+// makes it once-only.
+export const PATROL_FINE_MAX_FUTURE_SKEW_MS = MINING_VIOLATION_MAX_FUTURE_SKEW_MS;
 
 // --- Export toll (§7.3) -----------------------------------------------------------------------------------
 
@@ -107,12 +125,13 @@ export const DOMESTIC_ORE_MAX_REPUTATION_PER_SALE = 6;
 // therefore always costs more than buying the permit up front.
 export const AMNESTY_PERMIT_MULTIPLIER = 2;
 export const AMNESTY_SURCHARGE_BP = 1000;
-// A pilot whose standing is denied a permit (Hostile, Nemesis) pays the dearest permit's price. Flying the rival's
-// colors, though it refuses a permit, does not raise the amnesty fee.
+// A pilot whose standing is denied a permit (Hostile, Nemesis) pays the dearest permit's price. A pilot flying the
+// rival's colors pays RIVAL_COLORS_POACHING_FINE instead, whatever its standing.
 export const AMNESTY_DENIED_TIER_COST = MINING_PERMIT_COSTS.UNFRIENDLY;
 
 /** The fee the amnesty asks of a pilot at `standing` flying `activeColors` before the proceeds cap, in credits. */
 export function amnestyFee(standing, factionId, activeColors) {
+  if (activeColors != null && activeColors === rivalFaction(factionId)) return RIVAL_COLORS_POACHING_FINE;
   const permit = miningPermitCost(standing, factionId, activeColors) ?? AMNESTY_DENIED_TIER_COST;
   return permit * AMNESTY_PERMIT_MULTIPLIER + Math.ceil(permit * AMNESTY_SURCHARGE_BP / 10_000);
 }

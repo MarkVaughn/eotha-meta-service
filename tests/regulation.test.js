@@ -5,7 +5,14 @@ import { app, call, closeApp, dockedReceipt, json, newPilot, rtseKey, setCredits
 import { canonicalHailReceiptPayload, isHailReceiptFresh, verifyHailReceipt } from '../src/lib/hail-receipt.js';
 import { canonicalMiningViolationPayload, verifyMiningViolation } from '../src/lib/mining-violation.js';
 import { planExportClearance } from '../src/lib/export-toll.js';
-import { amnestyFee, exportTollBp, miningPermitCost, standingTier } from '../src/config/regulation.js';
+import {
+  RIVAL_COLORS_POACHING_FINE,
+  SENTINEL_ENCOUNTER_REPUTATION,
+  amnestyFee,
+  exportTollBp,
+  miningPermitCost,
+  standingTier
+} from '../src/config/regulation.js';
 import { MAX_REWARD_CREDITS } from '../src/config/missions.js';
 
 before(async () => { await app.ready(); });
@@ -120,6 +127,20 @@ describe('regulation tables', () => {
     assert.deepEqual([800, 450, 150, 0, -150, -500].map((s) => exportTollBp(s, 'alpha', null)), [0, 300, 600, 1200, 1200, 1200]);
     assert.equal(exportTollBp(0, 'alpha', 'alpha'), 0);
     assert.deepEqual([450, 150, 0, -150, -500, -750].map((s) => amnestyFee(s, 'alpha', null)), [0, 315, 840, 1890, 1890, 1890]);
+  });
+
+  test('a pilot flying the rival\'s colors pays the rival colors fine as its amnesty, whatever its standing', () => {
+    assert.equal(RIVAL_COLORS_POACHING_FINE, 2700);
+    assert.ok(RIVAL_COLORS_POACHING_FINE > amnestyFee(-1000, 'alpha', null), 'above every standing-based fee');
+    for (const standing of [449, 150, 0, -150, -600]) {
+      assert.equal(amnestyFee(standing, 'alpha', 'beta'), 2700, `alpha at ${standing}`);
+      assert.equal(amnestyFee(standing, 'beta', 'alpha'), 2700, `beta at ${standing}`);
+    }
+    // Other colors change nothing: gamma has no rival, and the faction's own colors exempt.
+    assert.equal(amnestyFee(0, 'alpha', 'gamma'), 840);
+    assert.equal(amnestyFee(0, 'gamma', 'alpha'), 840);
+    assert.equal(amnestyFee(500, 'alpha', 'alpha'), 0);
+    assert.equal(SENTINEL_ENCOUNTER_REPUTATION, -10);
   });
 
   test('the export toll is exact, rounded once over the cleared lots', () => {
@@ -1061,6 +1082,26 @@ describe('POST /game/cargo/sell with provenance', () => {
     const overRes = await sell(pilot, over, dockedAt(pilot, stationId, 'alpha'));
     assert.equal(json(overRes).amnestyCredits, 840);
     assert.equal(json(overRes).total_credits, 1);
+  });
+
+  test('a pilot flying the rival\'s colors pays the 2700 fine instead, never more than the proceeds', async () => {
+    const pilot = await newPilot('RivalColors');
+    await setStanding(pilot, 'beta', 500);
+    await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: 'beta' } });
+    const session = await stockHold(pilot, []);
+    const stationId = station();
+    const sale = saleFor(pilot, session, [mined('alpha', 'UNLICENSED_POACHED')], { stationId, totalCredits: 5000 });
+    const res = await sell(pilot, sale, dockedAt(pilot, stationId, 'alpha'));
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).amnestyCredits, 2700);
+    assert.equal(json(res).total_credits, 2300);
+    assert.equal(await creditsOf(pilot), 2300);
+
+    const small = saleFor(pilot, session, [mined('alpha', 'UNLICENSED_POACHED')], { stationId, totalCredits: 1000 });
+    const capped = await sell(pilot, small, dockedAt(pilot, stationId, 'alpha'));
+    assert.equal(json(capped).amnestyCredits, 1000);
+    assert.equal(json(capped).total_credits, 0);
+    assert.equal(await creditsOf(pilot), 2300);
   });
 
   test('a running permit for the system waives the amnesty', async () => {

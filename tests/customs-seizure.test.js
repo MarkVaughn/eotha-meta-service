@@ -314,6 +314,50 @@ describe('POST /game/missions/seizure', () => {
     assert.equal(body.fine_credits, 0);
   });
 
+  test('a capture tied to no mission (poached ore) costs 10 standing with the station\'s faction, once', async () => {
+    const pilot = await newPilot();
+    await standing(pilot, 'beta', 60);
+    const claim = seizureFor(pilot, null, { captureTier: 3 });
+    const body = json(await seize(pilot, claim));
+    assert.equal(body.mission_failed, false);
+    assert.equal(body.fine_credits, 0);
+    assert.deepEqual(body.reputation_changes, [{ faction_id: 'beta', delta: -10 }]);
+    assert.equal(await standingOf(pilot, 'beta'), 50);
+    const ledger = await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: 'CUSTOMS_CAUGHT' } });
+    assert.deepEqual(ledger.map((row) => [row.factionId, row.factionDelta, row.missionId]), [['beta', -10, null]]);
+
+    // The same capture redelivered costs nothing more.
+    const replay = json(await seize(pilot, claim));
+    assert.equal(replay.replayed, true);
+    assert.equal(await standingOf(pilot, 'beta'), 50);
+
+    // An independent station has no faction to lose standing with.
+    const independent = json(await seize(pilot, seizureFor(pilot, null, { captureTier: 2, controllingFactionId: '' })));
+    assert.deepEqual(independent.reputation_changes, []);
+    assert.equal(await standingOf(pilot, 'beta'), 50);
+  });
+
+  test('a capture whose mission costs the station\'s faction standing costs it no more than that', async () => {
+    const pilot = await newPilot();
+    const active = await take(pilot);
+    await standing(pilot, 'beta', 60);
+    const body = json(await seize(pilot, seizureFor(pilot, active, { captureTier: 1, inspectionOutcome: 3 })));
+    assert.deepEqual(body.reputation_changes.find((c) => c.faction_id === 'beta'), { faction_id: 'beta', delta: -15 }); // -0.6 x 25
+    assert.equal(await standingOf(pilot, 'beta'), 45);
+  });
+
+  test('a capture whose mission would have earned no standing costs the station\'s faction 10', async () => {
+    const pilot = await newPilot();
+    const active = await take(pilot, covert(pilot, { reputation_change: 0 }));
+    await standing(pilot, 'alpha', 60);
+    await standing(pilot, 'beta', 60);
+    const body = json(await seize(pilot, seizureFor(pilot, active, { captureTier: 3 })));
+    assert.equal(body.mission_failed, true);
+    assert.deepEqual(body.reputation_changes.map((c) => [c.faction_id, c.delta]), [['alpha', 0], ['beta', -10]]);
+    assert.equal(await standingOf(pilot, 'alpha'), 60);
+    assert.equal(await standingOf(pilot, 'beta'), 50);
+  });
+
   test('the fine never takes the balance below zero', async () => {
     const pilot = await newPilot();
     const active = await take(pilot);

@@ -1,8 +1,9 @@
 // Engine-delivered cargo losses (eotha-contracts 1.39.0, `CargoLossClaim` in `rtse/v1/simulation.proto` and the README,
 // "Engine-delivered cargo losses"). When an NPC takes cargo from a pilot in a leased session (a pirate surrender or
-// boarding, or the forfeit of a lost fight) the engine signs a CargoLossClaim and delivers it itself as a PenaltyDelivery
-// of PENALTY_KIND_CARGO_LOSS (POST /internal/v1/rtse/penalty-events), so a client that withholds the post-loss
-// CargoManifest, or disconnects, keeps nothing. settleCargoLoss applies it in one transaction under the pilot's lock.
+// boarding, the forfeit of a lost fight or, from 1.43.0, a faction patrol's confiscation of poached ore) the engine
+// signs a CargoLossClaim and delivers it itself as a PenaltyDelivery of PENALTY_KIND_CARGO_LOSS
+// (POST /internal/v1/rtse/penalty-events), so a client that withholds the post-loss CargoManifest, or disconnects,
+// keeps nothing. settleCargoLoss applies it in one transaction under the pilot's lock.
 import { randomUUID, verify } from 'node:crypto';
 import { CARGO_WRITE, applyCargoWrite, bytesToUuid, currentLease, lotsPayload, toStoredLots } from './cargo.js';
 import { CargoLossCause } from './contracts/penalty.js';
@@ -19,7 +20,8 @@ export const CARGO_LOSS_DOMAIN = Buffer.from('EOTHA_CARGO_LOSS_V1', 'ascii'); //
 const KNOWN_CAUSES = Object.freeze([
   CargoLossCause.CARGO_LOSS_CAUSE_PIRATE_SURRENDER,
   CargoLossCause.CARGO_LOSS_CAUSE_PIRATE_BOARDING,
-  CargoLossCause.CARGO_LOSS_CAUSE_COMBAT_DEFEAT
+  CargoLossCause.CARGO_LOSS_CAUSE_COMBAT_DEFEAT,
+  CargoLossCause.CARGO_LOSS_CAUSE_PATROL_CONFISCATION // 1.43.0: poached ore a faction patrol took outside a defeat
 ]);
 
 // What a settlement did to the stored hold, kept as CargoLossLedger.holdOutcome.
@@ -202,7 +204,8 @@ async function applyCargoLoss(tx, playerId, claim) {
 /**
  * Settles an engine-delivered CargoLossClaim (already verified, `claim` as claimFromProto returns it) for `playerId` in
  * one transaction under the pilot's lock. A claim whose nonce, or whose cause_id for this pilot, was already settled
- * writes nothing and is answered as replayed with the first settlement: one encounter or fight takes cargo once.
+ * writes nothing and is answered as replayed with the first settlement: one encounter, fight or patrol order takes cargo
+ * once.
  * Otherwise it applies the claim to the stored hold (applyCargoLoss), records it in CargoLossLedger and raises the
  * pilot's authority revision, so a token issued before it (a cargo lease token included) is no longer admitted.
  *
