@@ -5,11 +5,12 @@ import {
   MIN_COMPONENT_HEALTH_PCT
 } from '../config/customs.js';
 import { isFactionId } from '../config/factions.js';
+import { SENTINEL_ENCOUNTER_REPUTATION } from '../config/regulation.js';
 import { abandonPenalty, moraleAfterLoss, moraleAfterPartisan, moraleBand, partisanMoraleDelta } from '../config/crew-morale.js';
 import { fromStoredOffer } from './active-mission.js';
 import { activeCrewOf } from './crew.js';
 import { isLegacyRow } from './mission-offer.js';
-import { LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf } from './reputation.js';
+import { LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, missionFaction, standingsOf } from './reputation.js';
 
 // A number in [0, 1) that depends only on the claim's nonce and `label`: the damage and the detainee a capture
 // picks are not the pilot's to reroll, and a replayed claim would pick the same.
@@ -72,6 +73,9 @@ export async function activeLockouts(db, playerId, nowMs) {
 
 const failure = (status, error, code) => ({ failure: { status, body: { error, code } } });
 
+// ΔR_base: the standing a mission's offer would have gained, which a capture's reputation losses multiply.
+const missionBase = (offer) => Math.max(0, offer.reputation_change ?? 0);
+
 /**
  * Inside the transaction that holds the pilot's lock (`ship` is lockActiveShip's result), applies the engine-signed
  * customs capture `claim` (already verified, camelCase) once per nonce, and returns `{ body, ship,
@@ -83,7 +87,8 @@ const failure = (status, error, code) => ({ failure: { status, body: { error, co
  * than the balance), the sponsor and the faction governing the station lose reputation, and the crew
  * lose morale. Armed boardings also damage components and tier 4 detains a crew member; tiers 2 to 4
  * lock the pilot out of the station. A capture not tied to a held mission still does everything but the
- * fine and reputation, which are figured on the mission's offer.
+ * fine and the mission's reputation, which are figured on the mission's offer. Every capture costs the faction
+ * governing the station standing once: one whose mission takes none from it costs SENTINEL_ENCOUNTER_REPUTATION.
  */
 export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) {
   const nonce = Buffer.from(claim.nonce, 'base64').toString('hex');
@@ -129,15 +134,22 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) 
   const fineDue = offer ? Math.round(tier.fineRate * (offer.reward_credits ?? 0)) : 0;
   const fine = fineDue > 0 ? await takeCredits(tx, playerId, fineDue) : 0;
   const reputationChanges = [];
+  const station = isFactionId(claim.controllingFactionId) ? claim.controllingFactionId : null;
+  // A capture is a negative encounter with the station's faction, and costs standing with it once: a capture whose
+  // mission takes nothing from that faction (a poached-ore capture, which names no mission, or a mission that would
+  // have earned no standing) costs SENTINEL_ENCOUNTER_REPUTATION instead. A second claim for a mission's capture
+  // already settled is the same encounter and costs nothing more.
+  const encounterLoss = station && !alreadySeized && !(offer && Math.round(tier.stationRepMult * missionBase(offer)) > 0)
+    ? SENTINEL_ENCOUNTER_REPUTATION
+    : 0;
   if (offer) {
     const sponsor = missionFaction(offer);
-    const base = Math.max(0, offer.reputation_change ?? 0);
-    const station = isFactionId(claim.controllingFactionId) ? claim.controllingFactionId : null;
+    const base = missionBase(offer);
     // What the abandon already charged the sponsor is returned, so the capture replaces it.
     const abandonRefund = abandoned && abandoned.reason !== 'hostage_returned' ? Math.max(0, -abandoned.reputationLoss) : 0;
     // A mission tied to no faction (missionFaction null) costs only the station.
     const losses = new Map(sponsor ? [[sponsor, abandonRefund - Math.round(tier.sponsorRepMult * base)]] : []);
-    if (station) losses.set(station, (losses.get(station) ?? 0) - Math.round(tier.stationRepMult * base));
+    if (station) losses.set(station, (losses.get(station) ?? 0) - Math.round(tier.stationRepMult * base) + encounterLoss);
     const [first, second] = [...losses.entries()];
     if (first) {
       await adjustMissionReputation(tx, playerId, first[0], first[1], second?.[0] ?? null, second?.[1] ?? 0, {
@@ -145,6 +157,9 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) 
       });
     }
     for (const [factionId, delta] of losses) reputationChanges.push({ faction_id: factionId, delta });
+  } else if (encounterLoss !== 0) {
+    await adjustReputation(tx, playerId, station, encounterLoss, { reason: LEDGER_REASONS.CUSTOMS_CAUGHT, missionId: claim.missionId || null });
+    reputationChanges.push({ faction_id: station, delta: encounterLoss });
   }
 
   // Breaching charges and firefights wear the ship's components.

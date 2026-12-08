@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { MAX_SEIZURE_FUTURE_SKEW_MS } from '../../config/customs.js';
 import { UUID_PATTERN } from '../../config/patterns.js';
-import { MINING_VIOLATION_MAX_FUTURE_SKEW_MS } from '../../config/regulation.js';
+import { MINING_VIOLATION_MAX_FUTURE_SKEW_MS, PATROL_FINE_MAX_FUTURE_SKEW_MS } from '../../config/regulation.js';
 import { verifyCustomsSeizure } from '../../lib/customs-seizure.js';
 import {
   EnforcementProjection,
@@ -27,6 +27,13 @@ import {
   verifyCargoLossClaim
 } from '../../lib/cargo-loss.js';
 import { buildEnforcementProjection } from '../../lib/enforcement-projection.js';
+import {
+  claimFromProto as patrolFineFromProto,
+  patrolFineClaimProblem,
+  patrolFineDeliveryId,
+  settlePatrolFine,
+  verifyPatrolFineClaim
+} from '../../lib/patrol-fine.js';
 import { verifyMiningViolation } from '../../lib/mining-violation.js';
 import { settleCustomsSeizure, settleMiningViolation } from '../../lib/penalty-settlement.js';
 
@@ -79,11 +86,12 @@ function deliveryId(kind, pilotId, nonce) {
 
 // The kinds this service settles. A combat outcome only with COMBAT_ENABLED: until then it is refused as unsupported,
 // exactly as a meta-service older than eotha-contracts 1.33.0 refuses it. A cargo loss (1.39.0) always: pirates take
-// cargo without combat.
+// cargo without combat. A patrol fine (1.43.0) always: a patrol boards a ship when the engine runs no combat.
 const supportedKinds = () => [
   PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE,
   PenaltyKind.PENALTY_KIND_MINING_VIOLATION,
   PenaltyKind.PENALTY_KIND_CARGO_LOSS,
+  PenaltyKind.PENALTY_KIND_PATROL_FINE,
   ...(env.COMBAT_ENABLED ? [PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME] : [])
 ];
 
@@ -119,9 +127,26 @@ function validateCargoLossDelivery(delivery, claimKey) {
   return { kind: 'cargoLoss', playerId: claim.pilotId, claim };
 }
 
+// A patrol fine delivery (PENALTY_KIND_PATROL_FINE): the engine-signed PatrolFineClaim (src/lib/patrol-fine.js). The
+// engine is its only sender. One from further ahead of our clock than PATROL_FINE_MAX_FUTURE_SKEW_MS is refused.
+function validatePatrolFineDelivery(delivery, claimKey, nowMs) {
+  const claim = patrolFineFromProto(delivery.patrolFine);
+  if (!claim || !UUID_PATTERN.test(claim.pilotId) || claim.nonce.length !== 16) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  if (delivery.deliveryId !== patrolFineDeliveryId(claim)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_DELIVERY_ID_MISMATCH };
+  }
+  if (patrolFineClaimProblem(claim) || claim.issuedAtMs > nowMs + PATROL_FINE_MAX_FUTURE_SKEW_MS
+      || !verifyPatrolFineClaim(claim, claimKey)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  return { kind: 'patrolFine', playerId: claim.pilotId, claim };
+}
+
 function validateDelivery(delivery, claimKey, nowMs) {
   const proofCount = Number(Boolean(delivery.customsSeizure)) + Number(Boolean(delivery.miningViolation))
-    + Number(Boolean(delivery.combatOutcome)) + Number(Boolean(delivery.cargoLoss));
+    + Number(Boolean(delivery.combatOutcome)) + Number(Boolean(delivery.cargoLoss)) + Number(Boolean(delivery.patrolFine));
   if (proofCount !== 1) return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_MALFORMED_ENVELOPE };
   const customs = delivery.customsSeizure;
   const mining = delivery.miningViolation;
@@ -131,11 +156,13 @@ function validateDelivery(delivery, claimKey, nowMs) {
   if ((delivery.kind === PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE && !customs)
       || (delivery.kind === PenaltyKind.PENALTY_KIND_MINING_VIOLATION && !mining)
       || (delivery.kind === PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME && !delivery.combatOutcome)
-      || (delivery.kind === PenaltyKind.PENALTY_KIND_CARGO_LOSS && !delivery.cargoLoss)) {
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_CARGO_LOSS && !delivery.cargoLoss)
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_PATROL_FINE && !delivery.patrolFine)) {
     return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH };
   }
   if (delivery.combatOutcome) return validateCombatDelivery(delivery, claimKey, nowMs);
   if (delivery.cargoLoss) return validateCargoLossDelivery(delivery, claimKey);
+  if (delivery.patrolFine) return validatePatrolFineDelivery(delivery, claimKey, nowMs);
 
   const proof = customs ?? mining;
   const nonce = Buffer.from(proof.nonce);
@@ -212,7 +239,8 @@ export default async function rtseInternalRoutes(fastify) {
         customs: () => settleCustomsSeizure({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
         mining: () => settleMiningViolation({ prisma: fastify.prisma, fastify, playerId: checked.playerId, notice: checked.notice }),
         combat: () => settleCombatOutcome({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
-        cargoLoss: () => settleCargoLoss({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
+        cargoLoss: () => settleCargoLoss({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
+        patrolFine: () => settlePatrolFine({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
       }[checked.kind];
       const outcome = await settle();
       if (outcome.failure) {

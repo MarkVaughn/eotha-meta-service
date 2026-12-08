@@ -1248,6 +1248,41 @@ describe('crimes', () => {
   });
 });
 
+describe('a fight over a refused patrol order (forced defense, eotha-contracts 1.43.0)', () => {
+  // The sentinels attack a ship that refused an order to leave: the engine signs the encounter's whole standing loss
+  // (-25) into the fight, which is no crime: no lockout and no citation.
+  const refused = (pilot, overrides = {}) => combatClaim(pilot, {
+    primaryEnemyRole: ROLE.SENTINEL, primaryEnemyFaction: 'alpha', playerInitiated: false,
+    factionRepDelta: -25, repTargetFaction: 'alpha', ...overrides
+  });
+
+  test('costs the standing the engine signs, with no lockout or citation, however it ends', async () => {
+    for (const [name, claim] of [
+      ['Refused', (pilot) => refused(pilot)],
+      ['RefusedDefeat', (pilot) => defeatClaim(pilot, {
+        primaryEnemyRole: ROLE.SENTINEL, primaryEnemyFaction: 'alpha', playerInitiated: false, factionRepDelta: -25,
+        repTargetFaction: 'alpha'
+      })],
+      // After a mining violation of the same stay took 10, the fight takes the other 15.
+      ['RefusedPoacher', (pilot) => refused(pilot, { factionRepDelta: -15 })]
+    ]) {
+      const pilot = await newPilot(name);
+      await app.prisma.playerReputation.upsert({
+        where: { playerId_factionId: { playerId: pilot.id, factionId: 'alpha' } },
+        create: { playerId: pilot.id, factionId: 'alpha', standing: 100 },
+        update: { standing: 100 }
+      });
+      const signed = claim(pilot);
+      const body = await settled(pilot, signed);
+      assert.deepEqual(body.reputation, { factionId: 'alpha', delta: signed.factionRepDelta, standing: 100 + signed.factionRepDelta }, name);
+      assert.equal(body.crime, null, name);
+      assert.equal(await app.prisma.stationLockout.count({ where: { playerId: pilot.id } }), 0, name);
+      const player = await app.prisma.player.findUnique({ where: { id: pilot.id } });
+      assert.equal(player.customsFlaggedUntil, null, name);
+    }
+  });
+});
+
 describe('one settlement per fight', () => {
   test('a fight signed again with a new nonce is answered with its first settlement, on either path', async () => {
     const pilot = await newPilot('Refought');

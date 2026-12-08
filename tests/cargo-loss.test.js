@@ -174,6 +174,10 @@ describe('engine-delivered cargo losses', () => {
       ]) {
         assert.notEqual(cargoLossClaimProblem({ ...claim, ...change }), null, Object.keys(change).join());
       }
+      // Every known cause, a patrol's confiscation (1.43.0) included, is settled.
+      for (const cause of [1, 2, 3, CargoLossCause.CARGO_LOSS_CAUSE_PATROL_CONFISCATION]) {
+        assert.equal(cargoLossClaimProblem({ ...claim, cause }), null, String(cause));
+      }
       // Everything taken leaves an empty hold, which is valid.
       assert.equal(cargoLossClaimProblem({ ...claim, remaining: [] }), null);
     });
@@ -310,6 +314,28 @@ describe('engine-delivered cargo losses', () => {
       assert.equal(again.authorityRevision, settled.authorityRevision);
       assert.deepEqual((await hold(pilot)).lots, [stored(ROCK)]);
       assert.equal((await ledgerOf(pilot)).length, 1);
+    });
+
+    test('settles a faction patrol\'s confiscation of poached ore (1.43.0) once per order', async () => {
+      const pilot = await newPilot('CargoLossPatrol');
+      const { lease_id: leaseId } = (await lease(pilot)).cargo;
+      const sessionId = randomUUID();
+      const poached = { ...ORE, originSystemH3: '8828308281fffff', originFactionId: 'alpha', customsStatus: 'UNLICENSED_POACHED' };
+      assert.equal((await relay(pilot, leaseId, sessionId, 1, [poached, ROCK])).statusCode, 200);
+
+      const orderId = randomBytes(16);
+      const cause = CargoLossCause.CARGO_LOSS_CAUSE_PATROL_CONFISCATION;
+      const ack = await deliver(cargoLoss(pilot, { leaseId, sessionId, seq: 2, remaining: [ROCK], lotsTaken: [poached], cause, causeId: orderId }));
+      assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
+      assert.deepEqual((await hold(pilot)).lots, [stored(ROCK)]);
+      const [row] = await ledgerOf(pilot);
+      assert.equal(row.cause, cause);
+      assert.deepEqual(row.lotsTaken, [stored(poached)]);
+
+      // The same order's confiscation signed again (an ESCAPED after a restart, say) takes nothing more.
+      const again = await deliver(cargoLoss(pilot, { leaseId, sessionId, seq: 3, remaining: [], lotsTaken: [ROCK], cause, causeId: orderId }));
+      assert.equal(again.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+      assert.deepEqual((await hold(pilot)).lots, [stored(ROCK)]);
     });
 
     test('changes no hold for a pilot with no lease', async () => {
