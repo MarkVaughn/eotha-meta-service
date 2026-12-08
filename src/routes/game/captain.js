@@ -4,7 +4,7 @@ import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } f
 import { captainTraits, captainView } from '../../lib/captain.js';
 import { crewMemberView } from '../../lib/crew.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
-import { innStayCredits, nextLeaveAtMs, restCrew } from '../../lib/inn.js';
+import { innStayCredits, nextStayAtMs, restCrew } from '../../lib/inn.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
@@ -48,7 +48,7 @@ const MESSAGES = {
   trait_already_unlocked: 'This trait is already unlocked.',
   prerequisite_not_met: 'Not enough points are spent in this branch to unlock this trait.',
   no_trait_points: 'No trait points are available.',
-  rest_cooldown: 'The crew took shore leave at this dock too recently to rest again; next_rest_at_ms is when they can.',
+  rest_cooldown: 'The crew stayed the night at this dock too recently to stay again; next_rest_at_ms is when they can.',
   insufficient_credits: 'Not enough credits for the stay; cost_credits is its price.'
 };
 const STATUS = { trait_already_unlocked: 409, prerequisite_not_met: 400, no_trait_points: 409, rest_cooldown: 409, insufficient_credits: 402 };
@@ -120,9 +120,10 @@ export default async function captainRoutes(fastify) {
 
   // An inn stay (docked-stations design Captain Decision #7): while docked, the captain pays innStayCredits (5 to 15 cr
   // by the dock's Wealth) and the crew aboard take shore leave, recovering the morale a docking's leave gives up to the
-  // rested cap. A stay is shore leave, so it shares the docking's SHORE_LEAVE_COOLDOWN_MS at this dock: it is refused,
-  // uncharged, until that long after the last leave there (the docking's own, which the receipt's dock records first,
-  // included). Every dock sells one; rooms gate nothing here. Trait points stay free to spend while docked, stay or no.
+  // rested cap, on top of the free leave the docking gave. Only paid stays start the inn's INN_STAY_COOLDOWN_MS at this
+  // dock: a stay is refused, uncharged, until that long after the last paid stay there, while the docking's own leave
+  // (which the receipt's dock records first) never holds one back. Every dock sells one; rooms gate nothing here.
+  // Trait points stay free to spend while docked, stay or no.
   fastify.post('/captain/rest', { schema: restSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const notDocked = await dockedRefusal(request);
     if (notDocked) return reply.code(notDocked[0]).send(notDocked[1]);
@@ -135,7 +136,7 @@ export default async function captainRoutes(fastify) {
       const locked = await lockActiveShip(tx, request.user);
       const { credits: heldCredits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
       const { ship, docking } = await recordCrewDock(tx, locked, dockedReceipt);
-      const nextRestAtMs = await nextLeaveAtMs(tx, ship, dockedReceipt);
+      const nextRestAtMs = await nextStayAtMs(tx, ship, dockedReceipt);
       if (nextRestAtMs > nowMs) throw new StayRefused({ code: 'rest_cooldown', next_rest_at_ms: nextRestAtMs, retry_after_ms: nextRestAtMs - nowMs });
       const paid = await tx.player.updateMany({ where: { id: playerId, credits: { gte: costCredits } }, data: { credits: { decrement: costCredits } } });
       if (paid.count !== 1) throw new StayRefused({ code: 'insufficient_credits', cost_credits: costCredits, credits: heldCredits });
@@ -154,7 +155,7 @@ export default async function captainRoutes(fastify) {
       cost_credits: costCredits,
       credits: outcome.credits,
       rested_at_ms: outcome.nowMs,
-      next_rest_at_ms: outcome.nextLeaveAtMs,
+      next_rest_at_ms: outcome.nextStayAtMs,
       crew_morale: outcome.moraleGains,
       crew: ship.crew.map((member) => crewMemberView(member, ship.traits)),
       docking: outcome.docking,

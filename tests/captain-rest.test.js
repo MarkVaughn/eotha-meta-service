@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import { Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
-import { INN_STAY_CREDITS, innStayCredits } from '../src/lib/inn.js';
+import { INN_STAY_COOLDOWN_MS, INN_STAY_CREDITS, innStayCredits } from '../src/lib/inn.js';
 import { SHORE_LEAVE_COOLDOWN_MS } from '../src/config/crew.js';
 
 before(async () => { await app.ready(); });
@@ -14,12 +14,17 @@ const NEUTRAL = 'Q08';
 const rest = (pilot, receipt, extra = {}) => call(pilot, 'POST', '/game/captain/rest', { dockedReceipt: receipt, ...extra });
 const row = (id) => app.prisma.crewMember.findUnique({ where: { id } });
 const shipOf = (pilot) => app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
-const leaveAt = async (pilot, stationId) => {
+const leaveRow = async (pilot, stationId) => {
   const ship = await shipOf(pilot);
-  const leave = await app.prisma.crewShoreLeave.findUnique({ where: { spaceshipId_stationId: { spaceshipId: ship.id, stationId } } });
-  return leave && Number(leave.lastLeaveAtMs);
+  return app.prisma.crewShoreLeave.findUnique({ where: { spaceshipId_stationId: { spaceshipId: ship.id, stationId } } });
 };
-// A receipt for a docking `minutes` ago at `stationId`, issued now: its own leave was taken then, so a stay is due.
+// When the crew last took leave at `stationId` (a docking's or a stay's), and when the captain last paid for a stay there.
+const leaveAt = async (pilot, stationId) => { const leave = await leaveRow(pilot, stationId); return leave && Number(leave.lastLeaveAtMs); };
+const stayAt = async (pilot, stationId) => {
+  const leave = await leaveRow(pilot, stationId);
+  return leave && leave.lastInnStayAtMs != null ? Number(leave.lastInnStayAtMs) : null;
+};
+// A receipt for a docking `minutes` ago at a new dock, issued now: its own leave was taken then.
 const dockedFor = (pilot, minutes, overrides = {}) =>
   dockedReceipt(pilot, { dockedEntityId: randomUUID(), dockedAtMs: Date.now() - minutes * MIN, ...overrides });
 
@@ -55,54 +60,74 @@ describe('POST /game/captain/rest', () => {
     assert.equal((await row(crew.id)).morale, 70);
     assert.equal(body.crew[0].morale, 70);
     assert.ok(body.rested_at_ms >= before && body.rested_at_ms <= Date.now());
-    assert.equal(body.next_rest_at_ms, body.rested_at_ms + SHORE_LEAVE_COOLDOWN_MS);
+    assert.equal(body.next_rest_at_ms, body.rested_at_ms + INN_STAY_COOLDOWN_MS);
+    assert.equal(INN_STAY_COOLDOWN_MS, SHORE_LEAVE_COOLDOWN_MS);
     assert.equal(await leaveAt(pilot, receipt.dockedEntityId), body.rested_at_ms);
+    assert.equal(await stayAt(pilot, receipt.dockedEntityId), body.rested_at_ms);
     const ship = await shipOf(pilot);
     assert.deepEqual([ship.flightMsSinceLeave, ship.lastLeaveStationId], [0, receipt.dockedEntityId]);
     assert.deepEqual(app.jwt.verify(body.token).ship_attributes, body.ship_attributes);
   });
 
-  test('a second stay within the cooldown is refused uncharged, and so is one right after docking', async () => {
-    const pilot = await newPilot('RestAgain');
+  test('a stay can be bought right after docking, on top of the docking\'s leave, then waits out the inn\'s cooldown', async () => {
+    const pilot = await newPilot('RestDocked');
     const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: NEUTRAL, morale: 20 });
     await setCredits(pilot, 100);
-    const receipt = dockedFor(pilot, 20);
-    const first = json(await rest(pilot, receipt));
+    // A docking just now gives its own free leave (+15), which does not start the inn's timer: the night is sold and
+    // the stay gives the next +15.
+    const receipt = dockedReceipt(pilot, { dockedEntityId: randomUUID() });
+    const first = await rest(pilot, receipt);
+    assert.equal(first.statusCode, 200, first.body);
+    const body = json(first);
+    assert.equal(body.docking.recovery, true);
+    assert.deepEqual(body.crew_morale.map((m) => [m.crewId, m.moraleBefore, m.morale, m.moraleGain]), [[crew.id, 35, 50, 15]]);
+    assert.equal((await row(crew.id)).morale, 50);
+    assert.equal(await credits(pilot), 88);
+    assert.equal(body.next_rest_at_ms, body.rested_at_ms + INN_STAY_COOLDOWN_MS);
+    assert.equal(await stayAt(pilot, receipt.dockedEntityId), body.rested_at_ms);
+
+    // The next paid night at this dock waits the cooldown out; the refusal is uncharged and changes nothing.
+    const shipBefore = await shipOf(pilot);
     const again = await rest(pilot, receipt);
     assert.equal(again.statusCode, 409, again.body);
     assert.equal(json(again).error, 'rest_cooldown');
-    assert.equal(json(again).next_rest_at_ms, first.next_rest_at_ms);
-    assert.ok(json(again).retry_after_ms > 0 && json(again).retry_after_ms <= SHORE_LEAVE_COOLDOWN_MS);
-    assert.equal(await credits(pilot), 88);
-    assert.equal((await row(crew.id)).morale, 50);
-
-    // A docking just now takes its leave, so a stay cannot stack on it; the refusal records nothing.
-    const shipBefore = await shipOf(pilot);
-    const fresh = dockedReceipt(pilot, { dockedEntityId: randomUUID() });
-    const soon = await rest(pilot, fresh);
-    assert.equal(soon.statusCode, 409, soon.body);
-    assert.equal(json(soon).error, 'rest_cooldown');
-    assert.equal(json(soon).next_rest_at_ms, fresh.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS);
+    assert.equal(json(again).next_rest_at_ms, body.next_rest_at_ms);
+    assert.ok(json(again).retry_after_ms > 0 && json(again).retry_after_ms <= INN_STAY_COOLDOWN_MS);
     assert.equal(await credits(pilot), 88);
     assert.equal((await row(crew.id)).morale, 50);
     assert.deepEqual(await shipOf(pilot), shipBefore);
-    assert.equal(await leaveAt(pilot, fresh.dockedEntityId), null);
+
+    // Another dock keeps its own timer: right after docking there, a night is sold again, up to the rested cap.
+    const elsewhere = dockedReceipt(pilot, { dockedEntityId: randomUUID(), dockedAtMs: receipt.dockedAtMs + 1_000 });
+    const there = await rest(pilot, elsewhere);
+    assert.equal(there.statusCode, 200, there.body);
+    assert.equal(json(there).docking.recovery, true);
+    assert.deepEqual(json(there).crew_morale.map((m) => [m.moraleBefore, m.morale, m.moraleGain]), [[65, 80, 15]]);
+    assert.equal(await credits(pilot), 76);
   });
 
-  test('the cooldown is per dock: a stay is allowed once it has run since the last leave there', async () => {
+  test('only paid stays start the inn\'s timer, and a docking\'s own leave keeps its cooldown', async () => {
     const pilot = await newPilot('RestLater');
-    await addCrew(pilot, { crewClass: 'PILOT', quirkId: NEUTRAL, morale: 20 });
+    const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: NEUTRAL, morale: 20 });
     await setCredits(pilot, 100);
     const receipt = dockedFor(pilot, 20);
-    assert.equal((await rest(pilot, receipt)).statusCode, 200);
+    const first = await rest(pilot, receipt);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal((await row(crew.id)).morale, 50);
+    // The paid stay's timer has run out, but the stay is still this dock's last leave.
     const ship = await shipOf(pilot);
     await app.prisma.crewShoreLeave.update({
       where: { spaceshipId_stationId: { spaceshipId: ship.id, stationId: receipt.dockedEntityId } },
-      data: { lastLeaveAtMs: BigInt(Date.now() - SHORE_LEAVE_COOLDOWN_MS) }
+      data: { lastInnStayAtMs: BigInt(Date.now() - INN_STAY_COOLDOWN_MS) }
     });
-    const later = await rest(pilot, dockedReceipt(pilot, { dockedEntityId: receipt.dockedEntityId, dockedAtMs: receipt.dockedAtMs }));
+    // Docking here again within the shore-leave cooldown gives no free leave; the stay is sold and gives its own.
+    const later = await rest(pilot, dockedReceipt(pilot, { dockedEntityId: receipt.dockedEntityId }));
     assert.equal(later.statusCode, 200, later.body);
+    assert.deepEqual([json(later).docking.applied, json(later).docking.recovery], [true, false]);
+    assert.deepEqual(json(later).crew_morale.map((m) => [m.moraleBefore, m.morale, m.moraleGain]), [[50, 65, 15]]);
     assert.equal(await credits(pilot), 76);
+    assert.equal(await stayAt(pilot, receipt.dockedEntityId), json(later).rested_at_ms);
+    assert.equal(await leaveAt(pilot, receipt.dockedEntityId), json(later).rested_at_ms);
   });
 
   test('the price follows the dock\'s signed wealth', async () => {
