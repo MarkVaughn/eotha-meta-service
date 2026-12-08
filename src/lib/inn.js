@@ -23,25 +23,31 @@ const UNKNOWN_WEALTH_STAY_CREDITS = Math.max(...Object.values(INN_STAY_CREDITS))
  */
 export const innStayCredits = (receipt) => INN_STAY_CREDITS[stationServices.wealth(receipt)] ?? UNKNOWN_WEALTH_STAY_CREDITS;
 
+// How long after a paid stay the next one at the same dock is refused: the length of the shore-leave cooldown, but run
+// from paid stays alone, so the free leave a docking gives never holds back a stay (Captain ruling, 2026-12-08).
+export const INN_STAY_COOLDOWN_MS = SHORE_LEAVE_COOLDOWN_MS;
+
 const leaveKey = (ship, receipt) => ({ spaceshipId_stationId: { spaceshipId: ship.id, stationId: receipt.dockedEntityId } });
 
 /**
- * `db` is the Prisma client or an open transaction. When the crew of `ship` may next take shore leave at the dock
- * `receipt` vouches for: SHORE_LEAVE_COOLDOWN_MS after the last leave there, the one a docking gave included, or 0
- * when none was taken there.
+ * `db` is the Prisma client or an open transaction. When the captain of `ship` may next pay for a stay at the dock
+ * `receipt` vouches for: INN_STAY_COOLDOWN_MS after the last paid stay there, or 0 when none was taken there. The
+ * shore leave a docking gives does not count, so a stay can be bought right after docking.
  */
-export async function nextLeaveAtMs(db, ship, receipt) {
+export async function nextStayAtMs(db, ship, receipt) {
   const previous = await db.crewShoreLeave.findUnique({ where: leaveKey(ship, receipt) });
-  return previous ? Number(previous.lastLeaveAtMs) + SHORE_LEAVE_COOLDOWN_MS : 0;
+  return previous?.lastInnStayAtMs != null ? Number(previous.lastInnStayAtMs) + INN_STAY_COOLDOWN_MS : 0;
 }
 
 /**
  * Inside the transaction that holds the pilot's lock (`ship` is lockActiveShip's result, its dock already recorded
- * with recordCrewDock), after `nextLeaveAtMs` allowed it: an inn stay's shore leave at `nowMs`. Every working member
- * aboard recovers the shore-leave gain the docking would give (shoreLeaveTerms), up to the rested cap; a resigned
- * member (morale 0) is not recovered by a stay, only by explicit shore leave. The leave is recorded at this dock, so
- * the cooldown runs again from now, and the flight fatigue counted since the last leave starts over. Returns the ship
- * as it now stands, the morale each member recovered and when the crew may next take leave here.
+ * with recordCrewDock), after `nextStayAtMs` allowed it: an inn stay's shore leave at `nowMs`. Every working member
+ * aboard recovers the shore-leave gain the docking would give (shoreLeaveTerms), up to the rested cap, on top of any
+ * the docking itself just gave; a resigned member (morale 0) is not recovered by a stay, only by explicit shore leave.
+ * The stay is recorded at this dock, so the inn's cooldown runs again from now; it is also this dock's last leave, so
+ * a docking here within SHORE_LEAVE_COOLDOWN_MS gives no further free leave, and the flight fatigue counted since the
+ * last leave starts over. Returns the ship as it now stands, the morale each member recovered and when the captain
+ * may next stay here.
  */
 export async function restCrew(tx, ship, receipt, nowMs) {
   const crew = ship.crew;
@@ -63,10 +69,10 @@ export async function restCrew(tx, ship, receipt, nowMs) {
   const at = BigInt(nowMs);
   await tx.crewShoreLeave.upsert({
     where: leaveKey(ship, receipt),
-    create: { spaceshipId: ship.id, stationId: receipt.dockedEntityId, lastLeaveAtMs: at },
-    update: { lastLeaveAtMs: at }
+    create: { spaceshipId: ship.id, stationId: receipt.dockedEntityId, lastLeaveAtMs: at, lastInnStayAtMs: at },
+    update: { lastLeaveAtMs: at, lastInnStayAtMs: at }
   });
   const data = { flightMsSinceLeave: 0, lastLeaveStationId: receipt.dockedEntityId, lastLeaveAt: new Date(nowMs) };
   await tx.spaceship.update({ where: { id: ship.id }, data });
-  return { ship: { ...ship, ...data, crew: await activeCrewOf(tx, ship.id) }, moraleGains, nextLeaveAtMs: nowMs + SHORE_LEAVE_COOLDOWN_MS };
+  return { ship: { ...ship, ...data, crew: await activeCrewOf(tx, ship.id) }, moraleGains, nextStayAtMs: nowMs + INN_STAY_COOLDOWN_MS };
 }

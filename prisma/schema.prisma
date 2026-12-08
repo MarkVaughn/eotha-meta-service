@@ -272,6 +272,9 @@ model CrewShoreLeave {
   spaceship Spaceship @relation(fields: [spaceshipId], references: [id], onDelete: Cascade)
   stationId String
   lastLeaveAtMs BigInt
+  // The last paid inn stay here (POST /game/captain/rest), which alone starts the inn's cooldown; a docking's free
+  // leave does not. Null when the crew has not stayed the night at this dock.
+  lastInnStayAtMs BigInt?
 
   @@id([spaceshipId, stationId])
 }
