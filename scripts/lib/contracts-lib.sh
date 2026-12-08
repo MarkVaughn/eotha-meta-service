@@ -12,7 +12,7 @@ CONTRACTS_PENALTY_ENTRY="eotha/internal/v1/penalty_delivery.js"
 CONTRACTS_TERRITORY_ENTRY="eotha/internal/v1/territory.js"
 CONTRACTS_SHIP_STATE_ENTRY="eotha/internal/v1/ship_state.js"
 # DockedReceipt golden fixtures and ship state vectors in eotha-contracts testdata/, vendored byte for byte under tests/fixtures/contracts/.
-CONTRACTS_GOLDEN_FIXTURES="docked_receipt_v4_golden.json docked_receipt_body.schema.json ship_state_vectors.json"
+CONTRACTS_GOLDEN_FIXTURES="docked_receipt_v5_golden.json docked_receipt_body.schema.json ship_state_vectors.json"
 # The base price of every commodity, vendored byte for byte as src/lib/contracts/commodities.json.
 CONTRACTS_COMMODITIES="commodities.json"
 

@@ -27,6 +27,7 @@ import {
   quirkView,
   signingBonusCredits
 } from '../config/crew.js';
+import { ARRIVAL_ROOM_ID, CREW_ROOM_SOFT_CAP, CREW_ROOM_WEIGHTS, STATION_ROOM_IDS, placementContext } from '../config/crew-placement.js';
 import { UNAVAILABLE, boardingReasons } from './crew.js';
 
 const FIRST_NAMES = [
@@ -136,6 +137,57 @@ export function generateCrewBoard(stationId, nowMs, stationFactionId = '') {
   return { window, candidates };
 }
 
+// --- Placement: where on the station each candidate stands (presentation only) ---------------------------
+
+/**
+ * The room ids of the dock, from the `stationRooms` its verified docked receipt signs (LocationType numbers), in
+ * LocationType order. A number this service does not know is ignored, as the contract asks. The docking concourse is
+ * always included: every dock has one, and it is where everyone stands when the receipt names no room (an empty list).
+ */
+export function stationRoomIds(stationRooms = []) {
+  const present = new Set([ARRIVAL_ROOM_ID]);
+  for (const room of stationRooms) {
+    if (Number.isInteger(room) && room >= 1 && room <= STATION_ROOM_IDS.length) present.add(STATION_ROOM_IDS[room - 1]);
+  }
+  return STATION_ROOM_IDS.filter((id) => present.has(id));
+}
+
+// SHA256(candidateSeed || tag): a seed of its own for each placement facet, so placement never moves a roll the
+// candidate itself is made of.
+const facetSeed = (candidateSeed_, tag) => createHash('sha256').update(candidateSeed_).update(tag).digest();
+
+/**
+ * Where each of `candidates` (a board of `stationId` in the window `windowIndex`, in slot order) stands on a dock with
+ * the rooms `roomIds` (see `stationRoomIds`): `{ locationId, placementContext, joinReasonSeed }` per candidate, in the
+ * same order. Each candidate draws a room by its class's weights over the rooms present, from
+ * SHA256(candidateSeed || "location_placement_v1"); a room already holding CREW_ROOM_SOFT_CAP earlier candidates is
+ * left out of the draw while a room it has a weight for still has space, otherwise the candidate goes to the
+ * least-crowded room (its likeliest, then the first, on a tie). Pure in the station, the window and the rooms, and
+ * placed over the whole board, so every pilot sees each candidate in the same room whoever they have hired.
+ * `joinReasonSeed` is SHA256(candidateSeed || "join_reason_v1") as hex, a stable seed for why the candidate wants to
+ * join.
+ */
+export function placeCrewBoard(stationId, windowIndex, candidates, roomIds) {
+  const crowd = new Map(roomIds.map((id) => [id, 0]));
+  return candidates.map((candidate) => {
+    const seed = candidateSeed(stationId, windowIndex, candidate.slotIndex);
+    const weights = CREW_ROOM_WEIGHTS[candidate.crewClass] ?? {};
+    const open = roomIds.filter((id) => (weights[id] ?? 0) > 0 && crowd.get(id) < CREW_ROOM_SOFT_CAP);
+    let locationId;
+    if (open.length > 0) {
+      locationId = pick(facetSeed(seed, 'location_placement_v1'), 'room', open.map((id) => [id, weights[id]]), open.reduce((sum, id) => sum + weights[id], 0));
+    } else {
+      locationId = [...roomIds].sort((a, b) => crowd.get(a) - crowd.get(b) || (weights[b] ?? 0) - (weights[a] ?? 0))[0];
+    }
+    crowd.set(locationId, crowd.get(locationId) + 1);
+    return {
+      locationId,
+      placementContext: placementContext(locationId, candidate.crewClass, candidate.rank),
+      joinReasonSeed: facetSeed(seed, 'join_reason_v1').toString('hex')
+    };
+  });
+}
+
 /**
  * Every reason `candidate` cannot be hired right now, as `{ code, label, ...details }`, in the order
  * the board lists them. `ctx` is the pilot's side: `{ ship, credits, standings, stationFactionId }`,
@@ -170,13 +222,21 @@ export function unavailableReasons(candidate, { ship, credits, standings, statio
   return [...reasons, ...boardingReasons(ship, candidate.crewClass)];
 }
 
-/** The card the board shows for `candidate`: the person, the quirk in full, the terms and whether the pilot can hire. */
-export function candidateView(candidate, ctx) {
+/**
+ * The card the board shows for `candidate`: the person, the quirk in full, the terms, whether the pilot can hire and,
+ * when `placement` (a `placeCrewBoard` entry) is given, where on the station the candidate stands.
+ */
+export function candidateView(candidate, ctx, placement) {
   const reasons = unavailableReasons(candidate, ctx);
   const baseWageShareBp = CREW_WAGE_SHARE_BP[candidate.rank];
   return {
     slotIndex: candidate.slotIndex,
     candidateId: candidate.candidateId,
+    ...(placement && {
+      locationId: placement.locationId,
+      placementContext: placement.placementContext,
+      joinReasonSeed: placement.joinReasonSeed
+    }),
     name: candidate.name,
     crewClass: candidate.crewClass,
     rank: candidate.rank,

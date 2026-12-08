@@ -2,12 +2,12 @@ import { verify } from 'node:crypto';
 import { DOCKED_RECEIPT_MAX_SKEW_MS, DOCKED_RECEIPT_TTL_MS } from '../config/docking.js';
 import { H3_PATTERN } from '../config/patterns.js';
 
-export const DOCKED_RECEIPT_DOMAIN = Buffer.from('EOTHA_DOCKED_RECEIPT_V4', 'utf8'); // 23 bytes
+export const DOCKED_RECEIPT_DOMAIN = Buffer.from('EOTHA_DOCKED_RECEIPT_V5', 'utf8'); // 23 bytes
 
 // The governing faction a receipt may sign: a faction key, or '' for an independent system. `independent`
-// is never a value. There is one signing layout, V4, and no fallback: a V1 receipt (no faction), a V2 receipt
-// (no outfitting catalog, which could otherwise read as "stocks everything") or a V3 receipt (no dock profile) has a
-// different domain, so its signature never verifies here.
+// is never a value. There is one signing layout, V5, and no fallback: a V1 receipt (no faction), a V2 receipt
+// (no outfitting catalog, which could otherwise read as "stocks everything"), a V3 receipt (no dock profile) or a V4
+// receipt (no room list) has a different domain, so its signature never verifies here.
 export const CONTROLLING_FACTION_IDS = Object.freeze(['', 'alpha', 'beta', 'gamma']);
 
 // The wire form of a UUID: lowercase and hyphenated. The signed bytes are the raw 16, so no other
@@ -59,13 +59,26 @@ function hasCanonicalCatalog({ outfittingStock, stockedQualityMask, artisanMaxTi
   return true;
 }
 
+// Whether `receipt`'s room list is in the one form the engine signs: LocationType numbers, each a u32, strictly
+// ascending (so none repeats) and none UNSPECIFIED (0). A number this service does not know is allowed: it is signed
+// like any other, and `stationRooms` ignores it.
+function hasCanonicalRooms({ stationRooms }) {
+  if (!Array.isArray(stationRooms)) return false;
+  let previous = 0;
+  for (const room of stationRooms) {
+    if (!isU32(room) || room <= previous) return false;
+    previous = room;
+  }
+  return true;
+}
+
 // Mirrors eotha-rtse `docked_receipt_signing_payload` and the vector in eotha-contracts
 // `scripts/check-docked-receipt-vector.js`. `receipt` carries { pilotId, dockedEntityId (lowercase
 // hyphenated UUID), systemH3, dockedAtMs, issuedAtMs, nonce (base64, 16 bytes),
 // controllingFactionId ('' or a faction key), outfittingStock ([{ componentType, maxTier }] as enum numbers,
 // strictly ascending), stockedQualityMask, artisanMaxTier, dockClass, dockableKind, wealth, securityLevel (enum
-// numbers) }. Throws on a malformed id, nonce, catalog or dock profile; `verifyDockedReceipt` is the caller that never
-// does.
+// numbers), stationRooms (LocationType numbers, strictly ascending) }. Throws on a malformed id, nonce, catalog, dock
+// profile or room list; `verifyDockedReceipt` is the caller that never does.
 export function canonicalDockedReceiptPayload(receipt) {
   const entityId = Buffer.from(receipt.dockedEntityId.replaceAll('-', ''), 'hex');
   const nonce = Buffer.from(receipt.nonce, 'base64');
@@ -73,6 +86,7 @@ export function canonicalDockedReceiptPayload(receipt) {
   if (nonce.length !== 16) throw new Error('nonce must be 16 bytes.');
   if (!hasCanonicalCatalog(receipt)) throw new Error('outfitting catalog must be strictly ascending by component type, tiers of at least 1, quality bit 0 clear.');
   if (!DOCK_PROFILE_FIELDS.every((field) => isU32(receipt[field]))) throw new Error('dock profile values must be u32 enum numbers.');
+  if (!hasCanonicalRooms(receipt)) throw new Error('station rooms must be strictly ascending u32 LocationType numbers, none 0.');
   return Buffer.concat([
     DOCKED_RECEIPT_DOMAIN,
     lenPrefixed(receipt.pilotId),
@@ -86,7 +100,9 @@ export function canonicalDockedReceiptPayload(receipt) {
     ...receipt.outfittingStock.map((entry) => Buffer.concat([u32(entry.componentType), u32(entry.maxTier)])),
     u32(receipt.stockedQualityMask),
     u32(receipt.artisanMaxTier),
-    ...DOCK_PROFILE_FIELDS.map((field) => u32(receipt[field]))
+    ...DOCK_PROFILE_FIELDS.map((field) => u32(receipt[field])),
+    u32(receipt.stationRooms.length),
+    ...receipt.stationRooms.map(u32)
   ]);
 }
 
@@ -119,13 +135,16 @@ const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const u32Schema = { type: 'integer', minimum: 0, maximum: 0xffffffff };
 // The most entries a catalog can hold is one per component type, so a larger list is never a real receipt.
 const MAX_OUTFITTING_STOCK_ENTRIES = 32;
+// The contract sets no room count, and a room number this service does not know is still signed, so this leaves room
+// for many more rooms than LocationType names today while bounding what a body can make the verifier hash.
+const MAX_STATION_ROOMS = 64;
 
 // The `dockedReceipt` of a request body.
 export const dockedReceiptSchema = {
   type: 'object',
   required: [
     'pilotId', 'dockedEntityId', 'systemH3', 'dockedAtMs', 'issuedAtMs', 'nonce', 'controllingFactionId',
-    'outfittingStock', 'stockedQualityMask', 'artisanMaxTier', ...DOCK_PROFILE_FIELDS, 'signature'
+    'outfittingStock', 'stockedQualityMask', 'artisanMaxTier', ...DOCK_PROFILE_FIELDS, 'stationRooms', 'signature'
   ],
   properties: {
     pilotId: { type: 'string', minLength: 1, maxLength: 256 },
@@ -154,6 +173,9 @@ export const dockedReceiptSchema = {
     dockableKind: u32Schema,
     wealth: u32Schema,
     securityLevel: u32Schema,
+    // The dock's rooms (V5): LocationType enum numbers, never their names, strictly ascending; [] when the engine names
+    // no rooms. 0 (UNSPECIFIED) is never signed.
+    stationRooms: { type: 'array', maxItems: MAX_STATION_ROOMS, items: { type: 'integer', minimum: 1, maximum: 0xffffffff } },
     signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN }
   }
 };

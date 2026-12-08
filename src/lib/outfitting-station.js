@@ -36,7 +36,7 @@ export const stationServices = {
     : DockableKind.DOCKABLE_KIND_UNSPECIFIED),
   /**
    * Whether a service that needs a dock kind (the infirmary, the lander stock) refuses a dock whose kind is unknown.
-   * On: V4 receipts carry the kind, so an unknown dock qualifies for nothing that depends on it.
+   * On: receipts carry the kind (since V4), so an unknown dock qualifies for nothing that depends on it.
    */
   requireKnownDockableKind: true,
   /**
