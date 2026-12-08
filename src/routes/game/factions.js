@@ -1,6 +1,6 @@
 import { effectiveMorale, withFlyingColors } from '../../config/crew.js';
 import { moraleBand } from '../../config/crew-morale.js';
-import { FACTION_IDS, FLYING_COLORS_MIN_REP } from '../../config/factions.js';
+import { FACTION_IDS, FLYING_COLORS_MIN_REP, rivalFaction } from '../../config/factions.js';
 import { HAIL_INTENT_REQUEST_MINING_PERMIT, MINING_VIOLATION_MAX_FUTURE_SKEW_MS, miningPermitCost, standingTier } from '../../config/regulation.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
@@ -38,12 +38,14 @@ const renounceSchema = {
   }
 };
 
+// Exactly one proof of where the permit is bought (eotha-contracts MiningPermitRequest, a oneof): a hail from space or,
+// since 1.41.0, a docking. Neither or both is a schema 400.
 const permitSchema = {
   body: {
     type: 'object',
-    required: ['hailReceipt'],
     additionalProperties: false,
-    properties: { hailReceipt: hailReceiptSchema }
+    oneOf: [{ required: ['hailReceipt'] }, { required: ['dockedReceipt'] }],
+    properties: { hailReceipt: hailReceiptSchema, dockedReceipt: dockedReceiptSchema }
   }
 };
 
@@ -64,15 +66,17 @@ const MESSAGES = {
   hail_receipt_invalid: 'The hail receipt is not valid for this pilot.',
   hail_receipt_wrong_intent: 'The hail receipt was not issued for a mining permit.',
   hail_receipt_expired: 'The hail receipt has expired. Hail the station again and retry.',
+  docked_receipt_expired: 'The docked receipt has expired. Request a new one and retry.',
   permit_not_required: 'An independent system needs no mining permit.',
   permit_denied_hostile: 'The faction will not sell a mining permit to a pilot it holds hostile.',
+  permit_denied_enemy_colors: "The faction will not sell a mining permit to a pilot flying its rival's colors.",
   permit_unaffordable: 'Not enough credits for the mining permit.',
   mining_violation_invalid: 'The mining violation notice is not valid for this pilot.'
 };
 const STATUS = {
   insufficient_reputation: 403, not_paragon: 409, hail_receipt_invalid: 403, hail_receipt_wrong_intent: 403,
-  hail_receipt_expired: 403, permit_not_required: 409, permit_denied_hostile: 403, permit_unaffordable: 402,
-  mining_violation_invalid: 403
+  hail_receipt_expired: 403, docked_receipt_invalid: 403, docked_receipt_expired: 403, permit_not_required: 409,
+  permit_denied_hostile: 403, permit_denied_enemy_colors: 403, permit_unaffordable: 402, mining_violation_invalid: 403
 };
 
 // `{ error: <code>, message, ...details }`, the shape the faction routes answer refusals with.
@@ -169,25 +173,45 @@ export default async function factionsRoutes(fastify) {
     return { permits: permits.map(permitView) };
   });
 
-  // Buys a 2 hour mining permit for the system a station's signed hail receipt names (the pilot hailed that
-  // station from space, within range, and the engine vouched for it). The price follows the pilot's standing with
-  // the faction governing the system, read under the pilot's lock rather than from the token. Each receipt is
-  // redeemed once (by its nonce, so also across the permit's expiry): a repeat of it is answered with its first
-  // result, uncharged, while a further receipt buys the permit again, renewing one that still runs to 2 hours from
-  // now. The station need not be docked at, but a station lockout there still refuses the pilot.
+  // Where a permit purchase is made, from its hail receipt: `{ stationId, systemH3, factionId, nonce }` (`nonce` in hex),
+  // or `{ failure: { code } }` when the receipt does not prove it. Stateless, so a refusal changes nothing.
+  function hailedPurchase(hailReceipt, playerId, nowMs) {
+    if (hailReceipt.pilotId !== playerId || !verifyHailReceipt(hailReceipt, fastify.claimKey.key)) return { failure: { code: 'hail_receipt_invalid' } };
+    if (hailReceipt.hailIntent !== HAIL_INTENT_REQUEST_MINING_PERMIT) return { failure: { code: 'hail_receipt_wrong_intent' } };
+    if (!isHailReceiptFresh(hailReceipt, nowMs)) return { failure: { code: 'hail_receipt_expired' } };
+    const { stationEntityId: stationId, systemH3, controllingFactionId: factionId, nonce } = hailReceipt;
+    return { stationId, systemH3, factionId, nonce: Buffer.from(nonce, 'base64').toString('hex') };
+  }
+
+  // The same from a docked receipt (eotha-contracts 1.41.0): the dock is the station and its system and governing
+  // faction are the permit's. Its nonce makes each receipt unique, so it keys the redemption as a hail receipt's does.
+  function dockedPurchase(dockedReceipt, request, nowMs) {
+    const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+    if (refused) return { failure: { code: refused.code } };
+    const { dockedEntityId: stationId, systemH3, controllingFactionId: factionId, nonce } = dockedReceipt;
+    return { stationId, systemH3, factionId, nonce: Buffer.from(nonce, 'base64').toString('hex') };
+  }
+
+  // Buys a 2 hour mining permit for the system of the station a signed receipt names: a hail receipt (the pilot hailed
+  // that station from space, within range) or a docked receipt (the pilot is docked there, and buys it at the
+  // dock's official building or concourse terminal; rooms are presentation and gate nothing here). The engine vouches
+  // for either; the price and term are the same. The price follows the pilot's standing with the faction governing
+  // the system, read under the pilot's lock rather than from the token. The refusals are the ones a hail meets,
+  // checked from this service's own records: Hostile standing or worse, flying the colors of that faction's rival, or
+  // a station lockout there. Each receipt is redeemed once (by its nonce, so also across the permit's expiry): a
+  // repeat of it is answered with its first result, uncharged, while a further receipt buys the permit again,
+  // renewing one that still runs to 2 hours from now.
   fastify.post('/factions/mining-permit', { schema: permitSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
-    const { hailReceipt } = request.body;
+    const { hailReceipt, dockedReceipt } = request.body;
     const nowMs = Date.now();
     const fail = (code, details) => reply.code(STATUS[code]).send(refusal({ code, ...details }));
 
-    if (hailReceipt.pilotId !== playerId || !verifyHailReceipt(hailReceipt, fastify.claimKey.key)) return fail('hail_receipt_invalid');
-    if (hailReceipt.hailIntent !== HAIL_INTENT_REQUEST_MINING_PERMIT) return fail('hail_receipt_wrong_intent');
-    if (!isHailReceiptFresh(hailReceipt, nowMs)) return fail('hail_receipt_expired');
-    const lockout = await stationLockoutRefusal(prisma, playerId, hailReceipt.stationEntityId, nowMs);
+    const purchase = hailReceipt ? hailedPurchase(hailReceipt, playerId, nowMs) : dockedPurchase(dockedReceipt, request, nowMs);
+    if (purchase.failure) return fail(purchase.failure.code);
+    const lockout = await stationLockoutRefusal(prisma, playerId, purchase.stationId, nowMs);
     if (lockout) return reply.code(403).send(lockout);
-    const { systemH3, controllingFactionId: factionId } = hailReceipt;
-    const nonce = Buffer.from(hailReceipt.nonce, 'base64').toString('hex');
+    const { systemH3, factionId, nonce } = purchase;
     if (!factionId) return fail('permit_not_required', { system_h3: systemH3 });
 
     const outcome = await prisma.$transaction(async (tx) => {
@@ -195,8 +219,12 @@ export default async function factionsRoutes(fastify) {
       const redeemed = await redeemedMiningPermit(tx, playerId, nonce);
       if (redeemed) return { ship, permit: redeemed, cost: 0, replayed: true };
       const standing = ship.factions[factionId];
-      const cost = miningPermitCost(standing, factionId, ship.factions.active_colors);
+      const activeColors = ship.factions.active_colors;
+      const cost = miningPermitCost(standing, factionId, activeColors);
       if (cost === null) return { refused: { code: 'permit_denied_hostile', faction_id: factionId, standing, tier: standingTier(standing) } };
+      if (activeColors != null && activeColors === rivalFaction(factionId)) {
+        return { refused: { code: 'permit_denied_enemy_colors', faction_id: factionId, active_colors: activeColors } };
+      }
       if (cost > 0) {
         const { count } = await tx.player.updateMany({ where: { id: playerId, credits: { gte: cost } }, data: { credits: { decrement: cost } } });
         if (count !== 1) {

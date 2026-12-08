@@ -107,7 +107,8 @@ export const DOMESTIC_ORE_MAX_REPUTATION_PER_SALE = 6;
 // therefore always costs more than buying the permit up front.
 export const AMNESTY_PERMIT_MULTIPLIER = 2;
 export const AMNESTY_SURCHARGE_BP = 1000;
-// A pilot the faction will not sell a permit (Hostile, Nemesis) pays the dearest permit's price.
+// A pilot whose standing is denied a permit (Hostile, Nemesis) pays the dearest permit's price. Flying the rival's
+// colors, though it refuses a permit, does not raise the amnesty fee.
 export const AMNESTY_DENIED_TIER_COST = MINING_PERMIT_COSTS.UNFRIENDLY;
 
 /** The fee the amnesty asks of a pilot at `standing` flying `activeColors` before the proceeds cap, in credits. */

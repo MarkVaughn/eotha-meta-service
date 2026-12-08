@@ -415,8 +415,8 @@ model SystemMiningPermit {
   @@index([playerId, expiresAt])
 }
 
-// A station hail receipt redeemed for a mining permit, once per nonce, so a repeat of the receipt answers with
-// this permit (`expiresAt` as granted) and charges nothing, and a spent receipt cannot buy another permit.
+// A station hail receipt or a docked receipt redeemed for a mining permit, once per nonce, so a repeat of the receipt
+// answers with this permit (`expiresAt` as granted) and charges nothing, and a spent receipt cannot buy another permit.
 model MiningPermitRedemption {
   id        String   @id @default(uuid()) @db.Uuid
   playerId  String   @db.Uuid

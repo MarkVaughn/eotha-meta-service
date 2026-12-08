@@ -2,7 +2,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
 import { app, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, signedOffer } from './helpers.js';
-import { clampStandingsWithCaps, withColorsBonus } from '../src/config/factions.js';
+import { clampStandingsWithCaps, rivalFaction, withColorsBonus } from '../src/config/factions.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 
 const F5_EMPTY = { mining_permits: {}, active_lockouts: [], customs_flagged_until_ms: 0 };
@@ -50,6 +50,12 @@ async function settleMission(pilot, factionId, reputation) {
   const active = await hold(pilot, factionId, reputation);
   return call(pilot, 'POST', '/game/missions/complete', { claim: signedClaim(pilot, active) });
 }
+
+describe('rivalFaction', () => {
+  test('alpha and beta are each other\'s rival; gamma and the independents have none', () => {
+    assert.deepEqual(['alpha', 'beta', 'gamma', 'independent', '', null].map(rivalFaction), ['beta', 'alpha', null, null, null, null]);
+  });
+});
 
 describe('faction standing caps (clampStandingsWithCaps)', () => {
   test('bounds every standing to [-1000, 1000]', () => {

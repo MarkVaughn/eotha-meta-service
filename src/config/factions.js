@@ -12,6 +12,12 @@ export const RIVALS = Object.freeze([Object.freeze(['alpha', 'beta'])]);
 export const RIVAL_CAP_THRESHOLD = 450;
 export const RIVAL_CAP = 449;
 
+/** The rival of `factionId`, or null (gamma and the independents have none). */
+export function rivalFaction(factionId) {
+  const pair = RIVALS.find((rivals) => rivals.includes(factionId));
+  return pair ? pair.find((id) => id !== factionId) : null;
+}
+
 // Single Paragon: at most one faction at PARAGON_THRESHOLD or above; while one is, the others are
 // capped at NON_PARAGON_CAP_WHEN_PARAGON_ACTIVE.
 export const PARAGON_THRESHOLD = 800;
