@@ -81,7 +81,7 @@ export const CLEARANCE_BANDS = Object.freeze(Object.entries(CLEARANCES).map(([na
 
 // Flying Colors (500+ with the faction whose colors the pilot flies) count as Paragon at that faction's docks.
 export const FLYING_COLORS_CLEARANCE_STANDING = 500;
-// The Syndicate backchannel opens only at low-security docks (security < 0.40; src/lib/outfitting-station.js).
+// The Syndicate backchannel opens only at low-security docks (signed LOW or NULL; src/lib/outfitting-station.js).
 export const SYNDICATE_TAP = 'INTEL_CLEARANCE_SYNDICATE_TAP';
 export const ACCESS_REFUSED = 'INTEL_CLEARANCE_ACCESS_REFUSED';
 export const PROBATIONARY = 'INTEL_CLEARANCE_PROBATIONARY';

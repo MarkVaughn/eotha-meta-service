@@ -2,12 +2,12 @@ import { verify } from 'node:crypto';
 import { DOCKED_RECEIPT_MAX_SKEW_MS, DOCKED_RECEIPT_TTL_MS } from '../config/docking.js';
 import { H3_PATTERN } from '../config/patterns.js';
 
-export const DOCKED_RECEIPT_DOMAIN = Buffer.from('EOTHA_DOCKED_RECEIPT_V3', 'utf8'); // 23 bytes
+export const DOCKED_RECEIPT_DOMAIN = Buffer.from('EOTHA_DOCKED_RECEIPT_V4', 'utf8'); // 23 bytes
 
 // The governing faction a receipt may sign: a faction key, or '' for an independent system. `independent`
-// is never a value. There is one signing layout, V3, and no fallback: a V1 receipt (no faction) or a V2 receipt
-// (no outfitting catalog, which could otherwise read as "stocks everything") has a different domain, so its
-// signature never verifies here.
+// is never a value. There is one signing layout, V4, and no fallback: a V1 receipt (no faction), a V2 receipt
+// (no outfitting catalog, which could otherwise read as "stocks everything") or a V3 receipt (no dock profile) has a
+// different domain, so its signature never verifies here.
 export const CONTROLLING_FACTION_IDS = Object.freeze(['', 'alpha', 'beta', 'gamma']);
 
 // The wire form of a UUID: lowercase and hyphenated. The signed bytes are the raw 16, so no other
@@ -36,12 +36,18 @@ function u32(value) {
   return buf;
 }
 
+// The dock profile V4 signs after the catalog, in signing order: each an enum number (eotha-contracts DockClass,
+// DockableKind, Wealth, SecurityLevel) signed as a u32. 0 (UNSPECIFIED) is a valid signed value, and so is a number
+// this service does not know; `stationServices` reads either as unknown.
+const DOCK_PROFILE_FIELDS = Object.freeze(['dockClass', 'dockableKind', 'wealth', 'securityLevel']);
+
+const isU32 = (n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+
 // Whether `receipt`'s catalog is in the one form the engine signs: entries strictly ascending by component type
 // (so none repeats), none UNSPECIFIED (0) or of tier 0, and bit 0 (UNSPECIFIED) of the quality mask clear. Every
 // number is a u32. A catalog in any other form has no valid signature, so refusing it also keeps the signed
 // bytes from depending on how the client ordered the list.
 function hasCanonicalCatalog({ outfittingStock, stockedQualityMask, artisanMaxTier }) {
-  const isU32 = (n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
   if (!Array.isArray(outfittingStock) || !isU32(stockedQualityMask) || !isU32(artisanMaxTier)) return false;
   if (stockedQualityMask & 1) return false;
   let previous = 0;
@@ -57,14 +63,16 @@ function hasCanonicalCatalog({ outfittingStock, stockedQualityMask, artisanMaxTi
 // `scripts/check-docked-receipt-vector.js`. `receipt` carries { pilotId, dockedEntityId (lowercase
 // hyphenated UUID), systemH3, dockedAtMs, issuedAtMs, nonce (base64, 16 bytes),
 // controllingFactionId ('' or a faction key), outfittingStock ([{ componentType, maxTier }] as enum numbers,
-// strictly ascending), stockedQualityMask, artisanMaxTier }. Throws on a malformed id, nonce or catalog;
-// `verifyDockedReceipt` is the caller that never does.
+// strictly ascending), stockedQualityMask, artisanMaxTier, dockClass, dockableKind, wealth, securityLevel (enum
+// numbers) }. Throws on a malformed id, nonce, catalog or dock profile; `verifyDockedReceipt` is the caller that never
+// does.
 export function canonicalDockedReceiptPayload(receipt) {
   const entityId = Buffer.from(receipt.dockedEntityId.replaceAll('-', ''), 'hex');
   const nonce = Buffer.from(receipt.nonce, 'base64');
   if (entityId.length !== 16) throw new Error('dockedEntityId must be a 16-byte UUID.');
   if (nonce.length !== 16) throw new Error('nonce must be 16 bytes.');
   if (!hasCanonicalCatalog(receipt)) throw new Error('outfitting catalog must be strictly ascending by component type, tiers of at least 1, quality bit 0 clear.');
+  if (!DOCK_PROFILE_FIELDS.every((field) => isU32(receipt[field]))) throw new Error('dock profile values must be u32 enum numbers.');
   return Buffer.concat([
     DOCKED_RECEIPT_DOMAIN,
     lenPrefixed(receipt.pilotId),
@@ -77,7 +85,8 @@ export function canonicalDockedReceiptPayload(receipt) {
     u32(receipt.outfittingStock.length),
     ...receipt.outfittingStock.map((entry) => Buffer.concat([u32(entry.componentType), u32(entry.maxTier)])),
     u32(receipt.stockedQualityMask),
-    u32(receipt.artisanMaxTier)
+    u32(receipt.artisanMaxTier),
+    ...DOCK_PROFILE_FIELDS.map((field) => u32(receipt[field]))
   ]);
 }
 
@@ -116,7 +125,7 @@ export const dockedReceiptSchema = {
   type: 'object',
   required: [
     'pilotId', 'dockedEntityId', 'systemH3', 'dockedAtMs', 'issuedAtMs', 'nonce', 'controllingFactionId',
-    'outfittingStock', 'stockedQualityMask', 'artisanMaxTier', 'signature'
+    'outfittingStock', 'stockedQualityMask', 'artisanMaxTier', ...DOCK_PROFILE_FIELDS, 'signature'
   ],
   properties: {
     pilotId: { type: 'string', minLength: 1, maxLength: 256 },
@@ -139,6 +148,12 @@ export const dockedReceiptSchema = {
     },
     stockedQualityMask: u32Schema,
     artisanMaxTier: u32Schema,
+    // The dock profile (V4): DockClass, DockableKind, Wealth and SecurityLevel enum numbers, never their names; 0 is
+    // UNSPECIFIED (unknown).
+    dockClass: u32Schema,
+    dockableKind: u32Schema,
+    wealth: u32Schema,
+    securityLevel: u32Schema,
     signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN }
   }
 };

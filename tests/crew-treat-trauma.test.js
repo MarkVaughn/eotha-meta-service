@@ -143,27 +143,29 @@ describe('POST /game/crew/treat-trauma', () => {
       } finally { dock.mock.restore(); }
     });
 
-    test('an unknown dock kind is allowed by default, as receipts do not carry the kind yet', async () => {
+    test('the kind the receipt signs decides: a MINING dock refuses, a COLONY dock treats', async () => {
       const { pilot, patient } = await setup('NOVICE', 1000);
-      const res = await treat(pilot, patient);
-      assert.equal(res.statusCode, 200, res.body);
+      const atDock = (dockableKind) => treat(pilot, patient, { dockedReceipt: dockedReceipt(pilot, { dockableKind }) });
+      const refused = await atDock(DockableKind.DOCKABLE_KIND_MINING);
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(json(refused).error, 'station_has_no_infirmary');
+      assert.equal(await credits(pilot), 1000);
+      assert.notEqual((await row(patient.id)).traumaUntil, null);
+      const treated = await atDock(DockableKind.DOCKABLE_KIND_COLONY);
+      assert.equal(treated.statusCode, 200, treated.body);
       assert.equal(await credits(pilot), 750);
     });
 
-    test('with requireKnownDockableKind an unknown dock refuses, while a colony still treats', async () => {
-      const strict = mock.property(stationServices, 'requireKnownDockableKind', true);
-      try {
-        const { pilot, patient } = await setup('NOVICE', 1000);
-        const refused = await treat(pilot, patient);
-        assert.equal(refused.statusCode, 409);
+    test('a dock whose receipt signs no known kind refuses, since kinds are required', async () => {
+      assert.equal(stationServices.requireKnownDockableKind, true);
+      const { pilot, patient } = await setup('NOVICE', 1000);
+      for (const dockableKind of [DockableKind.DOCKABLE_KIND_UNSPECIFIED, 99]) {
+        const refused = await treat(pilot, patient, { dockedReceipt: dockedReceipt(pilot, { dockableKind }) });
+        assert.equal(refused.statusCode, 409, refused.body);
         assert.equal(json(refused).error, 'station_has_no_infirmary');
-        assert.equal(await credits(pilot), 1000);
-        assert.notEqual((await row(patient.id)).traumaUntil, null);
-        const dock = atKind(DockableKind.DOCKABLE_KIND_TRADING);
-        try {
-          assert.equal((await treat(pilot, patient)).statusCode, 200);
-        } finally { dock.mock.restore(); }
-      } finally { strict.mock.restore(); }
+      }
+      assert.equal(await credits(pilot), 1000);
+      assert.notEqual((await row(patient.id)).traumaUntil, null);
     });
 
     test('not docked: no receipt, an expired or foreign receipt, or the wrong station', async () => {

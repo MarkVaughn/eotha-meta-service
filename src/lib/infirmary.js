@@ -8,8 +8,8 @@ const INFIRMARY_KINDS = Object.freeze([DockableKind.DOCKABLE_KIND_COLONY, Dockab
 
 /**
  * Whether the dock the docked `receipt` vouches for has an infirmary: a colony, research or trading dock. A dock
- * of known kind that is none of those (a mining outpost) has none. A dock of unknown kind qualifies unless
- * `stationServices.requireKnownDockableKind` is set (receipts do not carry the kind yet).
+ * of known kind that is none of those (a mining outpost) has none. A dock of unknown kind (the receipt signs
+ * UNSPECIFIED) qualifies only while `stationServices.requireKnownDockableKind` is off; it is on, so it does not.
  */
 export function hasInfirmary(receipt) {
   const kind = stationServices.dockableKind(receipt);
