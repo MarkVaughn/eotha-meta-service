@@ -73,9 +73,6 @@ const isWealthyFreePort = (receipt, kind) => kind === DockableKind.DOCKABLE_KIND
   && !receipt.controllingFactionId
   && stationServices.wealth(receipt) === Wealth.WEALTH_THRIVING;
 
-/** Whether the dock is the mercenary guild's shipyard, which sells Basic and Artisan work only (no Cheap grade). */
-const isGuildShipyard = (kind) => kind === DockableKind.DOCKABLE_KIND_SHIPYARD;
-
 /**
  * What the dock the docked `receipt` vouches for stocks in landers: `{ known, maxTier, artisan, cheap }`. A dock of
  * unknown kind has no profile: it stocks everything (the lander's own ceiling and every grade) unless
@@ -84,14 +81,14 @@ const isGuildShipyard = (kind) => kind === DockableKind.DOCKABLE_KIND_SHIPYARD;
  */
 export function landerStock(receipt) {
   const kind = stationServices.dockableKind(receipt);
-  const maxTier = Math.max(LANDER_MAX_TIER_BY_KIND[kind] ?? 0, stationServices.isMajorShipyard(receipt) ? LANDER_SHIPYARD_MAX_TIER : 0);
+  const majorShipyard = stationServices.isMajorShipyard(receipt);
+  const maxTier = Math.max(LANDER_MAX_TIER_BY_KIND[kind] ?? 0, majorShipyard ? LANDER_SHIPYARD_MAX_TIER : 0);
   if (maxTier === 0 && kind === DockableKind.DOCKABLE_KIND_UNSPECIFIED) {
     return stationServices.requireKnownDockableKind
       ? { known: false, maxTier: 0, artisan: false, cheap: false }
       : { known: false, maxTier: LANDER_SHIPYARD_MAX_TIER, artisan: true, cheap: true };
   }
-  const guildShipyard = isGuildShipyard(kind);
-  return { known: true, maxTier, artisan: guildShipyard || isWealthyFreePort(receipt, kind), cheap: !guildShipyard };
+  return { known: true, maxTier, artisan: majorShipyard || isWealthyFreePort(receipt, kind), cheap: !majorShipyard };
 }
 
 /**

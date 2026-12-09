@@ -94,7 +94,7 @@ describe('lander stock profile', () => {
     }
   });
 
-  test('tier ceilings by kind: mining and research 2, trading 1, colony 3; a major shipyard 3', () => {
+  test('tier ceilings by kind: mining and research 2, trading 1, colony 3; a major shipyard 3 with its own grades', () => {
     const ceilings = { MINING: 2, RESEARCH: 2, TRADING: 1, COLONY: 3 };
     for (const [name, kind] of Object.entries(KINDS)) {
       stub(stationServices, 'dockableKind', () => kind);
@@ -103,7 +103,7 @@ describe('lander stock profile', () => {
     for (const kind of [KINDS.MINING, KINDS.RESEARCH, KINDS.TRADING]) {
       stub(stationServices, 'dockableKind', () => kind);
       stub(stationServices, 'isMajorShipyard', () => true);
-      assert.equal(landerStock({ controllingFactionId: '' }).maxTier, 3);
+      assert.deepEqual(landerStock({ controllingFactionId: '' }), { known: true, maxTier: 3, artisan: true, cheap: false });
     }
   });
 });
@@ -139,12 +139,13 @@ describe('POST /ship/upgrade for LANDER by station kind', () => {
     }
   }
 
-  test('a major shipyard of a lower-ceiling kind fits tier 3', async () => {
+  test('a major shipyard of a lower-ceiling kind fits an Artisan tier 3 lander', async () => {
     station({ kind: KINDS.MINING, wealth: Wealth.WEALTH_COMFORTABLE, shipyard: true });
     const pilot = await richPilot();
-    const res = await buy(pilot, 3);
+    const res = await buy(pilot, 3, 'ARTISAN');
     assert.equal(res.statusCode, 200, res.body);
     assert.equal((await lander(pilot)).tier, 3);
+    assert.equal((await lander(pilot)).quality, 'ARTISAN');
   });
 
   test('a signed guild shipyard fits an Artisan tier 3 lander and refuses a Cheap one without charging', async () => {
