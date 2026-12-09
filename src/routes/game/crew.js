@@ -12,7 +12,7 @@ import {
 } from '../../config/crew.js';
 import { moraleAfterCappedGain, moraleBand, promotionRefusal, promotionTerms, restedMoraleCap } from '../../config/crew-morale.js';
 import { UUID_PATTERN } from '../../config/patterns.js';
-import { candidateView, findCandidate, generateCrewBoard, placeCrewBoard, stationRoomIds, unavailableReasons } from '../../lib/crew-generator.js';
+import { candidateView, crewBoardProfile, findCandidate, generateCrewBoard, placeCrewBoard, stationRoomIds, unavailableReasons } from '../../lib/crew-generator.js';
 import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, removeCrew, standbyCrewOf } from '../../lib/crew.js';
 import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
@@ -197,7 +197,8 @@ export default async function crewRoutes(fastify) {
   });
 
   // The docked station's candidates this window, each with whether this pilot can hire them. The
-  // station's governing faction comes from the verified docked receipt, which names the station too, so
+  // station's governing faction and its kind of board (the guild shipyard's leans to Engineers and Gunners, see
+  // crewBoardProfile) come from the verified docked receipt, which names the station too, so
   // the board is the same for every pilot and cannot be rerolled by refreshing; only what stops a pilot
   // hiring is their own. Only a candidate already on this pilot's roster is left out, so the others keep
   // their places and the board may show fewer than four. Each candidate also names the room of the station they stand
@@ -208,7 +209,7 @@ export default async function crewRoutes(fastify) {
     if (!stationId) return reply;
     const stationFactionId = request.body.dockedReceipt.controllingFactionId;
     const nowMs = Date.now();
-    const { window, candidates } = generateCrewBoard(stationId, nowMs, stationFactionId);
+    const { window, candidates } = generateCrewBoard(stationId, nowMs, stationFactionId, crewBoardProfile(request.body.dockedReceipt));
     const placements = placeCrewBoard(stationId, window.index, candidates, stationRoomIds(request.body.dockedReceipt.stationRooms));
     const ctx = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -236,7 +237,8 @@ export default async function crewRoutes(fastify) {
   fastify.post('/crew/hire', { schema: hireSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const stationId = await dockedStation(request, reply);
     if (!stationId) return reply;
-    const candidate = findCandidate(stationId, request.body.candidateId, Date.now(), request.body.dockedReceipt.controllingFactionId);
+    const { dockedReceipt } = request.body;
+    const candidate = findCandidate(stationId, request.body.candidateId, Date.now(), dockedReceipt.controllingFactionId, crewBoardProfile(dockedReceipt));
     if (!candidate) return reply.code(404).send(refusal({ code: 'candidate_not_found' }));
 
     const outcome = await prisma.$transaction(async (tx) => {

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import {
   AVERAGE_CREW_LUCK,
   CREW_BOARD_OFFER_COUNT,
+  CREW_BOARD_PROFILE,
   CREW_BOARD_WINDOW_MS,
   CREW_CLASS_IDS,
   CREW_LOYALTY_ALPHA_ORIGIN,
@@ -14,6 +15,11 @@ import {
   CREW_LUCK_DEVIATION,
   CREW_REP_REQ_SCORE,
   CREW_WAGE_SHARE_BP,
+  GUILD_YARD_CLASS_WEIGHTS,
+  GUILD_YARD_HUB_CLASS_WEIGHTS,
+  GUILD_YARD_HUB_RANK_WEIGHTS,
+  GUILD_YARD_SPECIALIST_CLASSES,
+  GUILD_YARD_SPECIALIST_RANK_WEIGHTS,
   HOME_FACTION_WEIGHTS,
   HUB_RANK_WEIGHTS,
   HUB_SLOT_INDEX,
@@ -29,6 +35,7 @@ import {
 } from '../config/crew.js';
 import { ARRIVAL_ROOM_ID, CREW_ROOM_SOFT_CAP, CREW_ROOM_WEIGHTS, STATION_ROOM_IDS, placementContext } from '../config/crew-placement.js';
 import { UNAVAILABLE, boardingReasons } from './crew.js';
+import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
 
 const FIRST_NAMES = [
   'Kaelen', 'Talia', 'Orin', 'Mira', 'Dax', 'Seren', 'Joss', 'Ilya', 'Nadia', 'Teodor', 'Vesna', 'Rook',
@@ -110,19 +117,41 @@ export const rollLuck = (seed) =>
   AVERAGE_CREW_LUCK + roll(seed, 'luck_up', CREW_LUCK_DEVIATION + 1) - roll(seed, 'luck_down', CREW_LUCK_DEVIATION + 1);
 
 /**
+ * The kind of hiring board (CREW_BOARD_PROFILE) the dock a verified docked `receipt` vouches for offers: GUILD_YARD at the
+ * mercenary guild's shipyard, the dock whose receipt signs `DOCKABLE_KIND_SHIPYARD`, and STANDARD everywhere else. It
+ * follows the signed kind, a fixed property of the station, so a station's board and its hires always agree.
+ */
+export const crewBoardProfile = (receipt) => (receipt?.dockableKind === DockableKind.DOCKABLE_KIND_SHIPYARD
+  ? CREW_BOARD_PROFILE.GUILD_YARD
+  : CREW_BOARD_PROFILE.STANDARD);
+
+// The class and rank of the candidate seeded by `seed` in `slotIndex` of a board of kind `boardProfile`. The STANDARD
+// board draws them as it always has (class uniform), so no existing board changes; an unknown kind is STANDARD.
+function classAndRank(seed, slotIndex, boardProfile) {
+  const hub = slotIndex === HUB_SLOT_INDEX;
+  if (boardProfile !== CREW_BOARD_PROFILE.GUILD_YARD) {
+    return { crewClass: CREW_CLASS_IDS[roll(seed, 'class', CREW_CLASS_IDS.length)], rank: pick(seed, 'rank', hub ? HUB_RANK_WEIGHTS : STANDARD_RANK_WEIGHTS) };
+  }
+  if (hub) return { crewClass: pick(seed, 'class', GUILD_YARD_HUB_CLASS_WEIGHTS), rank: pick(seed, 'rank', GUILD_YARD_HUB_RANK_WEIGHTS) };
+  const crewClass = pick(seed, 'class', GUILD_YARD_CLASS_WEIGHTS);
+  const ranks = GUILD_YARD_SPECIALIST_CLASSES.includes(crewClass) ? GUILD_YARD_SPECIALIST_RANK_WEIGHTS : STANDARD_RANK_WEIGHTS;
+  return { crewClass, rank: pick(seed, 'rank', ranks) };
+}
+
+/**
  * The candidate of `slotIndex` on `stationId`'s board in the window `windowIndex`, at a station governed
  * by `stationFactionId` (the faction its docked receipt signs, `''` when independent), which seeds the
- * candidate's loyalty. The engine derives that faction from the station's system cell, so it is a fixed
- * property of the station: the candidate is the same on every board and on the hire.
+ * candidate's loyalty, and offering a board of kind `boardProfile` (see `crewBoardProfile`), which sets the odds of
+ * the candidate's class and rank. The engine derives that faction from the station's system cell and signs the dock's
+ * kind, so both are fixed properties of the station: the candidate is the same on every board and on the hire.
  */
-export function generateCandidate(stationId, windowIndex, slotIndex, stationFactionId = '') {
+export function generateCandidate(stationId, windowIndex, slotIndex, stationFactionId = '', boardProfile = CREW_BOARD_PROFILE.STANDARD) {
   const seed = candidateSeed(stationId, windowIndex, slotIndex);
   return {
     slotIndex,
     candidateId: `cand-${slotIndex}-${seed.toString('hex').slice(0, 8)}`,
     name: `${FIRST_NAMES[roll(seed, 'first', FIRST_NAMES.length)]} ${LAST_NAMES[roll(seed, 'last', LAST_NAMES.length)]}`,
-    crewClass: CREW_CLASS_IDS[roll(seed, 'class', CREW_CLASS_IDS.length)],
-    rank: pick(seed, 'rank', slotIndex === HUB_SLOT_INDEX ? HUB_RANK_WEIGHTS : STANDARD_RANK_WEIGHTS),
+    ...classAndRank(seed, slotIndex, boardProfile),
     homeFactionId: pick(seed, 'faction', HOME_FACTION_WEIGHTS),
     quirkId: pick(seed, 'quirk', QUIRK_TABLE),
     loyalty: rollLoyalty(seed, stationFactionId),
@@ -130,10 +159,13 @@ export function generateCandidate(stationId, windowIndex, slotIndex, stationFact
   };
 }
 
-/** `stationId`'s candidates (of a station governed by `stationFactionId`) in the window `nowMs` falls in, and that window. */
-export function generateCrewBoard(stationId, nowMs, stationFactionId = '') {
+/**
+ * `stationId`'s candidates (of a station governed by `stationFactionId`, offering a board of kind `boardProfile`) in the
+ * window `nowMs` falls in, and that window.
+ */
+export function generateCrewBoard(stationId, nowMs, stationFactionId = '', boardProfile = CREW_BOARD_PROFILE.STANDARD) {
   const window = crewBoardWindow(nowMs);
-  const candidates = Array.from({ length: CREW_BOARD_OFFER_COUNT }, (_, slot) => generateCandidate(stationId, window.index, slot, stationFactionId));
+  const candidates = Array.from({ length: CREW_BOARD_OFFER_COUNT }, (_, slot) => generateCandidate(stationId, window.index, slot, stationFactionId, boardProfile));
   return { window, candidates };
 }
 
@@ -253,6 +285,9 @@ export function candidateView(candidate, ctx, placement) {
   };
 }
 
-/** The candidate with `candidateId` on `stationId`'s board (at a station governed by `stationFactionId`) at `nowMs`, or undefined once its window has passed. */
-export const findCandidate = (stationId, candidateId, nowMs, stationFactionId = '') =>
-  generateCrewBoard(stationId, nowMs, stationFactionId).candidates.find((candidate) => candidate.candidateId === candidateId);
+/**
+ * The candidate with `candidateId` on `stationId`'s board (at a station governed by `stationFactionId`, offering a board
+ * of kind `boardProfile`) at `nowMs`, or undefined once its window has passed.
+ */
+export const findCandidate = (stationId, candidateId, nowMs, stationFactionId = '', boardProfile = CREW_BOARD_PROFILE.STANDARD) =>
+  generateCrewBoard(stationId, nowMs, stationFactionId, boardProfile).candidates.find((candidate) => candidate.candidateId === candidateId);
