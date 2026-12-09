@@ -151,8 +151,8 @@ export default async function shipRoutes(fastify, opts) {
     }
 
     // A dock sells only what its signed catalog stocks: the component type, up to its tier, in a grade it carries.
-    // Landers are outside the engine's catalog: a dock fits them only up to its own tier ceiling, and only a
-    // wealthy free port stocks Artisan ones.
+    // Landers are outside the engine's catalog: a dock fits them only up to its own tier ceiling, only a
+    // wealthy free port or the guild shipyard stocks Artisan ones, and the guild shipyard stocks no Cheap ones.
     const stocked = componentType === 'LANDER'
       ? landerStockRefusal(dockedReceipt, { targetTier, qualityGrade })
       : upgradeStockRefusal(dockedReceipt, { componentType, targetTier, qualityGrade });

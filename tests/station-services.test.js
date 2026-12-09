@@ -7,11 +7,11 @@ import { stationServices } from '../src/lib/outfitting-station.js';
 // engine signs as UNSPECIFIED, or a number this service does not know, is unknown and grants nothing.
 describe('stationServices reads the signed dock profile', () => {
   test('dockableKind is the signed kind, and UNSPECIFIED for an unknown number', () => {
-    for (const kind of ['RESEARCH', 'MINING', 'TRADING', 'COLONY']) {
+    for (const kind of ['RESEARCH', 'MINING', 'TRADING', 'COLONY', 'SHIPYARD']) {
       const signed = DockableKind[`DOCKABLE_KIND_${kind}`];
       assert.equal(stationServices.dockableKind({ dockableKind: signed }), signed, kind);
     }
-    for (const unknown of [DockableKind.DOCKABLE_KIND_UNSPECIFIED, 5, 99, -1, undefined]) {
+    for (const unknown of [DockableKind.DOCKABLE_KIND_UNSPECIFIED, 6, 99, -1, undefined]) {
       assert.equal(stationServices.dockableKind({ dockableKind: unknown }), DockableKind.DOCKABLE_KIND_UNSPECIFIED, `${unknown}`);
     }
   });
@@ -34,8 +34,16 @@ describe('stationServices reads the signed dock profile', () => {
     }
   });
 
-  test('kinds are required, and no dock is a major shipyard (V4 does not sign one)', () => {
+  test('kinds are required, and only the guild shipyard (signed SHIPYARD, 1.44.0) is a major shipyard', () => {
     assert.equal(stationServices.requireKnownDockableKind, true);
-    assert.equal(stationServices.isMajorShipyard({ dockableKind: DockableKind.DOCKABLE_KIND_COLONY, wealth: Wealth.WEALTH_THRIVING }), false);
+    assert.equal(DockableKind.DOCKABLE_KIND_SHIPYARD, 5);
+    assert.equal(stationServices.isMajorShipyard({ dockableKind: DockableKind.DOCKABLE_KIND_SHIPYARD, wealth: Wealth.WEALTH_THRIVING }), true);
+    for (const kind of ['UNSPECIFIED', 'RESEARCH', 'MINING', 'TRADING', 'COLONY']) {
+      const dockableKind = DockableKind[`DOCKABLE_KIND_${kind}`];
+      assert.equal(stationServices.isMajorShipyard({ dockableKind, wealth: Wealth.WEALTH_THRIVING }), false, kind);
+    }
+    for (const unknown of [6, 99, undefined]) {
+      assert.equal(stationServices.isMajorShipyard({ dockableKind: unknown }), false, `${unknown}`);
+    }
   });
 });
