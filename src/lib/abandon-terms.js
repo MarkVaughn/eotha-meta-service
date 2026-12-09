@@ -26,8 +26,9 @@ const tableOf = (terms) => ({ reputation_change: terms.reputation, cooldown_ms: 
 
 // The `abandon_terms` of GET /missions/active: what giving up a mission costs, stated before the pilot confirms.
 // `by_type` is ABANDON_TERMS; `passage_away_from_origin` the passage exception; `hostage_penalty` what a disembark
-// later charges for hostages (HOSTAGE_*); and `missions`, for each held offer in `offers`, the terms resolved
-// for it at its origin and away from it, with the faction they are charged to (null when none).
+// later charges for hostages (HOSTAGE_*), nothing for a mission tied to no faction; and `missions`, for each held
+// offer in `offers`, the terms resolved for it at its origin and away from it, with the faction they are charged to
+// (null when none).
 export const abandonTermsBody = (offers) => ({
   by_type: Object.fromEntries(Object.entries(ABANDON_TERMS).map(([type, terms]) => [type, tableOf(terms)])),
   passage_away_from_origin: { outcome: outcomeName(true), ...tableOf(NO_TERMS) },
