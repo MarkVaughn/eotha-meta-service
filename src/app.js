@@ -9,6 +9,7 @@ import attestationPlugin from './plugins/attestation.js';
 import identityPlugin from './plugins/identity.js';
 import internalWorkloadPlugin from './plugins/internal-workload.js';
 import territoryPlugin from './plugins/territory.js';
+import dockedGatePlugin from './plugins/docked-gate.js';
 import authRoutes from './routes/auth/index.js';
 import jwksRoutes from './routes/jwks.js';
 import gameRoutes from './routes/game/index.js';
@@ -54,6 +55,8 @@ await fastify.register(intelPlugin);
 await fastify.register(attestationPlugin);
 await fastify.register(identityPlugin);
 await fastify.register(territoryPlugin);
+// Before any route: every route under /game and /ship must declare its docked class, or the server does not start.
+await fastify.register(dockedGatePlugin);
 
 // A `dockedReceipt` in any request body keeps the JSON types the contract fixes: the validator below would otherwise
 // coerce a numeric string timestamp to a number. Runs before validation, so a mismatch is the same 400 an invalid body gets.

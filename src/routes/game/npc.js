@@ -104,7 +104,7 @@ export default async function npcRoutes(fastify) {
 
   // A pirate's ransom: debited once per encounter, never partly, and only inside the receipt's payment window. A repeat
   // is answered with the same voucher whatever the time.
-  fastify.post('/npc/ransom', { schema: ransomSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/npc/ransom', { schema: ransomSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const receipt = request.body.ransomReceipt;
     if (receipt.pilotId !== playerId || !verifyRansomReceipt(receipt, fastify.claimKey.key)) {
@@ -251,7 +251,7 @@ export default async function npcRoutes(fastify) {
     return { ...body, token: await reissueToken(fastify, request, shipAttributes, ship.factions) };
   }
 
-  fastify.post('/npc/trade', { schema: tradeSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/npc/trade', { schema: tradeSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const record = tradeRecordOf(request.body.tradeRecord);
     if (record.pilotId !== request.user.sub || !verifyTradeRecord(record, fastify.claimKey.key)) {
       return send(reply, refusal(403, 'The trade record is not valid for this pilot.', 'npc_trade_record_invalid'));
@@ -264,7 +264,7 @@ export default async function npcRoutes(fastify) {
   // A repaired merchant's reward: its credits, less the crew's share, and the captain XP and standing derived from the
   // merchant's hull tier and colors, all once per nonce and once per rescue. A gift of trade goods pays no credits here:
   // the forced cargo manifest has already stored it, and it is sold at a station like any other lot.
-  fastify.post('/npc/rescue', { schema: rescueSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/npc/rescue', { schema: rescueSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const reward = request.body.rescueReward;
     if (reward.pilotId !== playerId || !verifyRescueReward(reward, fastify.claimKey.key)) {

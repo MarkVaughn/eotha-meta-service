@@ -76,9 +76,3 @@ export function signBerthPermit(voucherKey, row) {
     clearance_code: berthClearanceCode(fields.nonce)
   };
 }
-
-/**
- * Whether the engine can dock a pilot with the permit of this row: not one backfilled from a legacy `BerthPayment`,
- * which names no system (the engine refuses a permit for another system) and only covers the gate here.
- */
-export const isPresentablePermit = (row) => row.systemH3 !== '';

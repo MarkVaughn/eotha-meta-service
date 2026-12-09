@@ -16,7 +16,7 @@ import { SETTLEMENT } from '../../config/crew-morale.js';
 import { amnestyFee } from '../../config/regulation.js';
 import { deductCrewRevenueShare, oreSaleBonusCredits, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
@@ -37,6 +37,10 @@ const sellSchema = {
     properties: { saleRecord: saleRecordSchema, deferCrewPay: { type: 'boolean', default: false }, dockedReceipt: dockedReceiptSchema }
   }
 };
+
+// Selling is exempt from the docked gate: a pilot who cannot pay the guild shipyard's berth sells there to raise it.
+// A station lockout still refuses the sale, checked by the route itself.
+const SELL_EXEMPT = { docked: 'exempt', exemptBecause: 'a broke pilot sells cargo to recover, even at an unpaid berth' };
 
 // `dockedReceipt` is optional in the schema so that the route answers its absence with the coded 403.
 const clearExportSchema = {
@@ -63,11 +67,11 @@ export default async function cargoRoutes(fastify) {
   fastify.addHook('onRequest', fastify.authenticate);
 
   // The stored hold, for display while no engine session is connected.
-  fastify.get('/cargo', async (request) => holdView(await currentLease(prisma, request.user.sub)));
+  fastify.get('/cargo', { config: { docked: 'none' } }, async (request) => holdView(await currentLease(prisma, request.user.sub)));
 
   // Issues a new lease, which fences every earlier one, and a token carrying it: the engine loads
   // the hold from the token's `cargo` claim when a connection begins with it.
-  fastify.post('/cargo/lease', async (request) => {
+  fastify.post('/cargo/lease', { config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const { ship, lease } = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -90,7 +94,7 @@ export default async function cargoRoutes(fastify) {
 
   // A signed snapshot of the hold. Applied, it becomes the stored hold; a stale snapshot of the same
   // lineage changes nothing.
-  fastify.post('/cargo/manifest', { schema: manifestSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/cargo/manifest', { schema: manifestSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { manifest } = request.body;
     if (manifest.pilotId !== request.user.sub || !verifyCargoManifest(manifest, fastify.claimKey.key)) {
       return reply.code(403).send({ error: 'The cargo manifest is not valid for this pilot.', code: 'cargo_manifest_invalid' });
@@ -107,7 +111,7 @@ export default async function cargoRoutes(fastify) {
   // A signed sale: credits `totalCredits` (plus the active Quartermaster's bonus) less the crew's share
   // once, keyed by its nonce, and stores the remaining hold in the same transaction. A replay answers
   // with the first sale, its bonus and split and the current balance.
-  fastify.post('/cargo/sell', { schema: sellSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/cargo/sell', { schema: sellSchema, config: SELL_EXEMPT, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { saleRecord, deferCrewPay, dockedReceipt } = request.body;
     if (dockedReceipt) {
@@ -253,7 +257,7 @@ export default async function cargoRoutes(fastify) {
   // The cleared hold becomes a new lease, like POST /game/cargo/lease, and the answer carries the token with its
   // `cargo` claim: a lease that merely changed in place would be overwritten by the engine session's next record, which
   // still holds the ore uncleared. The client reconnects with the token, which fences the old session out.
-  fastify.post('/cargo/clear-export', { schema: clearExportSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/cargo/clear-export', { schema: clearExportSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { dockedReceipt } = request.body;
     if (!dockedReceipt) {
@@ -262,10 +266,8 @@ export default async function cargoRoutes(fastify) {
     const nowMs = Date.now();
     const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs, log: request.log });
     if (refused) return reply.code(403).send(refused);
-    const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, nowMs);
-    if (lockout) return reply.code(403).send(lockout);
-    const berth = await permitRefusal(prisma, playerId, dockedReceipt);
-    if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
+    const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
+    if (gated) return reply.code(gated[0]).send(gated[1]);
     const { systemH3, controllingFactionId: factionId } = dockedReceipt;
     if (!factionId) {
       return reply.code(409).send({ error: 'This station is in an independent system, which levies no export toll.', code: 'export_not_regulated' });

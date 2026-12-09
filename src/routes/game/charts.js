@@ -144,7 +144,9 @@ export default async function chartsRoutes(fastify) {
     return awardCaptainXp(tx, captain, xp, { traits });
   });
 
-  fastify.post('/charts/register-planet', { schema: registerPlanetSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  // Registering a chart and claiming a system are not docked services: they take no docked receipt, and the client
+  // posts them wherever a chart is sealed, so there is no docking to gate.
+  fastify.post('/charts/register-planet', { schema: registerPlanetSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { chartKey, surveyBytesBase64 } = request.body;
     const playerId = request.user.sub;
     if (chartKey.pilotId !== playerId) {
@@ -196,7 +198,7 @@ export default async function chartsRoutes(fastify) {
     return { registered: true, planetId: chartKey.planetId };
   });
 
-  fastify.post('/charts/claim-system', { schema: claimSystemSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/charts/claim-system', { schema: claimSystemSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { systemKey } = request.body;
     const playerId = request.user.sub;
     if (systemKey.pilotId !== playerId) {
@@ -229,7 +231,7 @@ export default async function chartsRoutes(fastify) {
     }
   });
 
-  fastify.get('/charts/inventory', async (request) => {
+  fastify.get('/charts/inventory', { config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const [planets, systems] = await Promise.all([
       prisma.planetChart.findMany({ where: { playerId }, orderBy: { discoveredAt: 'asc' } }),
@@ -238,7 +240,7 @@ export default async function chartsRoutes(fastify) {
     return { planetCharts: planets.map((c) => planetView(c)), systemCharts: systems.map(systemView) };
   });
 
-  fastify.get('/charts/query', { schema: querySchema }, async (request, reply) => {
+  fastify.get('/charts/query', { schema: querySchema, config: { docked: 'none' } }, async (request, reply) => {
     const { planetId, systemH3 } = request.query;
     const playerId = request.user.sub;
     if ((planetId === undefined) === (systemH3 === undefined)) {
@@ -263,7 +265,11 @@ export default async function chartsRoutes(fastify) {
     };
   });
 
-  fastify.post('/charts/sell', { schema: sellSchema }, async (request, reply) => {
+  // Exempt from the docked gate, as selling cargo is; a station lockout still refuses the sale.
+  fastify.post('/charts/sell', {
+    schema: sellSchema,
+    config: { docked: 'exempt', exemptBecause: 'a broke pilot sells charts to recover, even at an unpaid berth' }
+  }, async (request, reply) => {
     const { planetId, systemH3, deferCrewPay, dockedReceipt } = request.body;
     const playerId = request.user.sub;
     if (dockedReceipt) {

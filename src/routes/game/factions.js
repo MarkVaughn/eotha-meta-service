@@ -2,7 +2,7 @@ import { effectiveMorale, withFlyingColors } from '../../config/crew.js';
 import { moraleBand } from '../../config/crew-morale.js';
 import { FACTION_IDS, FLYING_COLORS_MIN_REP, rivalFaction } from '../../config/factions.js';
 import { HAIL_INTENT_REQUEST_MINING_PERMIT, MINING_VIOLATION_MAX_FUTURE_SKEW_MS, miningPermitCost, standingTier } from '../../config/regulation.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
@@ -87,9 +87,9 @@ export default async function factionsRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
-  // Stateless, so a refusal changes nothing: the engine vouches the pilot is docked right now. An
-  // expired receipt is answered like a missing one: either way the client must fetch a fresh one. The refusal is
-  // `[status, body]`, or null.
+  // Stateless, so a refusal changes nothing: the engine vouches the pilot is docked right now, and the docked gate (a
+  // station lockout, an unpaid guild shipyard berth) lets the dock do business with them. An expired receipt is
+  // answered like a missing one: either way the client must fetch a fresh one. The refusal is `[status, body]`, or null.
   async function receiptRefusal(request) {
     const { dockedReceipt } = request.body;
     if (!dockedReceipt) return [403, refusal({ code: 'docked_receipt_required' })];
@@ -100,10 +100,7 @@ export default async function factionsRoutes(fastify) {
       log: request.log
     });
     if (refused) return [403, refusal({ code: refused.code === 'docked_receipt_expired' ? 'docked_receipt_required' : refused.code })];
-    const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
-    if (lockout) return [403, lockout];
-    const berth = await permitRefusal(prisma, request.user.sub, dockedReceipt);
-    return berth ? [BERTH_UNPAID_STATUS, berth] : null;
+    return dockedGateRefusal(request, prisma, dockedReceipt);
   }
 
   const tokenFor = (request, ship, factions) =>
@@ -115,7 +112,7 @@ export default async function factionsRoutes(fastify) {
   // +10 morale and those who are not at -10 (withFlyingColors), applied on read, so the token's ship
   // attributes are signed from the shifted crew and stopping the colors lifts it. `crew_morale` lists
   // each member the colors shift.
-  fastify.post('/factions/colors', { schema: colorsSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/factions/colors', { schema: colorsSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const refused = await receiptRefusal(request);
     if (refused) return reply.code(refused[0]).send(refused[1]);
     const { factionId } = request.body;
@@ -151,7 +148,7 @@ export default async function factionsRoutes(fastify) {
 
   // Gives up Paragon standing with a faction: it drops to NON_PARAGON_CAP_WHEN_PARAGON_ACTIVE, so
   // another faction may reach Paragon. Logged as RENOUNCE_PARAGON in the ReputationLedger.
-  fastify.post('/factions/renounce-paragon', { schema: renounceSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/factions/renounce-paragon', { schema: renounceSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const refused = await receiptRefusal(request);
     if (refused) return reply.code(refused[0]).send(refused[1]);
     const factionId = request.body.currentParagonFactionId;
@@ -173,7 +170,7 @@ export default async function factionsRoutes(fastify) {
   });
 
   // The pilot's mining permits that still run.
-  fastify.get('/factions/mining-permits', async (request) => {
+  fastify.get('/factions/mining-permits', { config: { docked: 'none' } }, async (request) => {
     const permits = await activeMiningPermits(prisma, request.user.sub, Date.now());
     return { permits: permits.map(permitView) };
   });
@@ -206,7 +203,7 @@ export default async function factionsRoutes(fastify) {
   // a station lockout there. Each receipt is redeemed once (by its nonce, so also across the permit's expiry): a
   // repeat of it is answered with its first result, uncharged, while a further receipt buys the permit again,
   // renewing one that still runs to 2 hours from now.
-  fastify.post('/factions/mining-permit', { schema: permitSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/factions/mining-permit', { schema: permitSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { hailReceipt, dockedReceipt } = request.body;
     const nowMs = Date.now();
@@ -214,8 +211,11 @@ export default async function factionsRoutes(fastify) {
 
     const purchase = hailReceipt ? hailedPurchase(hailReceipt, playerId, nowMs) : dockedPurchase(dockedReceipt, request, nowMs);
     if (purchase.failure) return fail(purchase.failure.code);
-    const lockout = await stationLockoutRefusal(prisma, playerId, purchase.stationId, nowMs);
-    if (lockout) return reply.code(403).send(lockout);
+    // Bought while docked, the docked gate; hailed from space, the station's lockout alone.
+    const gated = dockedReceipt
+      ? await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs })
+      : await stationLockoutRefusal(prisma, playerId, purchase.stationId, nowMs).then((lockout) => lockout && [403, lockout]);
+    if (gated) return reply.code(gated[0]).send(gated[1]);
     const { systemH3, factionId, nonce } = purchase;
     if (!factionId) return fail('permit_not_required', { system_h3: systemH3 });
 
@@ -262,7 +262,7 @@ export default async function factionsRoutes(fastify) {
   // into the token's `factions.customs_flagged_*` so a reconnect cannot shed it. A late notice still settles once,
   // but cannot revive a citation whose signed hour has already elapsed; a replay changes nothing and answers with
   // the first result and the pilot's standings now.
-  fastify.post('/factions/mining-violation', { schema: violationSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/factions/mining-violation', { schema: violationSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { notice } = request.body;
     const nowMs = Date.now();

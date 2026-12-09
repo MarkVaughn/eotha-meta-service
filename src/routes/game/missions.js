@@ -26,7 +26,7 @@ import {
   dockedReceiptSchema
 } from '../../lib/docked-receipt.js';
 import { awardCaptainXp } from '../../lib/captain.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
+import { dockedGateNotApplicable, dockedGateRefusal } from '../../lib/docked-gate.js';
 import { activeLockouts, stationLockoutRefusal } from '../../lib/customs.js';
 import { customsSeizureSchema, verifyCustomsSeizure } from '../../lib/customs-seizure.js';
 import {
@@ -278,7 +278,7 @@ export default async function missionsRoutes(fastify) {
   const tokenFor = (request, ship, passengersAboard, factions = ship.factions) =>
     reissueToken(fastify, request, toLoadout(ship.id, ship.components, passengersAboard, ship.traits, ship.crew).ship_attributes, factions);
 
-  fastify.get('/missions/cooldown', { schema: cooldownSchema }, async (request) => {
+  fastify.get('/missions/cooldown', { schema: cooldownSchema, config: { docked: 'none' } }, async (request) => {
     const nowMs = Date.now();
     const cooldownMs = await cooldownRemainingMs(prisma, request.user.sub, request.query.originId, nowMs);
     // A station lockout shuts the station's board as a cooldown does, and is reported beside it.
@@ -291,9 +291,9 @@ export default async function missionsRoutes(fastify) {
 
   // The pilot's station lockouts (customs captures' and combat crimes') still running, by station: each refuses that
   // station's docking services and mission board (see POST /missions/seizure).
-  fastify.get('/missions/lockouts', async (request) => ({ lockouts: await activeLockouts(prisma, request.user.sub, Date.now()) }));
+  fastify.get('/missions/lockouts', { config: { docked: 'none' } }, async (request) => ({ lockouts: await activeLockouts(prisma, request.user.sub, Date.now()) }));
 
-  fastify.post('/missions/accept', { schema: acceptSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/missions/accept', { schema: acceptSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { offer, dockedReceipt } = request.body;
     const nowMs = Date.now();
@@ -331,10 +331,10 @@ export default async function missionsRoutes(fastify) {
       }
 
       // A station that has locked the pilot out offers it nothing, and the guild shipyard nothing until its berth is paid.
-      const lockout = await stationLockoutRefusal(prisma, playerId, offer.origin_station_id, nowMs);
-      if (lockout) return reply.code(403).send(lockout);
-      const berth = await permitRefusal(prisma, playerId, dockedReceipt);
-      if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
+      const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
+      if (gated) return reply.code(gated[0]).send(gated[1]);
+    } else {
+      dockedGateNotApplicable(request);
     }
 
     // Never earlier than the offer was made: the engine refuses the claim otherwise.
@@ -438,7 +438,7 @@ export default async function missionsRoutes(fastify) {
   });
 
   // `active` (the oldest mission) and `cancelled_mission` are kept for clients that hold one mission.
-  fastify.get('/missions/active', async (request) => {
+  fastify.get('/missions/active', { config: { docked: 'none' } }, async (request) => {
     const { missions, cancelled } = await loadActive(request);
     const standings = await standingsOf(prisma, request.user.sub);
     const body = {
@@ -463,17 +463,21 @@ export default async function missionsRoutes(fastify) {
   // anywhere else its passengers stay aboard as hostages, still in their berths and so blocking new
   // crew, at no cost and with no cooldown until POST /missions/disembark drops them. Either way the
   // crew whose quirk minds an abandon lose morale (recordCrewAbandonment).
-  fastify.post('/missions/abandon', { schema: abandonSchema }, async (request, reply) => {
+  fastify.post('/missions/abandon', { schema: abandonSchema, config: { docked: 'gated' } }, async (request, reply) => {
     const playerId = request.user.sub;
     const missionId = request.body?.missionId;
     const dockedReceipt = request.body?.dockedReceipt;
     const nowMs = Date.now();
 
-    // A receipt is checked before any transaction, so a refused one changes nothing.
+    // A receipt is checked before any transaction, so a refused one changes nothing. The docking is then held to the
+    // guild shipyard's berth like any docked service, though not to a station lockout: a locked-out pilot can still
+    // abandon a mission. Without a receipt the abandon is in flight.
     if (dockedReceipt) {
       if (!fastify.claimKey) return fastify.requireClaimKey(request, reply);
       const refusal = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs, log: request.log });
       if (refusal) return reply.code(403).send(refusal);
+      const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs, lockout: false });
+      if (gated) return reply.code(gated[0]).send(gated[1]);
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
@@ -560,7 +564,7 @@ export default async function missionsRoutes(fastify) {
   // step off (HOSTAGE_BASE_PENALTY) and the time penalty accrued since the abandon, and the berths free.
   // `result` is the contract's DisembarkResult; a refusal changes nothing.
   const disembarkFailure = (status, result, error, code) => fail(status, error, { result, ...(code && { code }) });
-  fastify.post('/missions/disembark', { schema: disembarkSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/missions/disembark', { schema: disembarkSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { missionId, dockedReceipt } = request.body;
     const nowMs = Date.now();
@@ -577,6 +581,9 @@ export default async function missionsRoutes(fastify) {
       const result = refusal.code === 'docked_receipt_expired' ? 'DISEMBARK_RESULT_RECEIPT_EXPIRED' : 'DISEMBARK_RESULT_RECEIPT_INVALID';
       return reply.code(403).send({ ...refusal, result });
     }
+    // A station that has locked the pilot out takes no hostages off them, and the guild shipyard none until its berth is paid.
+    const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
+    if (gated) return reply.code(gated[0]).send(gated[1]);
 
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -777,11 +784,15 @@ export default async function missionsRoutes(fastify) {
     }
   }
 
-  fastify.post('/missions/complete', { schema: completeSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/missions/complete', { schema: completeSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { claim, dockedReceipt } = request.body;
+    // A docking the claim is relayed from is held to the guild shipyard's berth like any docked service, though not to a
+    // station lockout: a locked-out pilot can still complete a mission. Without a receipt it is relayed from anywhere.
     if (dockedReceipt) {
       const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, nowMs: Date.now(), log: request.log });
       if (refused) return reply.code(403).send(refused);
+      const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { lockout: false });
+      if (gated) return reply.code(gated[0]).send(gated[1]);
     }
 
     // 1. The claim must be for the authenticated pilot's ship.
@@ -886,7 +897,7 @@ export default async function missionsRoutes(fastify) {
   // (applyCustomsSeizure) and answered with the same body again if replayed. The station lockout a capture
   // earns is enforced here (docking services, mission board) and, through the enforcement projection, by
   // the engine (hailing, auto-clearance, docking).
-  fastify.post('/missions/seizure', { schema: seizureSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/missions/seizure', { schema: seizureSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { claim } = request.body;
     if (request.user.sub !== claim.pilotId) {
       return reply.code(403).send({ error: 'Claim does not belong to the authenticated pilot.' });

@@ -14,8 +14,7 @@ import { moraleAfterCappedGain, moraleBand, promotionRefusal, promotionTerms, re
 import { UUID_PATTERN } from '../../config/patterns.js';
 import { candidateView, crewBoardProfile, findCandidate, generateCrewBoard, placeCrewBoard, stationRoomIds, unavailableReasons } from '../../lib/crew-generator.js';
 import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, removeCrew, standbyCrewOf } from '../../lib/crew.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
-import { stationLockoutRefusal } from '../../lib/customs.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
@@ -146,9 +145,9 @@ export default async function crewRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
-  // The station the receipt is for, or the reply that refuses it. Stateless, so it runs before any
-  // write. An expired receipt is answered like a missing one: either way the client must fetch a
-  // fresh one.
+  // The station the receipt is for, or the reply that refuses it, the docked gate's refusal (a station lockout, an
+  // unpaid guild shipyard berth) included. Stateless, so it runs before any write. An expired receipt is answered like
+  // a missing one: either way the client must fetch a fresh one.
   async function dockedStation(request, reply) {
     const { stationId, dockedReceipt } = request.body;
     if (!dockedReceipt) return void reply.code(403).send(refusal({ code: 'docked_receipt_required' }));
@@ -165,10 +164,8 @@ export default async function crewRoutes(fastify) {
     if (stationId !== undefined && stationId !== dockedReceipt.dockedEntityId) {
       return void reply.code(403).send(refusal({ code: 'docked_receipt_wrong_station' }));
     }
-    const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
-    if (lockout) return void reply.code(403).send(lockout);
-    const berth = await permitRefusal(prisma, request.user.sub, dockedReceipt);
-    if (berth) return void reply.code(BERTH_UNPAID_STATUS).send(berth);
+    const gated = await dockedGateRefusal(request, prisma, dockedReceipt);
+    if (gated) return void reply.code(gated[0]).send(gated[1]);
     return dockedReceipt.dockedEntityId;
   }
 
@@ -183,7 +180,7 @@ export default async function crewRoutes(fastify) {
   }
 
   // The pilot's roster and the limits the lounge shows.
-  fastify.get('/crew', async (request) => {
+  fastify.get('/crew', { config: { docked: 'none' } }, async (request) => {
     return prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
       const standby = await standbyCrewOf(tx, request.user.sub);
@@ -204,7 +201,7 @@ export default async function crewRoutes(fastify) {
   // their places and the board may show fewer than four. Each candidate also names the room of the station they stand
   // in (`locationId`), placed over the rooms the verified receipt signs and over the whole board, hired or not, so a
   // candidate stands in the same room for every pilot.
-  fastify.post('/crew/board', { schema: boardSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/board', { schema: boardSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const stationId = await dockedStation(request, reply);
     if (!stationId) return reply;
     const stationFactionId = request.body.dockedReceipt.controllingFactionId;
@@ -234,7 +231,7 @@ export default async function crewRoutes(fastify) {
 
   // Hires a candidate from the docked station's board: checks, signing bonus and the new crew member
   // commit together under the pilot's lock, so berths, the class slot and credits are never over-spent.
-  fastify.post('/crew/hire', { schema: hireSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/hire', { schema: hireSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const stationId = await dockedStation(request, reply);
     if (!stationId) return reply;
     const { dockedReceipt } = request.body;
@@ -301,7 +298,7 @@ export default async function crewRoutes(fastify) {
   const moraleCostBody = (effects) => (effects.length > 0 ? { crew_morale: effects } : {});
 
   // Lets a crew member go. The signing bonus is not refunded.
-  fastify.post('/crew/dismiss', { schema: crewActionSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/dismiss', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -320,7 +317,7 @@ export default async function crewRoutes(fastify) {
   });
 
   // Moves an active crew member to Harbor Standby for a fee: off the ship's berths, still on the roster.
-  fastify.post('/crew/standby', { schema: crewActionSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/standby', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -351,7 +348,7 @@ export default async function crewRoutes(fastify) {
 
   // Brings a crew member from Harbor Standby back aboard, subject to the same class, hull and berth
   // limits as a hire. No fee and no new signing bonus.
-  fastify.post('/crew/activate', { schema: crewActionSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/activate', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -373,7 +370,7 @@ export default async function crewRoutes(fastify) {
 
   // Configure an active Engineer's operation-only overdrive. Nothing purchases or mutates a stored
   // component tier; the next signed attributes use selected components one tier higher while Nominal.
-  fastify.post('/crew/jury-rig', { schema: juryRigSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/jury-rig', { schema: juryRigSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const { crewId, componentTypes, dockedReceipt } = request.body;
     const outcome = await prisma.$transaction(async (tx) => {
@@ -403,7 +400,7 @@ export default async function crewRoutes(fastify) {
 
   // Trains a crew member into the next rank at a station lounge: needs the Seniority XP for it and its
   // fee, and a morale that has not fallen to Mutinous. Their wage share steps up with the rank.
-  fastify.post('/crew/promote', { schema: crewActionSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/promote', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const playerId = request.user.sub;
     const outcome = await prisma.$transaction(async (tx) => {
@@ -433,7 +430,7 @@ export default async function crewRoutes(fastify) {
 
   // Pays a station infirmary to clear a crew member's expedition trauma at once and bring their morale up to
   // the nominal floor. The fee follows the patient's rank and is waived by an active Adept or Master Doctor.
-  fastify.post('/crew/treat-trauma', { schema: crewActionSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/treat-trauma', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     if (!hasInfirmary(request.body.dockedReceipt)) return reply.code(STATUS.station_has_no_infirmary).send(refusal({ code: 'station_has_no_infirmary' }));
     const playerId = request.user.sub;
@@ -460,7 +457,7 @@ export default async function crewRoutes(fastify) {
     return respondWithShip(request, ship, crew, { crew: viewIn({ id: memberId }, crew, ship.traits), credits, feeCredits });
   });
 
-  fastify.post('/crew/shore-leave', { schema: shoreLeaveSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/shore-leave', { schema: shoreLeaveSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -478,7 +475,7 @@ export default async function crewRoutes(fastify) {
   // them, from the pilot's credits. Each paid member's morale recovers MORALE_GAIN_PAY_ARREARS, up to
   // the rested cap. Working crew need no receipt; resigned crew need a new dock and twice back pay.
   // Bulk requests without that proof pay working members and explicitly list skipped resignations.
-  fastify.post('/crew/pay-arrears', { schema: payArrearsSchema }, async (request, reply) => {
+  fastify.post('/crew/pay-arrears', { schema: payArrearsSchema, config: { docked: 'gated' } }, async (request, reply) => {
     const playerId = request.user.sub;
     if (request.body.dockedReceipt) {
       if (!fastify.claimKey) return fastify.requireClaimKey(request, reply);

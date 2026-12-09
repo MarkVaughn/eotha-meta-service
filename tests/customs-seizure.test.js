@@ -738,7 +738,7 @@ describe('customs lockout scope', () => {
     }
   });
 
-  test('mission complete, abandon and disembark still work while locked out', async () => {
+  test('mission complete and abandon still work while locked out; disembarking hostages there does not', async () => {
     const pilot = await newPilot();
     const stationId = randomUUID();
     const offer = covert(pilot);
@@ -746,8 +746,12 @@ describe('customs lockout scope', () => {
     await lockOut(pilot, stationId);
     const receipt = () => dockedReceipt(pilot, { dockedEntityId: stationId });
 
+    // A hostage handover is a docked service like any other: the station that locked the pilot out takes none.
     const disembark = await call(pilot, 'POST', '/game/missions/disembark', { missionId: active.mission_id, dockedReceipt: receipt() });
-    assert.notEqual(json(disembark).code, 'station_locked_out', disembark.body);
+    assert.equal(disembark.statusCode, 403, disembark.body);
+    assert.equal(json(disembark).code, 'station_locked_out', disembark.body);
+    const elsewhere = await call(pilot, 'POST', '/game/missions/disembark', { missionId: active.mission_id, dockedReceipt: dockedReceipt(pilot) });
+    assert.notEqual(json(elsewhere).code, 'station_locked_out', elsewhere.body);
     const complete = await call(pilot, 'POST', '/game/missions/complete', {
       dockedReceipt: receipt(),
       claim: {

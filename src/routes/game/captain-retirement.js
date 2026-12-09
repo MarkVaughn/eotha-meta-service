@@ -12,8 +12,7 @@ import {
 } from '../../config/captain.js';
 import { ENGINEER_JURY_RIG_TYPES, QUIRKS, RANKS, engineerJuryRigSlots } from '../../config/crew.js';
 import { UUID_PATTERN } from '../../config/patterns.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
-import { stationLockoutRefusal } from '../../lib/customs.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { activeDoctrineIdsOf, captainView, effectIdsFor } from '../../lib/captain.js';
 import { activeCrewOf, holdsActiveMission, removeCrew } from '../../lib/crew.js';
@@ -136,8 +135,9 @@ export default async function captainRetirementRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
-  // The signed receipt, or the reply that refuses it. Stateless, so it runs before any write. An
-  // expired receipt is answered like a missing one: either way the client must fetch a fresh one.
+  // The signed receipt, or the reply that refuses it, the docked gate's refusal (a station lockout, an unpaid guild
+  // shipyard berth) included. Stateless, so it runs before any write. An expired receipt is answered like a missing
+  // one: either way the client must fetch a fresh one.
   async function dockedReceiptOf(request, reply) {
     const { stationId, dockedReceipt } = request.body;
     if (!dockedReceipt) return void reply.code(403).send(refusal({ code: 'docked_receipt_required' }));
@@ -154,10 +154,8 @@ export default async function captainRetirementRoutes(fastify) {
     if (stationId !== undefined && stationId !== dockedReceipt.dockedEntityId) {
       return void reply.code(403).send(refusal({ code: 'docked_receipt_wrong_station' }));
     }
-    const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
-    if (lockout) return void reply.code(403).send(lockout);
-    const berth = await permitRefusal(prisma, request.user.sub, dockedReceipt);
-    if (berth) return void reply.code(BERTH_UNPAID_STATUS).send(berth);
+    const gated = await dockedGateRefusal(request, prisma, dockedReceipt);
+    if (gated) return void reply.code(gated[0]).send(gated[1]);
     return dockedReceipt;
   }
 
@@ -172,7 +170,7 @@ export default async function captainRetirementRoutes(fastify) {
   }
 
   // The Hall of Command: every captain the pilot has retired, and the Legacy Doctrines they hold.
-  fastify.get('/captain/retired', async (request) => {
+  fastify.get('/captain/retired', { config: { docked: 'none' } }, async (request) => {
     return prisma.$transaction(async (tx) => {
       await lockActiveShip(tx, request.user);
       const rows = await retiredCaptainsOf(tx, request.user.sub);
@@ -189,7 +187,7 @@ export default async function captainRetirementRoutes(fastify) {
   // archive row, the successor, the crew leaving and the Legacy Doctrine commit together or not at all.
   // The docked receipt's nonce keys the retirement, so a retried request is answered with the retirement
   // it made instead of retiring the successor.
-  fastify.post('/captain/retire', { schema: retireSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/captain/retire', { schema: retireSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const receipt = await dockedReceiptOf(request, reply);
     if (!receipt) return reply;
     const { retirementTier, legacyDoctrineId, successorType, successorCrewId, successorName } = request.body;
@@ -331,7 +329,7 @@ export default async function captainRetirementRoutes(fastify) {
   // Chooses the Legacy Doctrine a retired captain's slot holds, if it has none yet, and switches that
   // doctrine on or off. At most MAX_ACTIVE_LEGACY_DOCTRINES are on; the signed attributes change with
   // them, so it needs a dock like a trait does.
-  fastify.post('/captain/doctrine', { schema: doctrineSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/captain/doctrine', { schema: doctrineSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const receipt = await dockedReceiptOf(request, reply);
     if (!receipt) return reply;
     const { retiredCaptainId, active, legacyDoctrineId } = request.body;
@@ -381,7 +379,7 @@ export default async function captainRetirementRoutes(fastify) {
   // engineerJuryRigSlots (a Master's 2) of the installed ENGINES, ENERGY, RADAR or SHIELDS, none at Tier 5,
   // each signed one tier higher (to Tier 5 at most) with no hull budget change. Like a trait it changes
   // the signed attributes, so it needs a dock.
-  fastify.post('/captain/jury-rig', { schema: juryRigSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/captain/jury-rig', { schema: juryRigSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const receipt = await dockedReceiptOf(request, reply);
     if (!receipt) return reply;
     const { componentTypes } = request.body;
