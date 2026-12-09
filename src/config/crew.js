@@ -270,6 +270,22 @@ export const CREW_CLASSES = Object.freeze({
 });
 export const CREW_CLASS_IDS = Object.freeze(Object.keys(CREW_CLASSES));
 
+// The kind of hiring board a dock offers (merc-shipyard design §4.5). Every dock offers the STANDARD board: classes
+// uniform, ranks by STANDARD_RANK_WEIGHTS and HUB_RANK_WEIGHTS. The mercenary guild's shipyard offers the GUILD_YARD
+// board, which leans to the specialists the guild trains (GUILD_YARD_SPECIALIST_CLASSES): a standard slot draws its class
+// from GUILD_YARD_CLASS_WEIGHTS and, for a specialist, its rank from GUILD_YARD_SPECIALIST_RANK_WEIGHTS (any other class
+// keeps STANDARD_RANK_WEIGHTS); the hub slot is always a specialist (GUILD_YARD_HUB_CLASS_WEIGHTS) ranked by
+// GUILD_YARD_HUB_RANK_WEIGHTS. That puts about one Master Engineer or Gunner on each 30-minute board
+// (3 x 0.46 x 0.30 + 0.60), against about 0.07 on a standard one.
+export const CREW_BOARD_PROFILE = Object.freeze({ STANDARD: 'STANDARD', GUILD_YARD: 'GUILD_YARD' });
+export const GUILD_YARD_SPECIALIST_CLASSES = Object.freeze(['ENGINEER', 'GUNNER']);
+// Class odds out of 1000 for a standard slot of the guild board: 230 each specialist, 60 each other class.
+export const GUILD_YARD_CLASS_WEIGHTS = Object.freeze(CREW_CLASS_IDS.map((id) =>
+  Object.freeze([id, GUILD_YARD_SPECIALIST_CLASSES.includes(id) ? 230 : 60])));
+export const GUILD_YARD_SPECIALIST_RANK_WEIGHTS = Object.freeze([['NOVICE', 300], ['ADEPT', 400], ['MASTER', 300]]);
+export const GUILD_YARD_HUB_CLASS_WEIGHTS = Object.freeze([['ENGINEER', 500], ['GUNNER', 500]]);
+export const GUILD_YARD_HUB_RANK_WEIGHTS = Object.freeze([['ADEPT', 400], ['MASTER', 600]]);
+
 // Quirks, Q01 to Q20. `weight` is the roll odds out of 1000 (they sum to 1000). `summary` is the whole
 // design effect, shown on the board before hiring. The numeric fields are the effects enforced today:
 // `wageBp` (added to the rank's share), `signingMult`, `startMorale` (added to the starting morale),
