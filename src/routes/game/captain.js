@@ -1,4 +1,5 @@
 import { TRAIT_IDS, traitUnlockRefusal } from '../../config/captain.js';
+import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { captainTraits, captainView } from '../../lib/captain.js';
@@ -80,7 +81,9 @@ export default async function captainRoutes(fastify) {
       return [403, refusal({ code: 'docked_receipt_wrong_station' })];
     }
     const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
-    return lockout ? [403, lockout] : null;
+    if (lockout) return [403, lockout];
+    const berth = await berthRefusal(prisma, request.user.sub, dockedReceipt);
+    return berth ? [BERTH_UNPAID_STATUS, berth] : null;
   }
 
   fastify.get('/captain', async (request) => {

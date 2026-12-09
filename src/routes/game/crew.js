@@ -14,6 +14,7 @@ import { moraleAfterCappedGain, moraleBand, promotionRefusal, promotionTerms, re
 import { UUID_PATTERN } from '../../config/patterns.js';
 import { candidateView, findCandidate, generateCrewBoard, placeCrewBoard, stationRoomIds, unavailableReasons } from '../../lib/crew-generator.js';
 import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, removeCrew, standbyCrewOf } from '../../lib/crew.js';
+import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { standingsOf } from '../../lib/reputation.js';
@@ -166,6 +167,8 @@ export default async function crewRoutes(fastify) {
     }
     const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
     if (lockout) return void reply.code(403).send(lockout);
+    const berth = await berthRefusal(prisma, request.user.sub, dockedReceipt);
+    if (berth) return void reply.code(BERTH_UNPAID_STATUS).send(berth);
     return dockedReceipt.dockedEntityId;
   }
 

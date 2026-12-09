@@ -16,6 +16,7 @@ import { SETTLEMENT } from '../../config/crew-morale.js';
 import { amnestyFee } from '../../config/regulation.js';
 import { deductCrewRevenueShare, oreSaleBonusCredits, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
@@ -263,6 +264,8 @@ export default async function cargoRoutes(fastify) {
     if (refused) return reply.code(403).send(refused);
     const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, nowMs);
     if (lockout) return reply.code(403).send(lockout);
+    const berth = await berthRefusal(prisma, playerId, dockedReceipt);
+    if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
     const { systemH3, controllingFactionId: factionId } = dockedReceipt;
     if (!factionId) {
       return reply.code(409).send({ error: 'This station is in an independent system, which levies no export toll.', code: 'export_not_regulated' });

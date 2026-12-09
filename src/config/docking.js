@@ -13,6 +13,15 @@ export const DOCKED_RECEIPT_MAX_SKEW_MS = 5_000;
 // matches the 15 minute window that roll is bucketed on (src/lib/crew-docking.js).
 export const UNDOCK_RECEIPT_TTL_MS = 900_000;
 
+// The guild shipyard's berth fee (merc-shipyard design §4.3): a dock whose docked receipt signs DOCKABLE_KIND_SHIPYARD
+// does no business with a pilot until they pay this once for the docking (POST /game/dock/berth). Selling cargo or
+// charts and undocking are never held back by it.
+export const BERTH_FEE_CREDITS = 500;
+
+// A paid berth also covers any docking at the same yard that begins no later than this long after the payment, so
+// undocking and docking again, or a reconnect, within the hour is not charged twice.
+export const BERTH_REDOCK_GRACE_MS = 3_600_000;
+
 // How far past the meta-service clock an undock receipt's `undockedAtMs` may be before it is refused. Matches
 // DOCKED_RECEIPT_MAX_SKEW_MS.
 export const UNDOCK_RECEIPT_MAX_SKEW_MS = 5_000;

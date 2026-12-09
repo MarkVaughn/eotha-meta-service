@@ -52,6 +52,7 @@ model Player {
   reputationLedger ReputationLedger[]
   customsSeizures CustomsSeizure[]
   stationLockouts StationLockout[]
+  berthPayments BerthPayment[]
   miningPermits SystemMiningPermit[]
   miningPermitRedemptions MiningPermitRedemption[]
   miningViolations MiningViolation[]
@@ -533,6 +534,22 @@ model StationLockout {
 
   @@unique([playerId, stationId])
   @@index([playerId, until])
+}
+
+// A guild shipyard berth fee the pilot paid (POST /game/dock/berth), one per docking: `dockedAtMs` is the engine-signed
+// time the docking it was paid for completed and `stationId` the yard (a lowercase hyphenated UUID). The payment
+// covers that docking and any later one at the same yard that completes within an hour of `paidAt` (src/lib/berth.js).
+model BerthPayment {
+  id         String   @id @default(uuid()) @db.Uuid
+  playerId   String   @db.Uuid
+  player     Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  stationId  String
+  dockedAtMs BigInt
+  feeCredits Int
+  paidAt     DateTime
+
+  @@unique([playerId, stationId, dockedAtMs])
+  @@index([playerId, stationId, paidAt])
 }
 
 // One row per cargo lease issued (POST /game/cargo/lease). The pilot's hold is `lots` of the highest
