@@ -7,7 +7,8 @@ const KNOWN_DOCKABLE_KINDS = Object.freeze([
   DockableKind.DOCKABLE_KIND_RESEARCH,
   DockableKind.DOCKABLE_KIND_MINING,
   DockableKind.DOCKABLE_KIND_TRADING,
-  DockableKind.DOCKABLE_KIND_COLONY
+  DockableKind.DOCKABLE_KIND_COLONY,
+  DockableKind.DOCKABLE_KIND_SHIPYARD
 ]);
 const KNOWN_WEALTHS = Object.freeze([
   Wealth.WEALTH_THRIVING,
@@ -45,16 +46,17 @@ export const stationServices = {
    */
   wealth: (receipt) => (KNOWN_WEALTHS.includes(receipt.wealth) ? receipt.wealth : Wealth.WEALTH_UNSPECIFIED),
   /**
-   * Whether the dock `receipt` vouches for is a major shipyard. Neither the receipt nor `DockableKind` says so, so no
-   * dock is one yet.
+   * Whether the dock `receipt` vouches for is a major shipyard: the mercenary guild's shipyard, which the engine signs
+   * as `DOCKABLE_KIND_SHIPYARD` (eotha-contracts 1.44.0). No other dock is one.
    */
-  isMajorShipyard: (receipt) => false // eslint-disable-line no-unused-vars
+  isMajorShipyard: (receipt) => stationServices.dockableKind(receipt) === DockableKind.DOCKABLE_KIND_SHIPYARD
 };
 
 // --- Planetary Lander stock (away-team plan T-M2-3) ------------------------------------------------------
 
 // The highest lander tier each kind of dock fits. The lander has three tiers, so 3 is the ceiling. A colony
-// (which includes a faction citadel) fits all three; a major shipyard of any kind does too.
+// (which includes a faction citadel) fits all three; a major shipyard does too. The guild shipyard has no entry here:
+// it is a major shipyard, so it fits tier 3 through `LANDER_SHIPYARD_MAX_TIER`.
 const LANDER_MAX_TIER_BY_KIND = Object.freeze({
   [DockableKind.DOCKABLE_KIND_MINING]: 2,
   [DockableKind.DOCKABLE_KIND_RESEARCH]: 2,
@@ -71,20 +73,25 @@ const isWealthyFreePort = (receipt, kind) => kind === DockableKind.DOCKABLE_KIND
   && !receipt.controllingFactionId
   && stationServices.wealth(receipt) === Wealth.WEALTH_THRIVING;
 
+/** Whether the dock is the mercenary guild's shipyard, which sells Basic and Artisan work only (no Cheap grade). */
+const isGuildShipyard = (kind) => kind === DockableKind.DOCKABLE_KIND_SHIPYARD;
+
 /**
- * What the dock the docked `receipt` vouches for stocks in landers: `{ known, maxTier, artisan }`. A dock of
+ * What the dock the docked `receipt` vouches for stocks in landers: `{ known, maxTier, artisan, cheap }`. A dock of
  * unknown kind has no profile: it stocks everything (the lander's own ceiling and every grade) unless
- * `stationServices.requireKnownDockableKind` is set, when it stocks nothing (`known: false`).
+ * `stationServices.requireKnownDockableKind` is set, when it stocks nothing (`known: false`). The guild shipyard
+ * stocks Artisan landers and no Cheap ones, the grades the engine signs for the rest of its catalog.
  */
 export function landerStock(receipt) {
   const kind = stationServices.dockableKind(receipt);
   const maxTier = Math.max(LANDER_MAX_TIER_BY_KIND[kind] ?? 0, stationServices.isMajorShipyard(receipt) ? LANDER_SHIPYARD_MAX_TIER : 0);
   if (maxTier === 0 && kind === DockableKind.DOCKABLE_KIND_UNSPECIFIED) {
     return stationServices.requireKnownDockableKind
-      ? { known: false, maxTier: 0, artisan: false }
-      : { known: false, maxTier: LANDER_SHIPYARD_MAX_TIER, artisan: true };
+      ? { known: false, maxTier: 0, artisan: false, cheap: false }
+      : { known: false, maxTier: LANDER_SHIPYARD_MAX_TIER, artisan: true, cheap: true };
   }
-  return { known: true, maxTier, artisan: isWealthyFreePort(receipt, kind) };
+  const guildShipyard = isGuildShipyard(kind);
+  return { known: true, maxTier, artisan: guildShipyard || isWealthyFreePort(receipt, kind), cheap: !guildShipyard };
 }
 
 /**
@@ -105,6 +112,9 @@ export function landerStockRefusal(receipt, { targetTier, qualityGrade }) {
   }
   if (qualityGrade === 'ARTISAN' && !stock.artisan) {
     return { error: 'This dock does not stock Artisan planetary landers.', code: 'lander_quality_not_stocked', qualityGrade };
+  }
+  if (qualityGrade === 'CHEAP' && !stock.cheap) {
+    return { error: 'This dock does not stock Cheap planetary landers.', code: 'lander_quality_not_stocked', qualityGrade };
   }
   return null;
 }

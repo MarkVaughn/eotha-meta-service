@@ -4,11 +4,16 @@ import { TRAUMA_FEE_WAIVER_MIN_RANK, TRAUMA_TREATED_MORALE_FLOOR, TRAUMA_TREATME
 import { stationServices } from './outfitting-station.js';
 
 // The docks with medical facilities. Mining outposts have none.
-const INFIRMARY_KINDS = Object.freeze([DockableKind.DOCKABLE_KIND_COLONY, DockableKind.DOCKABLE_KIND_RESEARCH, DockableKind.DOCKABLE_KIND_TRADING]);
+const INFIRMARY_KINDS = Object.freeze([
+  DockableKind.DOCKABLE_KIND_COLONY,
+  DockableKind.DOCKABLE_KIND_RESEARCH,
+  DockableKind.DOCKABLE_KIND_TRADING,
+  DockableKind.DOCKABLE_KIND_SHIPYARD
+]);
 
 /**
- * Whether the dock the docked `receipt` vouches for has an infirmary: a colony, research or trading dock. A dock
- * of known kind that is none of those (a mining outpost) has none. A dock of unknown kind (the receipt signs
+ * Whether the dock the docked `receipt` vouches for has an infirmary: a colony, research or trading dock, or the
+ * mercenary guild's shipyard. A dock of known kind that is none of those (a mining outpost) has none. A dock of unknown kind (the receipt signs
  * UNSPECIFIED) qualifies only while `stationServices.requireKnownDockableKind` is off; it is on, so it does not.
  */
 export function hasInfirmary(receipt) {

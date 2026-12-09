@@ -20,6 +20,7 @@ const KINDS = {
   TRADING: DockableKind.DOCKABLE_KIND_TRADING,
   COLONY: DockableKind.DOCKABLE_KIND_COLONY
 };
+const SHIPYARD = DockableKind.DOCKABLE_KIND_SHIPYARD;
 const WEALTHS = {
   THRIVING: Wealth.WEALTH_THRIVING,
   COMFORTABLE: Wealth.WEALTH_COMFORTABLE,
@@ -56,21 +57,41 @@ describe('lander stock profile', () => {
     assert.equal(stationServices.requireKnownDockableKind, true);
     for (const dockableKind of [DockableKind.DOCKABLE_KIND_UNSPECIFIED, 99]) {
       const receipt = { controllingFactionId: '', dockableKind, wealth: Wealth.WEALTH_THRIVING };
-      assert.deepEqual(landerStock(receipt), { known: false, maxTier: 0, artisan: false }, `${dockableKind}`);
+      assert.deepEqual(landerStock(receipt), { known: false, maxTier: 0, artisan: false, cheap: false }, `${dockableKind}`);
       assert.equal(landerStockRefusal(receipt, { targetTier: 1, qualityGrade: 'BASIC' }).code, 'lander_not_stocked');
     }
     // Were kinds not required, an unknown dock would stock everything.
     stubProp(stationServices, 'requireKnownDockableKind', false);
-    assert.deepEqual(landerStock({ controllingFactionId: '', dockableKind: 0 }), { known: false, maxTier: 3, artisan: true });
+    assert.deepEqual(landerStock({ controllingFactionId: '', dockableKind: 0 }), { known: false, maxTier: 3, artisan: true, cheap: true });
   });
 
   test('the stock follows the kind and wealth the receipt signs', () => {
     const at = (dockableKind, wealth, controllingFactionId = '') => landerStock({ controllingFactionId, dockableKind, wealth });
-    assert.deepEqual(at(KINDS.MINING, WEALTHS.COMFORTABLE), { known: true, maxTier: 2, artisan: false });
-    assert.deepEqual(at(KINDS.COLONY, WEALTHS.STRUGGLING), { known: true, maxTier: 3, artisan: false });
-    assert.deepEqual(at(KINDS.TRADING, WEALTHS.THRIVING), { known: true, maxTier: 1, artisan: true });
-    assert.deepEqual(at(KINDS.TRADING, WEALTHS.THRIVING, 'beta'), { known: true, maxTier: 1, artisan: false });
-    assert.deepEqual(at(KINDS.TRADING, 99), { known: true, maxTier: 1, artisan: false });
+    assert.deepEqual(at(KINDS.MINING, WEALTHS.COMFORTABLE), { known: true, maxTier: 2, artisan: false, cheap: true });
+    assert.deepEqual(at(KINDS.COLONY, WEALTHS.STRUGGLING), { known: true, maxTier: 3, artisan: false, cheap: true });
+    assert.deepEqual(at(KINDS.TRADING, WEALTHS.THRIVING), { known: true, maxTier: 1, artisan: true, cheap: true });
+    assert.deepEqual(at(KINDS.TRADING, WEALTHS.THRIVING, 'beta'), { known: true, maxTier: 1, artisan: false, cheap: true });
+    assert.deepEqual(at(KINDS.TRADING, 99), { known: true, maxTier: 1, artisan: false, cheap: true });
+  });
+
+  test('the guild shipyard (signed SHIPYARD) is a major shipyard: tier 3, Basic and Artisan, no Cheap, whatever its wealth', () => {
+    for (const wealth of [...Object.values(WEALTHS), 99]) {
+      const receipt = { controllingFactionId: '', dockableKind: SHIPYARD, wealth };
+      assert.equal(stationServices.isMajorShipyard(receipt), true);
+      assert.deepEqual(landerStock(receipt), { known: true, maxTier: 3, artisan: true, cheap: false }, `${wealth}`);
+      assert.equal(landerStockRefusal(receipt, { targetTier: 3, qualityGrade: 'BASIC' }), null);
+      assert.equal(landerStockRefusal(receipt, { targetTier: 3, qualityGrade: 'ARTISAN' }), null);
+      const cheap = landerStockRefusal(receipt, { targetTier: 1, qualityGrade: 'CHEAP' });
+      assert.equal(cheap.code, 'lander_quality_not_stocked');
+      assert.equal(cheap.qualityGrade, 'CHEAP');
+    }
+  });
+
+  test('every other known dock still stocks Cheap landers', () => {
+    for (const [name, dockableKind] of Object.entries(KINDS)) {
+      const receipt = { controllingFactionId: '', dockableKind, wealth: Wealth.WEALTH_COMFORTABLE };
+      assert.equal(landerStockRefusal(receipt, { targetTier: 1, qualityGrade: 'CHEAP' }), null, name);
+    }
   });
 
   test('tier ceilings by kind: mining and research 2, trading 1, colony 3; a major shipyard 3', () => {
@@ -124,6 +145,21 @@ describe('POST /ship/upgrade for LANDER by station kind', () => {
     const res = await buy(pilot, 3);
     assert.equal(res.statusCode, 200, res.body);
     assert.equal((await lander(pilot)).tier, 3);
+  });
+
+  test('a signed guild shipyard fits an Artisan tier 3 lander and refuses a Cheap one without charging', async () => {
+    const pilot = await richPilot();
+    const cheap = await buy(pilot, 1, 'CHEAP', { dockableKind: SHIPYARD });
+    assert.equal(cheap.statusCode, 403, cheap.body);
+    assert.equal(json(cheap).code, 'lander_quality_not_stocked');
+    assert.equal(await credits(pilot), 1_000_000);
+    assert.equal((await lander(pilot)).tier, 0);
+    const res = await buy(pilot, 3, 'ARTISAN', { dockableKind: SHIPYARD, wealth: WEALTHS.THRIVING });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).qualityGrade, 'ARTISAN');
+    const fitted = await lander(pilot);
+    assert.equal(fitted.tier, 3);
+    assert.equal(fitted.quality, 'ARTISAN');
   });
 
   test('a faction citadel (a colony in faction space) fits tier 3', async () => {

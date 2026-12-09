@@ -23,7 +23,7 @@ async function setup(rank = 'NOVICE', balance = 5000, extra = {}) {
 }
 
 describe('POST /game/crew/treat-trauma', () => {
-  for (const kind of ['COLONY', 'RESEARCH', 'TRADING']) {
+  for (const kind of ['COLONY', 'RESEARCH', 'TRADING', 'SHIPYARD']) {
     test(`a ${kind} station treats: trauma cleared, morale to the floor, fee charged`, async () => {
       const dock = atKind(DockableKind[`DOCKABLE_KIND_${kind}`]);
       try {
@@ -46,6 +46,15 @@ describe('POST /game/crew/treat-trauma', () => {
       } finally { dock.mock.restore(); }
     });
   }
+
+  test('a receipt signed by the guild shipyard (SHIPYARD, 1.44.0) treats', async () => {
+    const { pilot, patient } = await setup('NOVICE', 1000);
+    const res = await treat(pilot, patient, { dockedReceipt: dockedReceipt(pilot, { dockableKind: DockableKind.DOCKABLE_KIND_SHIPYARD }) });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).feeCredits, 250);
+    assert.equal(await credits(pilot), 750);
+    assert.equal((await row(patient.id)).traumaUntil, null);
+  });
 
   for (const [rank, fee] of [['NOVICE', 250], ['ADEPT', 500], ['MASTER', 1000]]) {
     test(`a ${rank} patient costs ${fee}`, async () => {
