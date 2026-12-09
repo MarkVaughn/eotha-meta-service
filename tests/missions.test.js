@@ -143,7 +143,38 @@ const LIMITS = {
   MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1, MISSION_TYPE_CONVOY_ESCORT: 1,
   MISSION_TYPE_RESCUE_PASSAGE: 1
 };
-const NO_MISSIONS = { missions: [], limits: LIMITS, active: null, standings: {} };
+// The abandon terms GET /missions/active states, written out for the same reason.
+const MIN_MS = 60_000;
+const ABANDON_TABLE = {
+  by_type: {
+    MISSION_TYPE_PASSAGE: { reputation_change: -2, cooldown_ms: 5 * MIN_MS },
+    MISSION_TYPE_RESEARCH: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
+    MISSION_TYPE_GATHER: { reputation_change: -10, cooldown_ms: 20 * MIN_MS },
+    MISSION_TYPE_CHARTING: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
+    MISSION_TYPE_CONVOY_ESCORT: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
+    MISSION_TYPE_RESCUE_PASSAGE: { reputation_change: 0, cooldown_ms: 0 }
+  },
+  passage_away_from_origin: { outcome: 'MISSION_ABANDON_OUTCOME_HOSTAGE', reputation_change: 0, cooldown_ms: 0 },
+  hostage_penalty: {
+    base_penalty: { DISEMBARK_PLACE_DESTINATION: 10, DISEMBARK_PLACE_ORIGIN: 12, DISEMBARK_PLACE_ELSEWHERE: 20 },
+    minutes_per_point: 2,
+    time_penalty_cap: 60
+  }
+};
+const CANCELLED = 'MISSION_ABANDON_OUTCOME_CANCELLED';
+const HOSTAGE = 'MISSION_ABANDON_OUTCOME_HOSTAGE';
+const terms = (outcome, reputationChange, cooldownMs) => ({ outcome, reputation_change: reputationChange, cooldown_ms: cooldownMs });
+// The terms stated for a default two-passenger passage sponsored by `independent`.
+const passageTerms = (missionId) => ({
+  mission_id: missionId,
+  faction_id: 'independent',
+  at_origin: terms(CANCELLED, -2, 5 * MIN_MS),
+  away_from_origin: terms(HOSTAGE, 0, 0)
+});
+const abandonTerms = (missions = []) => ({ ...ABANDON_TABLE, missions });
+const NO_MISSIONS = { missions: [], limits: LIMITS, abandon_terms: abandonTerms(), active: null, standings: {} };
+const heldBody = (active) =>
+  ({ missions: [active], limits: LIMITS, abandon_terms: abandonTerms([passageTerms(active.mission_id)]), active, standings: {} });
 
 const activeMission = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).active;
 const activeIds = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).missions.map((m) => m.mission_id);
@@ -248,7 +279,7 @@ describe('engine-signed missions', () => {
       const stored = await activeMission(pilot);
       assert.deepEqual(stored, active);
       assert.equal(verifyMissionOffer(stored.offer, app.claimKey.key), true);
-      assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')), { missions: [active], limits: LIMITS, active, standings: {} });
+      assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')), heldBody(active));
     });
 
     test('a row whose JSON coordinates Prisma 6 moved is still served exactly as signed', async () => {
@@ -1145,7 +1176,7 @@ describe('engine-signed missions', () => {
     test('a current mission is left alone', async () => {
       const pilot = await newPilot();
       const active = await acceptOk(pilot);
-      assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')), { missions: [active], limits: LIMITS, active, standings: {} });
+      assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')), heldBody(active));
     });
 
     test('a refused accept leaves them in place, to be reported', async () => {
@@ -1572,6 +1603,14 @@ describe('engine-signed missions', () => {
         const pilot = await armedPilot();
         const offer = unsponsored(pilot, type, factionId);
         await acceptOk(pilot, offer);
+        // Stated beforehand as it is then applied: no faction to charge, the type's cooldown at the origin.
+        const cooldownMs = ABANDON_TABLE.by_type[type].cooldown_ms;
+        assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')).abandon_terms.missions, [{
+          mission_id: offer.mission_id,
+          faction_id: null,
+          at_origin: terms(CANCELLED, 0, cooldownMs),
+          away_from_origin: type === 'MISSION_TYPE_PASSAGE' ? terms(CANCELLED, 0, 0) : terms(CANCELLED, 0, cooldownMs)
+        }]);
         const res = await abandonAtOrigin(pilot, offer);
         assert.equal(res.statusCode, 200, res.body);
         assert.equal(json(res).outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED');
@@ -1698,6 +1737,72 @@ describe('engine-signed missions', () => {
         [elsewhere.mission_id, 'in_port_dock', 0, 1]
       ].sort());
       assert.deepEqual(await standings(pilot), {});
+    });
+
+    test('GET /missions/active states each held mission\'s terms, and the abandon applies exactly those', async () => {
+      const pilot = await newPilot();
+      const passageOffer = signedOffer(pilot);
+      const researchOffer = research(pilot, { faction_id: 'alpha' });
+      const passage = await acceptOk(pilot, passageOffer);
+      const survey = await acceptOk(pilot, researchOffer);
+      const { abandon_terms: stated } = json(await call(pilot, 'GET', '/game/missions/active'));
+      assert.deepEqual(stated, abandonTerms([
+        passageTerms(passage.mission_id),
+        {
+          mission_id: survey.mission_id,
+          faction_id: 'alpha',
+          at_origin: terms(CANCELLED, -8, 15 * MIN),
+          away_from_origin: terms(CANCELLED, -8, 15 * MIN)
+        }
+      ]));
+
+      // The research, in flight: its away-from-origin terms.
+      const inFlight = await abandon(pilot, survey.mission_id);
+      assert.equal(inFlight.statusCode, 200, inFlight.body);
+      const surveyTerms = stated.missions[1].away_from_origin;
+      assert.equal(json(inFlight).outcome, surveyTerms.outcome);
+      assert.equal(json(inFlight).reputation_change, surveyTerms.reputation_change);
+      const wait = await cooldown(pilot, researchOffer.origin_station_id);
+      assert.ok(wait.remaining_ms > surveyTerms.cooldown_ms - MIN && wait.remaining_ms <= surveyTerms.cooldown_ms, JSON.stringify(wait));
+
+      // The passage, at its origin: its at-origin terms.
+      const atOrigin = await abandonAt(pilot, passage.mission_id, receiptAtOrigin(pilot, passageOffer));
+      assert.equal(atOrigin.statusCode, 200, atOrigin.body);
+      const passageAtOrigin = stated.missions[0].at_origin;
+      assert.equal(json(atOrigin).outcome, passageAtOrigin.outcome);
+      assert.equal(json(atOrigin).reputation_change, passageAtOrigin.reputation_change);
+      const passageWait = await cooldown(pilot, passageOffer.origin_station_id);
+      assert.ok(passageWait.remaining_ms > passageAtOrigin.cooldown_ms - MIN && passageWait.remaining_ms <= passageAtOrigin.cooldown_ms,
+        JSON.stringify(passageWait));
+      assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')).abandon_terms, abandonTerms());
+    });
+
+    test('a passage is stated as hostages away from its origin, and abandoned so', async () => {
+      const pilot = await newPilot();
+      const offer = signedOffer(pilot);
+      const active = await acceptOk(pilot, offer);
+      const [stated] = json(await call(pilot, 'GET', '/game/missions/active')).abandon_terms.missions;
+      assert.deepEqual(stated, passageTerms(active.mission_id));
+      const res = await abandonAt(pilot, active.mission_id, dockedReceipt(pilot));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).outcome, stated.away_from_origin.outcome);
+      assert.equal(json(res).reputation_change, stated.away_from_origin.reputation_change);
+      assert.equal((await cooldown(pilot, offer.origin_station_id)).active, false);
+    });
+
+    test('a passage with no passengers is stated as cancelled anywhere, at no cost away from its origin', async () => {
+      const pilot = await newPilot();
+      const active = await acceptOk(pilot, signedOffer(pilot, { required_berths: 0 }));
+      assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')).abandon_terms.missions, [{
+        mission_id: active.mission_id,
+        faction_id: 'independent',
+        at_origin: terms(CANCELLED, -2, 5 * MIN),
+        away_from_origin: terms(CANCELLED, 0, 0)
+      }]);
+      const res = await abandon(pilot, active.mission_id);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).outcome, CANCELLED);
+      assert.equal(json(res).reputation_change, 0);
     });
 
     test('a refused receipt changes nothing', async () => {

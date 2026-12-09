@@ -1,6 +1,5 @@
 import { computeShipAttributes, freeBerths } from '../../config/components.js';
 import {
-  ABANDON_TERMS,
   MAX_OFFER_FUTURE_SKEW_MS,
   MAX_REWARD_CREDITS,
   MISSION_COOLDOWN_MS,
@@ -35,6 +34,7 @@ import {
 } from '../../lib/crew.js';
 import { doctorCooldownReduction } from '../../config/crew-morale.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
+import { abandonOutcome, abandonTermsBody } from '../../lib/abandon-terms.js';
 import { accruedPenalty, basePenalty, disembarkPlace, hostageMinutes, hostageState } from '../../lib/hostage.js';
 import { verifyClaimSignature } from '../../lib/mission-claim.js';
 import {
@@ -438,7 +438,10 @@ export default async function missionsRoutes(fastify) {
   fastify.get('/missions/active', async (request) => {
     const { missions, cancelled } = await loadActive(request);
     const standings = await standingsOf(prisma, request.user.sub);
-    const body = { missions, limits: MISSION_LIMITS, active: missions[0] ?? null, standings };
+    const body = {
+      missions, limits: MISSION_LIMITS, abandon_terms: abandonTermsBody(missions.map((mission) => mission.offer)),
+      active: missions[0] ?? null, standings
+    };
     // Passengers of abandoned passages still aboard, the contract's HostageState, until they disembark.
     const nowMs = Date.now();
     const hostages = (await prisma.abandonedMission.findMany({
@@ -483,11 +486,9 @@ export default async function missionsRoutes(fastify) {
 
       const atOrigin = dockedReceipt?.dockedEntityId === offer.origin_station_id && dockedReceipt.systemH3 === offer.origin_system_h3;
       const reason = atOrigin ? 'in_port_origin' : dockedReceipt ? 'in_port_dock' : 'in_flight';
-      const hostage = offer.type === 'MISSION_TYPE_PASSAGE' && !atOrigin && offer.required_berths > 0;
-      const terms = offer.type !== 'MISSION_TYPE_PASSAGE' || atOrigin ? ABANDON_TERMS[offer.type] : { reputation: 0, cooldownMs: 0 };
-      // A mission tied to no faction costs no standing to abandon (missionFaction).
-      const factionId = missionFaction(offer);
-      const reputationLoss = factionId ? terms.reputation : 0;
+      // The terms GET /missions/active states beforehand (abandon_terms). A mission tied to no faction costs no
+      // standing to abandon (missionFaction).
+      const { hostage, factionId, reputationLoss, cooldownMs } = abandonOutcome(offer, atOrigin);
 
       await tx.playerMission.delete({ where: { id: row.id } });
       await tx.abandonedMission.create({
@@ -515,7 +516,7 @@ export default async function missionsRoutes(fastify) {
           missionId: row.missionId
         });
       }
-      if (terms.cooldownMs > 0) await startCooldown(tx, playerId, row.originStationId, nowMs, terms.cooldownMs);
+      if (cooldownMs > 0) await startCooldown(tx, playerId, row.originStationId, nowMs, cooldownMs);
       // The mission's own passengers step off: a passage's party, or a survey's one surveyor. A
       // hostage party stays aboard and keeps its berths.
       const passengersAboard = hostage ? ship.passengersAboard : unboarded(ship, offer.required_berths);
