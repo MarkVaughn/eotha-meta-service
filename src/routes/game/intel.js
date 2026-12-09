@@ -4,6 +4,7 @@ import {
   hourEpochOf
 } from '../../config/intel.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
+import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { activeCrewOf } from '../../lib/crew.js';
 import { stationServices } from '../../lib/outfitting-station.js';
@@ -90,6 +91,11 @@ export default async function intelRoutes(fastify) {
     const lockout = await stationLockoutRefusal(prisma, request.user.sub, receipt.dockedEntityId, nowMs);
     if (lockout) {
       reply.code(403).send(lockout);
+      return null;
+    }
+    const berth = await berthRefusal(prisma, request.user.sub, receipt);
+    if (berth) {
+      reply.code(BERTH_UNPAID_STATUS).send(berth);
       return null;
     }
     return receipt.dockedEntityId;

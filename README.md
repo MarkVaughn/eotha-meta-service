@@ -44,7 +44,7 @@ eotha-meta-service/
 │   │   ├── crew-placement.js   # Which room of a docked station each hiring-board class stands in, the crowding cap and placement contexts
 │   │   ├── cargo.js            # Cargo lease rules (lot limit), base ore prices and liquid storage
 │   │   ├── dev.js              # Development-login starting credits
-│   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew
+│   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew, the guild shipyard berth fee and its re-dock window
 │   │   ├── env.js              # Environment validation via Zod
 │   │   ├── expedition.js       # Away-team expedition claim bounds (outcome tiers, away-team size, morale, lot and reputation limits) and the crew manifest lifetime and clock skew
 │   │   ├── factions.js         # Faction ids, standing caps (clampStandingsWithCaps), Flying Colors rules
@@ -56,6 +56,7 @@ eotha-meta-service/
 │   │   ├── attestation/        # Device-attestation verifier registry, Play Integrity policy
 │   │   ├── abandon-terms.js    # What abandoning a held mission costs at its origin and away from it, shared by the abandon and GET /missions/active
 │   │   ├── auth.js             # Better Auth instance (Player as user, anonymous plugin)
+│   │   ├── berth.js            # The guild shipyard berth: which docks charge one, the payment covering a docking, the 402 gate on docked services
 │   │   ├── captain.js          # Lazy captain creation, XP awards, captain view, the effect ids in force
 │   │   ├── retirement.js       # RetiredCaptain snapshot and view
 │   │   ├── cargo.js            # Verifies signed cargo manifests and sale records; the cargo fencing rule
@@ -103,6 +104,7 @@ eotha-meta-service/
 │   │       ├── cargo.js        # Cargo lease, stored hold, manifest relay and ore sale routes
 │   │       ├── combat.js       # Combat outcome settlement relay
 │   │       ├── crew.js         # Crew roster, hiring board, hire, dismiss, standby and activate
+│   │       ├── dock.js         # The guild shipyard berth: its status and payment
 │   │       ├── factions.js     # Docked Flying Colors toggle and Paragon renouncement
 │   │       ├── index.js        # Game session allocation routes
 │   │       ├── intel.js        # Station Intel pool and gather routes
@@ -296,6 +298,12 @@ The service keeps where each pilot's ship is, so a reconnect or an engine restar
   - `SessionAdmission`: the signed `EnforcementProjection` as `.../authority` answers it, plus `resume_state` (the encoded `ShipResumeState`) and `resume_signature` (Ed25519 over `EOTHA_SHIP_RESUME_V1` and those bytes, under the same key and `ENFORCEMENT_ISSUER_KEY_ID`), both empty for a pilot with no stored state. With `COMBAT_ENABLED`, a ship disabled in place after a combat defeat also carries its restore countdown, `engines_offline_started_at_ms` and `engines_offline_until_ms`, while it runs (see [Combat settlement](#combat-settlement)). `404 PILOT_NOT_FOUND`.
 
 `POST /game/ship/undock` stays, so the client can show a departure at once; it never changes the stored ship state.
+
+### Docking
+- `POST /game/dock/berth/status` (Protected)
+  - Body `{ dockedReceipt, stationId? }`. Whether the docking the receipt vouches for owes the guild shipyard's berth fee, and whether it is paid (see [Guild shipyard berth](#guild-shipyard-berth)): `{ station_id, berth_required, fee_credits, paid, berth, credits }`. `berth_required` is false (and `fee_credits` 0, `paid` true) at every dock but the guild shipyard; `berth` is the payment that covers the docking, `{ station_id, docked_at_ms, paid_at_ms, fee_credits, redock_covered_until_ms }`, or `null`. Changes nothing. `403 docked_receipt_required` / `docked_receipt_invalid` / `docked_receipt_expired` / `docked_receipt_wrong_station` / `station_locked_out`, `503 CLAIM_KEY_NOT_CONFIGURED`.
+- `POST /game/dock/berth` (Protected)
+  - Body `{ dockedReceipt, stationId? }`. Pays the guild shipyard's 500 cr berth fee for the docking the receipt vouches for, all or nothing, and returns `{ success, station_id, fee_credits, charged_credits, replayed, berth, credits }` (`berth` as in the status). A docking a payment already covers, this one's or a re-dock's (see [Guild shipyard berth](#guild-shipyard-berth)), is answered with that payment, `replayed: true` and `charged_credits: 0`. `402 insufficient_credits` (with `fee_credits` and `credits`; nothing changes), `409 berth_not_required` at any other dock, and the receipt and lockout `403`s and `503` of the status.
 
 ### Economy
 - `POST /game/trade/sell` (Protected)
@@ -709,6 +717,14 @@ The receipt also carries the station's **outfitting catalog**, derived by the en
 | `docked_receipt_expired` | `issuedAtMs` is more than `DOCKED_RECEIPT_TTL_MS` (5 minutes) in the past or more than `DOCKED_RECEIPT_MAX_SKEW_MS` (5 s) in the future, or `dockedAtMs` is after `issuedAtMs`. The client should fetch a new receipt and retry once. |
 
 Both constants are in `src/config/docking.js`; the age (`now - issuedAtMs`) is logged at debug level so clock drift shows up. Enforcement is hard, with no environment flag. A receipt is **not single-use**: it can serve several upgrades inside its window, and `nonce` is signed but not tracked, so the real bound on an upgrade after undocking is the 5 minute window. This service does not check that the entity is a known station, because the engine is the only authority on what it can dock at. The docked check runs before the guest hull lock, so an undocked guest is told to dock first.
+
+## Guild shipyard berth
+
+The mercenary guild's shipyard (merc-shipyard design §4.3) charges a berth fee of 500 cr (`BERTH_FEE_CREDITS` in `src/config/docking.js`) before it does business with a ship. The engine docks a pilot there like at any independent dock, a lockout check only, and never looks at the wallet; the fee is charged here, after docking, with `POST /game/dock/berth`. Which dock charges it is the dock kind the docked receipt signs: `dockableKind` `SHIPYARD` (eotha-contracts 1.44.0), read from the receipt itself rather than through the `stationServices` seam. No other dock charges a berth.
+
+A payment is kept as a `BerthPayment` row (the pilot, the yard, the signed `dockedAtMs` of the docking it paid for, the fee and when it was paid), one per docking. It covers that docking and any later docking at the same yard that completes within an hour of the payment (`BERTH_REDOCK_GRACE_MS`), so undocking and docking again, or a reconnect, is not charged twice; a docking that completes later owes the fee again. A payment covers no other yard and no other pilot. The pilot's lock serialises payments, so one docking is never charged twice.
+
+Until the docking is covered, every docked service at the yard answers `402 berth_fee_unpaid` (`{ error, code, station_id, fee_credits }`, `berthRefusal` in `src/lib/berth.js`), checked right after the station lockout, so a locked-out pilot is told of the lockout first: upgrades and repairs, the crew routes that take a docked receipt (board, hire, dismiss, standby, activate, jury-rig, promote, treatment, shore leave, back pay with a receipt), the captain's trait unlocks and inn stays, retirement, doctrines and a captain's jury-rig, the intel terminal and gathering, flying or striking colors and renouncing a Paragon, export clearance and accepting a mission offered there. A pilot who cannot pay is never stuck: selling cargo (`POST /game/cargo/sell`) and charts (`POST /game/charts/sell`) at the yard are never held back, so the proceeds can pay the berth, and undocking needs no berth. There is no debt.
 
 ## Outfitting quality and pricing
 

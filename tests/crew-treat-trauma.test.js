@@ -47,9 +47,16 @@ describe('POST /game/crew/treat-trauma', () => {
     });
   }
 
-  test('a receipt signed by the guild shipyard (SHIPYARD, 1.44.0) treats', async () => {
-    const { pilot, patient } = await setup('NOVICE', 1000);
-    const res = await treat(pilot, patient, { dockedReceipt: dockedReceipt(pilot, { dockableKind: DockableKind.DOCKABLE_KIND_SHIPYARD }) });
+  test('a receipt signed by the guild shipyard (SHIPYARD, 1.44.0) treats, once its berth is paid', async () => {
+    const { pilot, patient } = await setup('NOVICE', 1500);
+    const receipt = dockedReceipt(pilot, { dockableKind: DockableKind.DOCKABLE_KIND_SHIPYARD });
+    const unpaid = await treat(pilot, patient, { dockedReceipt: receipt });
+    assert.equal(unpaid.statusCode, 402, unpaid.body);
+    assert.equal(json(unpaid).code, 'berth_fee_unpaid');
+    const berth = await call(pilot, 'POST', '/game/dock/berth', { dockedReceipt: receipt });
+    assert.equal(berth.statusCode, 200, berth.body);
+    assert.equal(await credits(pilot), 1000);
+    const res = await treat(pilot, patient, { dockedReceipt: receipt });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(json(res).feeCredits, 250);
     assert.equal(await credits(pilot), 750);

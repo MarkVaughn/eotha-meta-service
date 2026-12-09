@@ -2,6 +2,7 @@ import { effectiveMorale, withFlyingColors } from '../../config/crew.js';
 import { moraleBand } from '../../config/crew-morale.js';
 import { FACTION_IDS, FLYING_COLORS_MIN_REP, rivalFaction } from '../../config/factions.js';
 import { HAIL_INTENT_REQUEST_MINING_PERMIT, MINING_VIOLATION_MAX_FUTURE_SKEW_MS, miningPermitCost, standingTier } from '../../config/regulation.js';
+import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
@@ -87,18 +88,22 @@ export default async function factionsRoutes(fastify) {
   fastify.addHook('onRequest', fastify.authenticate);
 
   // Stateless, so a refusal changes nothing: the engine vouches the pilot is docked right now. An
-  // expired receipt is answered like a missing one: either way the client must fetch a fresh one.
+  // expired receipt is answered like a missing one: either way the client must fetch a fresh one. The refusal is
+  // `[status, body]`, or null.
   async function receiptRefusal(request) {
     const { dockedReceipt } = request.body;
-    if (!dockedReceipt) return refusal({ code: 'docked_receipt_required' });
+    if (!dockedReceipt) return [403, refusal({ code: 'docked_receipt_required' })];
     const refused = dockedReceiptRefusal(dockedReceipt, {
       pilotId: request.user.sub,
       publicKey: fastify.claimKey.key,
       nowMs: Date.now(),
       log: request.log
     });
-    if (!refused) return stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
-    return refusal({ code: refused.code === 'docked_receipt_expired' ? 'docked_receipt_required' : refused.code });
+    if (refused) return [403, refusal({ code: refused.code === 'docked_receipt_expired' ? 'docked_receipt_required' : refused.code })];
+    const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
+    if (lockout) return [403, lockout];
+    const berth = await berthRefusal(prisma, request.user.sub, dockedReceipt);
+    return berth ? [BERTH_UNPAID_STATUS, berth] : null;
   }
 
   const tokenFor = (request, ship, factions) =>
@@ -112,7 +117,7 @@ export default async function factionsRoutes(fastify) {
   // each member the colors shift.
   fastify.post('/factions/colors', { schema: colorsSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const refused = await receiptRefusal(request);
-    if (refused) return reply.code(403).send(refused);
+    if (refused) return reply.code(refused[0]).send(refused[1]);
     const { factionId } = request.body;
     const playerId = request.user.sub;
 
@@ -148,7 +153,7 @@ export default async function factionsRoutes(fastify) {
   // another faction may reach Paragon. Logged as RENOUNCE_PARAGON in the ReputationLedger.
   fastify.post('/factions/renounce-paragon', { schema: renounceSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const refused = await receiptRefusal(request);
-    if (refused) return reply.code(403).send(refused);
+    if (refused) return reply.code(refused[0]).send(refused[1]);
     const factionId = request.body.currentParagonFactionId;
     const playerId = request.user.sub;
 

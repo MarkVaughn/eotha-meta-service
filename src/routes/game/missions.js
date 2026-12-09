@@ -26,6 +26,7 @@ import {
   dockedReceiptSchema
 } from '../../lib/docked-receipt.js';
 import { awardCaptainXp } from '../../lib/captain.js';
+import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
 import { activeLockouts, stationLockoutRefusal } from '../../lib/customs.js';
 import { customsSeizureSchema, verifyCustomsSeizure } from '../../lib/customs-seizure.js';
 import {
@@ -329,9 +330,11 @@ export default async function missionsRoutes(fastify) {
         return reply.code(403).send({ error: 'Missions can only be accepted while docked where they are offered.', code: 'not_docked_at_origin' });
       }
 
-      // A station that has locked the pilot out offers it nothing.
+      // A station that has locked the pilot out offers it nothing, and the guild shipyard nothing until its berth is paid.
       const lockout = await stationLockoutRefusal(prisma, playerId, offer.origin_station_id, nowMs);
       if (lockout) return reply.code(403).send(lockout);
+      const berth = await berthRefusal(prisma, playerId, dockedReceipt);
+      if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
     }
 
     // Never earlier than the offer was made: the engine refuses the claim otherwise.
