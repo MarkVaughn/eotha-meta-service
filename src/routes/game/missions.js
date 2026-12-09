@@ -26,7 +26,7 @@ import {
   dockedReceiptSchema
 } from '../../lib/docked-receipt.js';
 import { awardCaptainXp } from '../../lib/captain.js';
-import { dockedGateNotApplicable, dockedGateRefusal } from '../../lib/docked-gate.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { activeLockouts, stationLockoutRefusal } from '../../lib/customs.js';
 import { customsSeizureSchema, verifyCustomsSeizure } from '../../lib/customs-seizure.js';
 import {
@@ -333,8 +333,6 @@ export default async function missionsRoutes(fastify) {
       // A station that has locked the pilot out offers it nothing, and the guild shipyard nothing until its berth is paid.
       const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
       if (gated) return reply.code(gated[0]).send(gated[1]);
-    } else {
-      dockedGateNotApplicable(request);
     }
 
     // Never earlier than the offer was made: the engine refuses the claim otherwise.

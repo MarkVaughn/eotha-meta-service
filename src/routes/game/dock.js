@@ -17,7 +17,8 @@ const paySchema = {
     required: ['hailReceipt'],
     properties: {
       stationId: { type: 'string', pattern: DOCKED_ENTITY_ID_PATTERN },
-      hailReceipt: hailReceiptSchema
+      hailReceipt: hailReceiptSchema,
+      dockedReceipt: false
     }
   }
 };

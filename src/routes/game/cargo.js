@@ -40,7 +40,7 @@ const sellSchema = {
 
 // Selling is exempt from the docked gate: a pilot who cannot pay the guild shipyard's berth sells there to raise it.
 // A station lockout still refuses the sale, checked by the route itself.
-const SELL_EXEMPT = { docked: 'exempt', exemptBecause: 'a broke pilot sells cargo to recover, even at an unpaid berth' };
+const SELL_EXEMPT = { docked: 'exempt' };
 
 // `dockedReceipt` is optional in the schema so that the route answers its absence with the coded 403.
 const clearExportSchema = {

@@ -91,7 +91,7 @@ eotha-meta-service/
 │   ├── plugins/
 │   │   ├── attestation.js      # requireAttestation preHandler
 │   │   ├── claim-key.js        # Decorates the claim verification key, requireClaimKey preHandler
-│   │   ├── docked-gate.js      # Every /game and /ship route declares its docked class or the server does not start; a gated route that skips the gate answers 500
+│   │   ├── docked-gate.js      # Every /game and /ship route declares its docked class or the server does not start
 │   │   ├── identity.js         # Wires Better Auth and refresh tokens into Fastify
 │   │   ├── intel.js            # Decorates the voucher signing key
 │   │   ├── prisma.js           # Prisma client lifecycle plugin (node-postgres driver adapter)
@@ -736,10 +736,8 @@ Until the docking is covered, every gated docked service at the yard answers `40
 **The docked gate, deny by default.** Every route under `/game` and `/ship` declares in its `config.docked` how it treats a docking, and the server does not start with one that declares nothing (`src/plugins/docked-gate.js`, registered before the routes; `fastify.dockedRoutes` lists the classification, which `tests/docked-gate.test.js` pins):
 
 - `gated`: a docked service. Once it has verified the docked receipt it runs the docked gate (`dockedGateRefusal` in `src/lib/docked-gate.js`): `403 station_locked_out` at a station that has locked the pilot out, then `402 berth_fee_unpaid` at a guild shipyard docking no berth permit covers. These are upgrades and repairs, every crew route that takes a docked receipt (board, hire, dismiss, standby, activate, jury-rig, promote, treatment, shore leave, back pay with a receipt), the captain's trait unlocks and inn stays, retirement, doctrines and a captain's jury-rig, the intel terminal and gathering, flying or striking colors, renouncing a Paragon and buying a mining permit while docked, export clearance, and accepting a mission, disembarking hostages, and abandoning or completing a mission with a docked receipt. Abandoning and completing a mission skip the lockout check (a locked-out pilot can still do both), not the berth; a survivor passage, accepted at the wreck, reads no receipt.
-- `exempt`, each with its reason in `config.exemptBecause`: selling cargo and selling charts (a broke pilot recovers; their own lockout checks still apply) and undocking (a pilot can always leave).
-- `none`: a route that takes no docked receipt, so there is no docking to gate, among them registering a chart and claiming a system (sealed wherever the chart is, not a station service) and the berth's own routes, which are used from space.
-
-A route that takes a docked receipt cannot be `none`, a `gated` one must take one, and a gated route that is about to answer success to a request carrying a docked receipt without having run the gate answers `500 docked_gate_skipped` instead.
+- `exempt`: selling cargo and selling charts (a broke pilot recovers; their own lockout checks still apply) and undocking (a pilot can always leave).
+- `none`: not a docked route, so there is no docking to gate, among them registering a chart and claiming a system (sealed wherever the chart is, not a station service) and the berth's own routes, which are used from space.
 
 ## Outfitting quality and pricing
 

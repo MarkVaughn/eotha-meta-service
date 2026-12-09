@@ -22,7 +22,7 @@ export default async function undockRoutes(fastify) {
 
   fastify.post('/ship/undock', {
     schema: undockSchema,
-    config: { docked: 'exempt', exemptBecause: 'a pilot can always leave a dock' },
+    config: { docked: 'exempt' },
     preHandler: fastify.requireClaimKey
   }, async (request, reply) => {
     const { undockReceipt: receipt } = request.body;

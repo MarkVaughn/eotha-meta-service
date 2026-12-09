@@ -266,10 +266,7 @@ export default async function chartsRoutes(fastify) {
   });
 
   // Exempt from the docked gate, as selling cargo is; a station lockout still refuses the sale.
-  fastify.post('/charts/sell', {
-    schema: sellSchema,
-    config: { docked: 'exempt', exemptBecause: 'a broke pilot sells charts to recover, even at an unpaid berth' }
-  }, async (request, reply) => {
+  fastify.post('/charts/sell', { schema: sellSchema, config: { docked: 'exempt' } }, async (request, reply) => {
     const { planetId, systemH3, deferCrewPay, dockedReceipt } = request.body;
     const playerId = request.user.sub;
     if (dockedReceipt) {

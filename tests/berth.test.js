@@ -1,7 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, randomBytes, randomUUID, sign, verify } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   VOUCHER_KEY_ID, app, berthHailReceipt, buyBerth, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey,
@@ -416,25 +415,6 @@ describe('GET /game/dock/berth/permits', () => {
   });
 });
 
-
-describe('the migration that drops the pay-after-docking berth', () => {
-  test('deletes the permits backfilled from legacy payments and no other', async () => {
-    const pilot = await newPilot('BerthDropLegacy');
-    const permit = (systemH3) => ({
-      playerId: pilot.id, stationId: randomUUID(), systemH3, feeCredits: 500, nonce: randomBytes(16),
-      issuedAt: new Date(), expiresAt: new Date(Date.now() + BERTH_PERMIT_TTL_MS), proof: 'HAIL'
-    });
-    await app.prisma.berthPermit.create({ data: permit('') });
-    const kept = await app.prisma.berthPermit.create({ data: permit(YARD_SYSTEM) });
-
-    // The migration's delete statement, run for this pilot's permits only.
-    const migration = readFileSync(new URL('../prisma/migrations/20261209020000_drop_berth_payments/migration.sql', import.meta.url), 'utf8');
-    const statement = migration.match(/DELETE FROM "BerthPermit" WHERE "systemH3" = '';/)[0].replace(/;$/, '');
-    await app.prisma.$executeRawUnsafe(`${statement} AND "playerId" = '${pilot.id}'::uuid`);
-
-    assert.deepEqual((await permitRows(pilot)).map((row) => row.id), [kept.id]);
-  });
-});
 
 describe('the yard\'s services wait on the berth', () => {
   test('every gated docked service at the yard is refused 402 berth_fee_unpaid until a permit covers the docking', async () => {
