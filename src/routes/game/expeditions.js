@@ -146,7 +146,7 @@ export default async function expeditionRoutes(fastify) {
   // the pilot's active ship who are fit to land, as they stand now, the captain's level and the nonce of the last
   // expedition result recorded for the pilot. Each call signs a fresh one (a new nonce, five minutes to live), read
   // under the pilot's lock so it never shows half of a settlement.
-  fastify.post('/expeditions/crew-manifest', async (request, reply) => {
+  fastify.post('/expeditions/crew-manifest', { config: { docked: 'none' } }, async (request, reply) => {
     // The engine verifies a manifest against the meta-service keys it is provisioned with, the voucher key ring: one
     // key signs both records, each under its own domain.
     const key = fastify.intelVoucherKey;
@@ -179,7 +179,7 @@ export default async function expeditionRoutes(fastify) {
     return { manifest: signCrewManifest(key, manifest) };
   });
 
-  fastify.post('/expeditions/settle', { schema: settleSchema, attachValidation: true, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/expeditions/settle', { schema: settleSchema, config: { docked: 'none' }, attachValidation: true, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const nowMs = Date.now();
 

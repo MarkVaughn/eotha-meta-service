@@ -29,10 +29,6 @@ export const BERTH_PERMIT_RENEW_MS = 600_000;
 // The clock skew a berth permit's window allows either side, as the engine allows it (the contract's 5 s).
 export const BERTH_PERMIT_SKEW_MS = 5_000;
 
-// A legacy `BerthPayment` (paid after docking, before berth permits) covers any docking at the same yard that
-// completes no later than this long after the payment. Read-only: no payment is recorded any more.
-export const BERTH_REDOCK_GRACE_MS = 3_600_000;
-
 // How far past the meta-service clock an undock receipt's `undockedAtMs` may be before it is refused. Matches
 // DOCKED_RECEIPT_MAX_SKEW_MS.
 export const UNDOCK_RECEIPT_MAX_SKEW_MS = 5_000;

@@ -4,8 +4,7 @@ import {
   hourEpochOf
 } from '../../config/intel.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
-import { stationLockoutRefusal } from '../../lib/customs.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { activeCrewOf } from '../../lib/crew.js';
 import { stationServices } from '../../lib/outfitting-station.js';
 import { standingsOf } from '../../lib/reputation.js';
@@ -88,14 +87,9 @@ export default async function intelRoutes(fastify) {
       reply.code(403).send({ error: 'The docked receipt is for another station.', code: 'docked_receipt_station_mismatch' });
       return null;
     }
-    const lockout = await stationLockoutRefusal(prisma, request.user.sub, receipt.dockedEntityId, nowMs);
-    if (lockout) {
-      reply.code(403).send(lockout);
-      return null;
-    }
-    const berth = await permitRefusal(prisma, request.user.sub, receipt);
-    if (berth) {
-      reply.code(BERTH_UNPAID_STATUS).send(berth);
+    const gated = await dockedGateRefusal(request, prisma, receipt, { nowMs });
+    if (gated) {
+      reply.code(gated[0]).send(gated[1]);
       return null;
     }
     return receipt.dockedEntityId;
@@ -129,7 +123,7 @@ export default async function intelRoutes(fastify) {
   // What the terminal says about the pilot, never about the pool: the engine builds and signs the pool and the client
   // fetches it over the game connection (ClientFrame.intel_pool_request). This is the meta-service's half, the pilot's
   // clearance and budget, the dock's sighting log the engine builds the sightings from, and what the pilot already holds.
-  fastify.get('/intel/pool', { schema: poolSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.get('/intel/pool', { schema: poolSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const nowMs = Date.now();
     const parsed = parseReceipt(request.query.receipt);
@@ -169,7 +163,7 @@ export default async function intelRoutes(fastify) {
     };
   });
 
-  fastify.post('/intel/gather', { schema: gatherSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/intel/gather', { schema: gatherSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { item: relayed, expectedCostCredits, stationId, dockedReceipt: receipt } = request.body;
     const nowMs = Date.now();

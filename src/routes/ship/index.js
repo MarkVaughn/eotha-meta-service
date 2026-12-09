@@ -26,8 +26,7 @@ import {
 } from '../../config/outfitting.js';
 import { devPassengersEnabled } from '../../config/dev.js';
 import { currentLease } from '../../lib/cargo.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
-import { stationLockoutRefusal } from '../../lib/customs.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
 import { standingsOf } from '../../lib/reputation.js';
@@ -86,13 +85,13 @@ export default async function shipRoutes(fastify, opts) {
 
   const fail = (status, error, extra = {}) => ({ failure: { status, body: { error, ...extra } } });
 
-  fastify.get('/loadout', async (request) => {
+  fastify.get('/loadout', { config: { docked: 'none' } }, async (request) => {
     const ship = await withActiveShip(request, async (tx, active) => active);
     return toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
   });
 
   if (devPassengers) {
-    fastify.post('/dev/passengers', { schema: devPassengersSchema }, async (request, reply) => {
+    fastify.post('/dev/passengers', { schema: devPassengersSchema, config: { docked: 'none' } }, async (request, reply) => {
       const { passengersAboard } = request.body;
       const outcome = await withActiveShip(request, async (tx, ship) => {
         const capacity = computeShipAttributes(ship.components, 0, ship.traits, ship.crew).passenger_capacity;
@@ -112,7 +111,7 @@ export default async function shipRoutes(fastify, opts) {
     });
   }
 
-  fastify.post('/upgrade', { schema: upgradeSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/upgrade', { schema: upgradeSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { componentType, targetTier, dockedReceipt } = request.body;
     const qualityGrade = request.body.qualityGrade ?? DEFAULT_QUALITY;
     const playerId = request.user.sub;
@@ -134,10 +133,8 @@ export default async function shipRoutes(fastify, opts) {
     });
     if (refusal) return reply.code(403).send(refusal);
     // A station that locked the pilot out does no business with them, and the guild shipyard none until its berth is paid.
-    const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
-    if (lockout) return reply.code(403).send(lockout);
-    const berth = await permitRefusal(prisma, playerId, dockedReceipt);
-    if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
+    const gated = await dockedGateRefusal(request, prisma, dockedReceipt);
+    if (gated) return reply.code(gated[0]).send(gated[1]);
 
     if (ESSENTIAL_COMPONENTS.includes(componentType) && targetTier === 0) {
       return reply.code(400).send({
@@ -306,7 +303,7 @@ export default async function shipRoutes(fastify, opts) {
   // Restores damaged components (customs captures and fights wear them, see config/customs.js) to 100% for
   // repairCreditsPerPct credits per missing point, which rises with the component's tier, while docked. Each part costs
   // its repairQuote, the same `repairCost` every loadout quotes for it.
-  fastify.post('/repair', { schema: repairSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/repair', { schema: repairSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { componentTypes, dockedReceipt } = request.body;
     const playerId = request.user.sub;
 
@@ -320,10 +317,8 @@ export default async function shipRoutes(fastify, opts) {
       log: request.log
     });
     if (refusal) return reply.code(403).send(refusal);
-    const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
-    if (lockout) return reply.code(403).send(lockout);
-    const berth = await permitRefusal(prisma, playerId, dockedReceipt);
-    if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
+    const gated = await dockedGateRefusal(request, prisma, dockedReceipt);
+    if (gated) return reply.code(gated[0]).send(gated[1]);
 
     const outcome = await withActiveShip(request, async (tx, ship) => {
       const damaged = ship.components.filter((c) => c.tier > 0 && c.healthPct < 100 && (!componentTypes || componentTypes.includes(c.type)));

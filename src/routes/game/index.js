@@ -9,7 +9,7 @@ export default async function gameRoutes(fastify, opts) {
   fastify.addHook('onRequest', fastify.authenticate);
 
   // Endpoint 1: Get Current Player Game Session
-  fastify.get('/session', { schema: getSessionSchema }, async (request, reply) => {
+  fastify.get('/session', { schema: getSessionSchema, config: { docked: 'none' } }, async (request, reply) => {
     const playerId = request.user.sub;
 
     const session = await prisma.gameSession.findUnique({
@@ -24,7 +24,7 @@ export default async function gameRoutes(fastify, opts) {
   });
 
   // Endpoint 2: Lookup or Instantiate Game Session
-  fastify.post('/session', { schema: createSessionSchema }, async (request, reply) => {
+  fastify.post('/session', { schema: createSessionSchema, config: { docked: 'none' } }, async (request, reply) => {
     const playerId = request.user.sub;
     const rtseHost = request.body?.rtseHost || defaultRtseHost({
       configuredHost: process.env.DEFAULT_RTSE_HOST,

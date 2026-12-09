@@ -1,6 +1,5 @@
 import { TRAIT_IDS, traitUnlockRefusal } from '../../config/captain.js';
-import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
-import { stationLockoutRefusal } from '../../lib/customs.js';
+import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { captainTraits, captainView } from '../../lib/captain.js';
 import { crewMemberView } from '../../lib/crew.js';
@@ -62,8 +61,9 @@ export default async function captainRoutes(fastify) {
   fastify.addHook('onRequest', fastify.authenticate);
 
   // The refusal of a request whose docked receipt does not prove the pilot is docked now at the `stationId` it may name,
-  // as `[status, body]`, or null. Stateless apart from the lockout read, so a refusal changes nothing. An expired
-  // receipt is answered like a missing one: either way the client must fetch a fresh one.
+  // as `[status, body]`, or null, then the docked gate (a station lockout, an unpaid guild shipyard berth). Stateless
+  // apart from the gate's reads, so a refusal changes nothing. An expired receipt is answered like a missing one: either
+  // way the client must fetch a fresh one.
   async function dockedRefusal(request) {
     const { stationId, dockedReceipt } = request.body;
     if (!dockedReceipt) return [403, refusal({ code: 'docked_receipt_required' })];
@@ -80,20 +80,17 @@ export default async function captainRoutes(fastify) {
     if (stationId !== undefined && stationId !== dockedReceipt.dockedEntityId) {
       return [403, refusal({ code: 'docked_receipt_wrong_station' })];
     }
-    const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
-    if (lockout) return [403, lockout];
-    const berth = await permitRefusal(prisma, request.user.sub, dockedReceipt);
-    return berth ? [BERTH_UNPAID_STATUS, berth] : null;
+    return dockedGateRefusal(request, prisma, dockedReceipt);
   }
 
-  fastify.get('/captain', async (request) => {
+  fastify.get('/captain', { config: { docked: 'none' } }, async (request) => {
     const ship = await prisma.$transaction((tx) => lockActiveShip(tx, request.user));
     return { captain: captainView(ship.captain) };
   });
 
   // Spends one trait point and answers with a token re-signed with the new ship attributes, which the
   // engine adopts while docked. Trait points are only spent in port, and the engine alone knows that.
-  fastify.post('/captain/trait', { schema: traitSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/captain/trait', { schema: traitSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const { traitId } = request.body;
 
     // Checks that change nothing first.
@@ -127,7 +124,7 @@ export default async function captainRoutes(fastify) {
   // dock: a stay is refused, uncharged, until that long after the last paid stay there, while the docking's own leave
   // (which the receipt's dock records first) never holds one back. Every dock sells one; rooms gate nothing here.
   // Trait points stay free to spend while docked, stay or no.
-  fastify.post('/captain/rest', { schema: restSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/captain/rest', { schema: restSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const notDocked = await dockedRefusal(request);
     if (notDocked) return reply.code(notDocked[0]).send(notDocked[1]);
     const { dockedReceipt } = request.body;

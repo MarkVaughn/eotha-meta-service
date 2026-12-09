@@ -52,7 +52,6 @@ model Player {
   reputationLedger ReputationLedger[]
   customsSeizures CustomsSeizure[]
   stationLockouts StationLockout[]
-  berthPayments BerthPayment[]
   berthPermits BerthPermit[]
   berthPermitRedemptions BerthPermitRedemption[]
   miningPermits SystemMiningPermit[]
@@ -538,30 +537,11 @@ model StationLockout {
   @@index([playerId, until])
 }
 
-// A guild shipyard berth fee the pilot paid after docking, before berth permits, one per docking: `dockedAtMs` is the
-// engine-signed time the docking it was paid for completed and `stationId` the yard (a lowercase hyphenated UUID). The
-// payment covers that docking and any later one at the same yard that completes within an hour of `paidAt`
-// (src/lib/berth.js). Read-only: no payment is recorded any more, and each was backfilled as a BerthPermit.
-model BerthPayment {
-  id         String   @id @default(uuid()) @db.Uuid
-  playerId   String   @db.Uuid
-  player     Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  stationId  String
-  dockedAtMs BigInt
-  feeCredits Int
-  paidAt     DateTime
-
-  @@unique([playerId, stationId, dockedAtMs])
-  @@index([playerId, stationId, paidAt])
-}
-
-// A guild shipyard berth permit the pilot bought (POST /game/dock/berth, eotha-contracts 1.45.0 BerthPermit), signed
-// again from this row with the voucher key each time it is asked for: `stationId` the yard (a lowercase hyphenated
-// UUID), `systemH3` its system, `nonce` the permit's 16 random bytes and `expiresAt` exactly an hour after `issuedAt`.
-// `proof` is HAIL (bought with a hail receipt, before docking) or DOCKED (bought while docked; `coversDockedAtMs` is
-// then that docking's engine-signed completion time). A permit covers a docking at the yard that completes inside its
-// window, and the docking it was bought for (src/lib/berth.js). One backfilled from a BerthPayment has an empty
-// `systemH3`: the engine never sees it, it only covers the gate here.
+// A guild shipyard berth permit the pilot bought with a yard's hail receipt (POST /game/dock/berth, eotha-contracts
+// 1.45.0 BerthPermit), signed again from this row with the voucher key each time it is asked for: `stationId` the yard
+// (a lowercase hyphenated UUID), `systemH3` its system, `nonce` the permit's 16 random bytes and `expiresAt` exactly an
+// hour after `issuedAt`. `proof` is how it was bought: HAIL (a permit from before the pay-after-docking path was
+// removed may say DOCKED). A permit covers a docking at the yard that completes inside its window (src/lib/berth.js).
 model BerthPermit {
   id               String   @id @default(uuid()) @db.Uuid
   playerId         String   @db.Uuid
@@ -572,15 +552,14 @@ model BerthPermit {
   nonce            Bytes    @unique
   issuedAt         DateTime
   expiresAt        DateTime
-  proof            String   // HAIL or DOCKED
-  coversDockedAtMs BigInt?
+  proof            String   // HAIL (DOCKED on a permit from before the pay-after-docking path was removed)
   redemptions      BerthPermitRedemption[]
 
   @@index([playerId, stationId, expiresAt])
 }
 
-// Each hail or docked receipt POST /game/dock/berth answered, by its nonce (hex of the 16 bytes), and the permit it was
-// answered with, bought then or already held, so a repeat of the receipt is answered with the same permit, uncharged.
+// Each hail receipt POST /game/dock/berth answered, by its nonce (hex of the 16 bytes), and the permit it was answered
+// with, bought then or already held, so a repeat of the receipt is answered with the same permit, uncharged.
 model BerthPermitRedemption {
   id         String      @id @default(uuid()) @db.Uuid
   playerId   String      @db.Uuid

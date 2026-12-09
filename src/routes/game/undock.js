@@ -20,7 +20,11 @@ export default async function undockRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
-  fastify.post('/ship/undock', { schema: undockSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/ship/undock', {
+    schema: undockSchema,
+    config: { docked: 'exempt' },
+    preHandler: fastify.requireClaimKey
+  }, async (request, reply) => {
     const { undockReceipt: receipt } = request.body;
     const playerId = request.user.sub;
     const nowMs = Date.now();

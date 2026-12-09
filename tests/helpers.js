@@ -219,6 +219,55 @@ export function dockedReceipt(pilot, overrides = {}, signer = rtseKey) {
 }
 
 /**
+ * A hail receipt the engine signs at a guild shipyard (eotha-contracts 1.45.0 `StationHailReceipt`, domain
+ * EOTHA_HAIL_RECEIPT_V1), the bytes assembled here rather than with src/lib/hail-receipt.js: intent REQUEST_BERTH (5), no
+ * governing faction, issued now at a fresh yard. `overrides` replace any field before signing; pass `signer` to sign
+ * with another key.
+ */
+export function berthHailReceipt(pilot, overrides = {}, signer = rtseKey) {
+  const receipt = {
+    pilotId: typeof pilot === 'string' ? pilot : (pilot.id ?? pilot.player.id),
+    stationEntityId: randomUUID(),
+    systemH3: '8828308281fffff',
+    controllingFactionId: '',
+    hailIntent: 5,
+    issuedAtMs: Date.now(),
+    nonce: randomBytes(16).toString('base64'),
+    ...overrides
+  };
+  const u32 = (value) => {
+    const buf = Buffer.alloc(4);
+    buf.writeUInt32LE(value);
+    return buf;
+  };
+  const str = (value) => Buffer.concat([u32(Buffer.byteLength(value)), Buffer.from(value, 'utf8')]);
+  const u64 = (value) => {
+    const buf = Buffer.alloc(8);
+    buf.writeBigUInt64LE(BigInt(value));
+    return buf;
+  };
+  const payload = Buffer.concat([
+    Buffer.from('EOTHA_HAIL_RECEIPT_V1', 'ascii'),
+    str(receipt.pilotId),
+    Buffer.from(receipt.stationEntityId.replaceAll('-', ''), 'hex'),
+    str(receipt.systemH3),
+    str(receipt.controllingFactionId),
+    u32(receipt.hailIntent),
+    u64(receipt.issuedAtMs),
+    Buffer.from(receipt.nonce, 'base64')
+  ]);
+  return { ...receipt, signature: overrides.signature ?? sign(null, payload, signer).toString('base64') };
+}
+
+/**
+ * Buys `pilot` a berth permit at the guild shipyard `stationId` the way a client does, before docking: POST
+ * /game/dock/berth with a fresh hail receipt of the yard. A docking there that completes from now on (within the hour)
+ * is covered.
+ */
+export const buyBerth = (pilot, stationId) =>
+  call(pilot, 'POST', '/game/dock/berth', { hailReceipt: berthHailReceipt(pilot, { stationEntityId: stationId }) });
+
+/**
  * An undock receipt signed the way the engine signs it (eotha-contracts `UndockReceipt`, domain
  * EOTHA_UNDOCK_RECEIPT_V1), the bytes assembled here rather than with src/lib/undock-receipt.js. The default is a cast-off
  * from a fresh independent station a second ago, after a dock 30 s earlier. `overrides` replace any field before

@@ -28,7 +28,7 @@ export default async function combatRoutes(fastify) {
 
   const send = (reply, { status, body }) => reply.code(status).send(body);
 
-  fastify.post('/combat/settle', { schema: settleSchema, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/combat/settle', { schema: settleSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!env.COMBAT_ENABLED) return send(reply, DISABLED);
     const claim = claimFromJson(request.body.claim);
     if (!claim) return send(reply, MALFORMED);

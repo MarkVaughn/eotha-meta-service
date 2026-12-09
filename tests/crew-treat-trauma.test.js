@@ -1,6 +1,6 @@
 import { after, before, describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { addCrew, app, buyBerth, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import { DockableKind } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { stationServices } from '../src/lib/outfitting-station.js';
@@ -53,10 +53,12 @@ describe('POST /game/crew/treat-trauma', () => {
     const unpaid = await treat(pilot, patient, { dockedReceipt: receipt });
     assert.equal(unpaid.statusCode, 402, unpaid.body);
     assert.equal(json(unpaid).code, 'berth_fee_unpaid');
-    const berth = await call(pilot, 'POST', '/game/dock/berth', { dockedReceipt: receipt });
+    // Paid when hailing the yard, the next docking there is covered.
+    const berth = await buyBerth(pilot, receipt.dockedEntityId);
     assert.equal(berth.statusCode, 200, berth.body);
     assert.equal(await credits(pilot), 1000);
-    const res = await treat(pilot, patient, { dockedReceipt: receipt });
+    const docked = dockedReceipt(pilot, { dockableKind: DockableKind.DOCKABLE_KIND_SHIPYARD, dockedEntityId: receipt.dockedEntityId });
+    const res = await treat(pilot, patient, { dockedReceipt: docked });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(json(res).feeCredits, 250);
     assert.equal(await credits(pilot), 750);

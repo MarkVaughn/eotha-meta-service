@@ -18,15 +18,15 @@ export default async function tradeRoutes(fastify, opts) {
 
   fastify.addHook('onRequest', fastify.authenticate);
 
-  fastify.get('/prices', async () => ({ prices: UNIT_PRICES }));
+  fastify.get('/prices', { config: { docked: 'none' } }, async () => ({ prices: UNIT_PRICES }));
 
-  fastify.get('/credits', async (request) => {
+  fastify.get('/credits', { config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const player = await prisma.player.findUnique({ where: { id: playerId }, select: { credits: true } });
     return { credits: player?.credits ?? 0 };
   });
 
-  fastify.get('/trades', async (request) => {
+  fastify.get('/trades', { config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const trades = await prisma.tradeTransaction.findMany({
       where: { playerId },
@@ -38,7 +38,7 @@ export default async function tradeRoutes(fastify, opts) {
 
   // Sell minerals from the pilot's harbor stock; records the transaction and credits the pilot.
   // Stock decrement, trade record and credit increment commit or roll back together.
-  fastify.post('/trade/sell', { schema: sellSchema }, async (request, reply) => {
+  fastify.post('/trade/sell', { schema: sellSchema, config: { docked: 'none' } }, async (request, reply) => {
     const playerId = request.user.sub;
     const { resource, quantity } = request.body;
     const unitPrice = UNIT_PRICES[resource];

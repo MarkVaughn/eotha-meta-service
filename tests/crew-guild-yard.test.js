@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { app, call, closeApp, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { app, buyBerth, call, closeApp, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import { DockableKind, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import {
   CREW_BOARD_OFFER_COUNT,
@@ -133,8 +133,9 @@ describe('the guild shipyard hiring board', () => {
     }
     const pilot = await newPilot('GuildBoard');
     await setCredits(pilot, 50_000);
+    // The berth is bought when hailing the yard, before docking.
+    assert.equal((await buyBerth(pilot, stationId)).statusCode, 200);
     const receipt = yardReceipt(pilot, { dockedEntityId: stationId });
-    assert.equal((await call(pilot, 'POST', '/game/dock/berth', { dockedReceipt: receipt })).statusCode, 200);
 
     const res = await call(pilot, 'POST', '/game/crew/board', { dockedReceipt: receipt });
     assert.equal(res.statusCode, 200, res.body);

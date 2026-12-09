@@ -1,7 +1,7 @@
 import { after, afterEach, before, describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { app, buyBerth, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import { DockableKind, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import { upgradeCost } from '../src/config/components.js';
 import { landerStock, landerStockRefusal, stationServices } from '../src/lib/outfitting-station.js';
@@ -151,9 +151,9 @@ describe('POST /ship/upgrade for LANDER by station kind', () => {
 
   test('a signed guild shipyard fits an Artisan tier 3 lander and refuses a Cheap one without charging', async () => {
     const pilot = await richPilot();
-    // The yard does business once the docking's berth is paid (POST /game/dock/berth).
+    // The yard does business with a docking its berth permit covers, bought when hailing it (POST /game/dock/berth).
     const yard = { dockableKind: SHIPYARD, wealth: WEALTHS.THRIVING, dockedEntityId: randomUUID() };
-    const berth = await call(pilot, 'POST', '/game/dock/berth', { dockedReceipt: dockedReceipt(pilot, yard) });
+    const berth = await buyBerth(pilot, yard.dockedEntityId);
     assert.equal(berth.statusCode, 200, berth.body);
     await setCredits(pilot, 1_000_000);
     const cheap = await buy(pilot, 1, 'CHEAP', yard);
