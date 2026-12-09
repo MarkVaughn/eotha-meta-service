@@ -26,7 +26,7 @@ import {
 } from '../../config/outfitting.js';
 import { devPassengersEnabled } from '../../config/dev.js';
 import { currentLease } from '../../lib/cargo.js';
-import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
+import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
@@ -136,7 +136,7 @@ export default async function shipRoutes(fastify, opts) {
     // A station that locked the pilot out does no business with them, and the guild shipyard none until its berth is paid.
     const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
     if (lockout) return reply.code(403).send(lockout);
-    const berth = await berthRefusal(prisma, playerId, dockedReceipt);
+    const berth = await permitRefusal(prisma, playerId, dockedReceipt);
     if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
 
     if (ESSENTIAL_COMPONENTS.includes(componentType) && targetTier === 0) {
@@ -322,7 +322,7 @@ export default async function shipRoutes(fastify, opts) {
     if (refusal) return reply.code(403).send(refusal);
     const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
     if (lockout) return reply.code(403).send(lockout);
-    const berth = await berthRefusal(prisma, playerId, dockedReceipt);
+    const berth = await permitRefusal(prisma, playerId, dockedReceipt);
     if (berth) return reply.code(BERTH_UNPAID_STATUS).send(berth);
 
     const outcome = await withActiveShip(request, async (tx, ship) => {
