@@ -2,7 +2,7 @@ import { effectiveMorale, withFlyingColors } from '../../config/crew.js';
 import { moraleBand } from '../../config/crew-morale.js';
 import { FACTION_IDS, FLYING_COLORS_MIN_REP, rivalFaction } from '../../config/factions.js';
 import { HAIL_INTENT_REQUEST_MINING_PERMIT, MINING_VIOLATION_MAX_FUTURE_SKEW_MS, miningPermitCost, standingTier } from '../../config/regulation.js';
-import { BERTH_UNPAID_STATUS, berthRefusal } from '../../lib/berth.js';
+import { BERTH_UNPAID_STATUS, permitRefusal } from '../../lib/berth.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
@@ -102,7 +102,7 @@ export default async function factionsRoutes(fastify) {
     if (refused) return [403, refusal({ code: refused.code === 'docked_receipt_expired' ? 'docked_receipt_required' : refused.code })];
     const lockout = await stationLockoutRefusal(prisma, request.user.sub, dockedReceipt.dockedEntityId, Date.now());
     if (lockout) return [403, lockout];
-    const berth = await berthRefusal(prisma, request.user.sub, dockedReceipt);
+    const berth = await permitRefusal(prisma, request.user.sub, dockedReceipt);
     return berth ? [BERTH_UNPAID_STATUS, berth] : null;
   }
 

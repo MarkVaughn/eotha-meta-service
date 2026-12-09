@@ -13,13 +13,24 @@ export const DOCKED_RECEIPT_MAX_SKEW_MS = 5_000;
 // matches the 15 minute window that roll is bucketed on (src/lib/crew-docking.js).
 export const UNDOCK_RECEIPT_TTL_MS = 900_000;
 
-// The guild shipyard's berth fee (merc-shipyard design §4.3): a dock whose docked receipt signs DOCKABLE_KIND_SHIPYARD
-// does no business with a pilot until they pay this once for the docking (POST /game/dock/berth). Selling cargo or
-// charts and undocking are never held back by it.
+// The guild shipyard's berth fee (merc-shipyard design §4.3): the price of a berth permit (POST /game/dock/berth), the
+// signed permission a guild shipyard docks a pilot with (eotha-contracts 1.45.0 BerthPermit). A docking at a yard
+// that no permit covers does no business with the pilot. Selling cargo or charts and undocking are never held back by it.
 export const BERTH_FEE_CREDITS = 500;
 
-// A paid berth also covers any docking at the same yard that begins no later than this long after the payment, so
-// undocking and docking again, or a reconnect, within the hour is not charged twice.
+// How long a berth permit is valid from its issue: one hour, fixed by the contract (`expires_at_ms` is exactly
+// `issued_at_ms` + 3_600_000). The pilot may dock, undock and dock again at the yard for that hour.
+export const BERTH_PERMIT_TTL_MS = 3_600_000;
+
+// A berth payment while the pilot already holds a permit for the same yard with at least this long left is answered
+// with that permit and charges nothing; within its last 10 minutes a new hour is sold at full price.
+export const BERTH_PERMIT_RENEW_MS = 600_000;
+
+// The clock skew a berth permit's window allows either side, as the engine allows it (the contract's 5 s).
+export const BERTH_PERMIT_SKEW_MS = 5_000;
+
+// A legacy `BerthPayment` (paid after docking, before berth permits) covers any docking at the same yard that
+// completes no later than this long after the payment. Read-only: no payment is recorded any more.
 export const BERTH_REDOCK_GRACE_MS = 3_600_000;
 
 // How far past the meta-service clock an undock receipt's `undockedAtMs` may be before it is refused. Matches

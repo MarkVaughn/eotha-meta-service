@@ -1,9 +1,10 @@
-import { BERTH_FEE_CREDITS, BERTH_REDOCK_GRACE_MS } from '../config/docking.js';
+import { BERTH_FEE_CREDITS, BERTH_PERMIT_SKEW_MS, BERTH_REDOCK_GRACE_MS } from '../config/docking.js';
 import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
 
-// The guild shipyard's berth fee (merc-shipyard design §4.3). The engine docks a pilot at a yard as at any independent
-// dock and never looks at the wallet, so the fee is charged here, after docking: POST /game/dock/berth takes it, and
-// `berthRefusal` holds back the yard's services until it is paid.
+// The guild shipyard's berth fee (merc-shipyard design §4.3), paid for a berth permit (eotha-contracts 1.45.0): the
+// pilot pays when it hails the yard (or, for a docking no permit covers yet, while docked) with POST /game/dock/berth,
+// and the engine docks it at the yard only with the signed permit. `permitRefusal` holds back the yard's services from
+// a docking that no permit covers, as defense in depth behind the engine.
 
 /**
  * Whether the dock `receipt` vouches for charges a berth fee: only the mercenary guild's shipyard does, the dock whose
@@ -14,41 +15,65 @@ import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
 export const chargesBerth = (receipt) => receipt.dockableKind === DockableKind.DOCKABLE_KIND_SHIPYARD;
 
 /**
- * `db` is the Prisma client or an open transaction. The pilot's berth payment that covers the docking `receipt`
- * vouches for, or null: the latest one made at that dock no earlier than BERTH_REDOCK_GRACE_MS before the docking
- * completed. A payment made during the docking always covers it, and one made within the hour before it covers it too
- * (a re-dock).
+ * `db` is the Prisma client or an open transaction. What covers the docking `receipt` vouches for at its yard, or null:
+ * `{ permit }`, the pilot's latest berth permit for that yard that was bought for this docking (`coversDockedAtMs`) or
+ * whose window, widened by the clock skew either side, holds the time the docking completed (a permit admits: one that
+ * expires while the ship is docked keeps covering that docking); or else `{ payment }`, a legacy `BerthPayment` made at
+ * that yard no earlier than BERTH_REDOCK_GRACE_MS before the docking completed.
  */
-export function coveringBerth(db, playerId, receipt) {
-  return db.berthPayment.findFirst({
+export async function coveringBerth(db, playerId, receipt) {
+  const stationId = receipt.dockedEntityId;
+  const dockedAtMs = Number(receipt.dockedAtMs);
+  const permit = await db.berthPermit.findFirst({
     where: {
       playerId,
-      stationId: receipt.dockedEntityId,
-      paidAt: { gte: new Date(Number(receipt.dockedAtMs) - BERTH_REDOCK_GRACE_MS) }
+      stationId,
+      OR: [
+        { coversDockedAtMs: BigInt(receipt.dockedAtMs) },
+        { issuedAt: { lte: new Date(dockedAtMs + BERTH_PERMIT_SKEW_MS) }, expiresAt: { gte: new Date(dockedAtMs - BERTH_PERMIT_SKEW_MS) } }
+      ]
     },
+    orderBy: { issuedAt: 'desc' }
+  });
+  if (permit) return { permit };
+  const payment = await db.berthPayment.findFirst({
+    where: { playerId, stationId, paidAt: { gte: new Date(dockedAtMs - BERTH_REDOCK_GRACE_MS) } },
     orderBy: { paidAt: 'desc' }
   });
+  return payment ? { payment } : null;
 }
 
 /**
- * The view of a `BerthPayment` row: the docking it was paid for, when, what it cost, and until when a new docking at
- * the same yard is covered by it (one that completes at or before `redock_covered_until_ms`).
+ * The view of what covers a docking (a `coveringBerth` result): the docking it was bought for (null for a permit bought
+ * with a hail, before docking), when it was paid, what it cost, and until when a docking at the same yard is covered by
+ * it (one that completes at or before `redock_covered_until_ms`).
  */
-export const berthView = (row) => ({
-  station_id: row.stationId,
-  docked_at_ms: Number(row.dockedAtMs),
-  paid_at_ms: row.paidAt.getTime(),
-  fee_credits: row.feeCredits,
-  redock_covered_until_ms: row.paidAt.getTime() + BERTH_REDOCK_GRACE_MS
-});
+export function berthView({ permit, payment }) {
+  if (permit) {
+    return {
+      station_id: permit.stationId,
+      docked_at_ms: permit.coversDockedAtMs === null ? null : Number(permit.coversDockedAtMs),
+      paid_at_ms: permit.issuedAt.getTime(),
+      fee_credits: permit.feeCredits,
+      redock_covered_until_ms: permit.expiresAt.getTime()
+    };
+  }
+  return {
+    station_id: payment.stationId,
+    docked_at_ms: Number(payment.dockedAtMs),
+    paid_at_ms: payment.paidAt.getTime(),
+    fee_credits: payment.feeCredits,
+    redock_covered_until_ms: payment.paidAt.getTime() + BERTH_REDOCK_GRACE_MS
+  };
+}
 
 /**
  * `db` is the Prisma client or an open transaction. The 402 body refusing `playerId` a docked service at the dock
- * `receipt` vouches for while that dock charges a berth fee the docking has not paid, or null. Every docked route that
- * checks a station lockout checks this after it, except the ones a broke pilot needs to recover: selling cargo and
- * charts, and undocking.
+ * `receipt` vouches for while that dock charges a berth fee and no berth permit (or legacy payment) covers the docking,
+ * or null. Every docked route that checks a station lockout checks this after it, except the ones a broke pilot needs
+ * to recover: selling cargo and charts, and undocking.
  */
-export async function berthRefusal(db, playerId, receipt) {
+export async function permitRefusal(db, playerId, receipt) {
   if (!chargesBerth(receipt)) return null;
   if (await coveringBerth(db, playerId, receipt)) return null;
   return {
@@ -59,5 +84,5 @@ export async function berthRefusal(db, playerId, receipt) {
   };
 }
 
-/** The status a `berthRefusal` body is sent with. */
+/** The status a `permitRefusal` body is sent with. */
 export const BERTH_UNPAID_STATUS = 402;
