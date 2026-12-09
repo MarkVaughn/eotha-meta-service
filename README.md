@@ -227,7 +227,7 @@ pnpm exec prisma migrate deploy
 ```
 `pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` exits 0 when the database matches `schema.prisma`.
 
-**An environment already built with `prisma db push`** has tables but no migration history, so `migrate deploy` would try to create them again. Tell Prisma which migrations the database already contains, then deploy the rest. A migration counts as contained when the database already has everything it adds (its tables and columns), whichever release created it. List them with `pnpm exec prisma migrate status` and compare against the migration SQL.
+**An environment already built with `prisma db push`** has tables but no migration history, so `migrate deploy` would try to create them again. Tell Prisma which migrations the database already contains, then deploy the rest. A migration counts as contained when the database already has everything it adds (its tables and columns) and nothing it drops, whichever release created it. List them with `pnpm exec prisma migrate status` and compare against the migration SQL.
 
 - **Database already up to date with the current `schema.prisma`** (the usual case: `db push` has been run on every release). Mark **all** migrations as applied and do not run `migrate deploy` over them:
   ```bash
@@ -501,7 +501,7 @@ An abandon cooldown never ends one already running at that dock sooner. Each aba
 
 `cooldown_ms` is the cooldown the abandon starts; one already running at the origin for longer is kept. The terms leave out what an abandon does to the crew (the morale of a Loyalist or Perfectionist, see [Crew](#crew)) and, for a covert contraband mission, a later customs capture (see [Customs](#customs)).
 
-**Hostages.** The passengers of a hostage passage stay in `passengers_aboard`, so their berths stay occupied across logout: no crew can be hired (`insufficient_free_berths`) and no mission needing those berths accepted until they are dropped. The `AbandonedMission` row keeps the state (`hostageBerths` above 0, `abandonedAt` the start, the origin system and the destination, which the drop-off place is judged against). While docked at any station or outpost the pilot drops them with `POST /game/missions/disembark` and a signed docked receipt; the sponsoring faction then loses reputation (recorded in the ledger as `HOSTAGE_DISEMBARKED`):
+**Hostages.** The passengers of a hostage passage stay in `passengers_aboard`, so their berths stay occupied across logout: no crew can be hired (`insufficient_free_berths`) and no mission needing those berths accepted until they are dropped. The `AbandonedMission` row keeps the state (`hostageBerths` above 0, `abandonedAt` the start, the origin system and the destination, which the drop-off place is judged against). While docked at any station or outpost whose [docked gate](#guild-shipyard-berth) admits them, the pilot drops them with `POST /game/missions/disembark` and a signed docked receipt; the sponsoring faction then loses reputation (recorded in the ledger as `HOSTAGE_DISEMBARKED`):
 
 | Part | Amount |
 |---|---|
