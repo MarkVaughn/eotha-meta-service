@@ -1,7 +1,7 @@
 // Combat settlement (eotha-contracts 1.33.0, a defeat's fine_credits 1.36.0, lockout_station_ids 1.37.0, crime_guild_id
-// 1.47.0; design 7 and 8.4): what this service does with the engine's signed `CombatOutcomeClaim`. The claim reaches
-// it on two paths, the engine's own penalty delivery (PENALTY_KIND_COMBAT_OUTCOME, POST
-// /internal/v1/rtse/penalty-events) and the client's relay (POST /game/combat/settle), and settleCombatOutcome is the
+// 1.47.0, revealed_guild_yard_id and revealed_guild_yard_h3 1.48.0; design 7 and 8.4): what this service does with the
+// engine's signed `CombatOutcomeClaim`. The claim reaches it on two paths, the engine's own penalty delivery
+// (PENALTY_KIND_COMBAT_OUTCOME, POST /internal/v1/rtse/penalty-events) and the client's relay (POST /game/combat/settle), and settleCombatOutcome is the
 // one transaction both share: whichever arrives first commits every effect, keyed by the claim's nonce in
 // CombatLedger, and the other is answered with what that commit recorded. A pilot's fight settles once as well, by
 // the claim's combat_id: a second claim for a fight already settled (the engine signs it again, with a new nonce,
@@ -61,6 +61,7 @@ import {
 } from './crew.js';
 import { takeCredits } from './customs.js';
 import { imposeGuildBan } from './guild-ban.js';
+import { LEAD_SOURCES, isYardId, isYardSystem, recordKnownGuildYard } from './guild-yard-lead.js';
 import { isTraumatized } from './infirmary.js';
 import {
   flagForCustoms,
@@ -117,8 +118,10 @@ const bytes16 = (value, field) => {
  * CombatOutcomeClaim, and the fixed vectors of `scripts/check-combat-outcome-vector.js`). `claim` is in the form
  * claimFromProto and claimFromJson return. A non-zero fine_credits (1.36.0) is signed as a suffix after the nonce, so a
  * claim without a fine signs as it did before, a non-empty lockout_station_ids (1.37.0) as a suffix after it, so a
- * claim naming no station signs as it did before, and a non-empty crime_guild_id (1.47.0) as a last suffix after that,
- * so a claim naming no guild signs as it did before. Throws on a malformed field; verifyCombatOutcomeClaim never does.
+ * claim naming no station signs as it did before, a non-empty crime_guild_id (1.47.0) as a suffix after that, so a
+ * claim naming no guild signs as it did before, and a non-empty revealed_guild_yard_id with its revealed_guild_yard_h3
+ * (1.48.0) as a last suffix, so a claim revealing no shipyard signs as it did before. Throws on a malformed field;
+ * verifyCombatOutcomeClaim never does.
  */
 export function canonicalCombatOutcomePayload(claim) {
   return Buffer.concat([
@@ -157,7 +160,8 @@ export function canonicalCombatOutcomePayload(claim) {
     ...(claim.lockoutStationIds.length
       ? [u32(claim.lockoutStationIds.length), ...claim.lockoutStationIds.map(lenPrefixed)]
       : []),
-    ...(claim.crimeGuildId ? [lenPrefixed(claim.crimeGuildId)] : [])
+    ...(claim.crimeGuildId ? [lenPrefixed(claim.crimeGuildId)] : []),
+    ...(claim.revealedGuildYardId ? [lenPrefixed(claim.revealedGuildYardId), lenPrefixed(claim.revealedGuildYardH3)] : [])
   ]);
 }
 
@@ -179,7 +183,9 @@ const STATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * nonce, a known outcome, hull_end_pct at most 100, restore_duration_ms in 90000..=600000 on DEFEAT_DISABLED and 0
  * otherwise, fine_credits 0 on any outcome but DEFEAT_DISABLED, every lockout_station_ids entry a lowercase hyphenated
  * UUID and none at all without a station_lockout_min, and a crime_guild_id (1.47.0) that is empty or "merc-guild" and,
- * when set, on a fight the pilot opened with no standing change, no citation and a station named), at most one wear
+ * when set, on a fight the pilot opened with no standing change, no citation and a station named, and a revealed
+ * shipyard (1.48.0) with both of its fields or neither, a lowercase hyphenated UUID and a 15 character lowercase hex
+ * cell, only on a victory over pirates), at most one wear
  * entry per known component type, each at most 100 points, and an end no further ahead of this service's clock than COMBAT_CLAIM_MAX_FUTURE_SKEW_MS.
  */
 export function combatClaimProblem(claim, nowMs) {
@@ -208,6 +214,14 @@ export function combatClaimProblem(claim, nowMs) {
     if (claim.factionRepDelta !== 0 || claim.repTargetFaction !== '') return 'crime_guild_id is set with a standing change';
     if (claim.issueCustomsCitation) return 'crime_guild_id is set with a customs citation';
     if (claim.lockoutStationIds.length === 0) return 'crime_guild_id is set without a locked-out station';
+  }
+  if (claim.revealedGuildYardId || claim.revealedGuildYardH3) {
+    if (!claim.revealedGuildYardId || !claim.revealedGuildYardH3) return 'only one of revealed_guild_yard_id and revealed_guild_yard_h3 is set';
+    if (!isYardId(claim.revealedGuildYardId)) return 'revealed_guild_yard_id is not a lowercase hyphenated UUID';
+    if (!isYardSystem(claim.revealedGuildYardH3)) return 'revealed_guild_yard_h3 is not 15 characters of lowercase hex';
+    if (!isVictory(claim.outcome) || claim.primaryEnemyRole !== NpcRole.NPC_ROLE_PIRATE) {
+      return 'a revealed shipyard is set on a fight other than a victory over pirates';
+    }
   }
   const types = claim.componentWear.map((wear) => wear.componentType);
   if (types.some((type) => !COMPONENT_TYPE_KEYS[type]) || new Set(types).size !== types.length) {
@@ -255,7 +269,9 @@ export function claimFromProto(message) {
     signature: Buffer.from(message.signature),
     fineCredits: message.fineCredits ?? 0,
     lockoutStationIds: [...(message.lockoutStationIds ?? [])],
-    crimeGuildId: message.crimeGuildId ?? ''
+    crimeGuildId: message.crimeGuildId ?? '',
+    revealedGuildYardId: message.revealedGuildYardId ?? '',
+    revealedGuildYardH3: message.revealedGuildYardH3 ?? ''
   };
 }
 
@@ -354,7 +370,9 @@ export function claimFromJson(raw) {
       signature: jsonBytes(claim.signature),
       fineCredits: jsonUint(claim.fineCredits),
       lockoutStationIds: jsonList(claim.lockoutStationIds, jsonString),
-      crimeGuildId: jsonString(claim.crimeGuildId)
+      crimeGuildId: jsonString(claim.crimeGuildId),
+      revealedGuildYardId: jsonString(claim.revealedGuildYardId),
+      revealedGuildYardH3: jsonString(claim.revealedGuildYardH3)
     };
   } catch (err) {
     if (err instanceof Malformed) return null;
@@ -726,6 +744,22 @@ function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
   });
 }
 
+/**
+ * Inside `tx`: keeps the shipyard `claim` reveals (a pirates' mercy plea, eotha-contracts 1.48.0) as `playerId`'s lead,
+ * learned when the fight ended, unless the pilot already holds one to it. Returns `{ stationId, systemH3, source,
+ * learnedAtMs, isNew }` for the lead the pilot holds, which is the earlier one when `isNew` is false.
+ */
+async function revealGuildYard(tx, playerId, claim) {
+  const { lead, isNew } = await recordKnownGuildYard(tx, playerId, {
+    stationId: claim.revealedGuildYardId,
+    systemH3: claim.revealedGuildYardH3,
+    source: LEAD_SOURCES.MERCY_PLEA,
+    sourceRef: claim.nonce.toString('hex'),
+    learnedAtMs: claim.completedAtMs
+  });
+  return { stationId: lead.stationId, systemH3: lead.systemH3, source: lead.source, learnedAtMs: lead.learnedAt.getTime(), isNew };
+}
+
 // Inside `tx`, holding the pilot's lock: applies every effect of a verified `claim` that has not been settled, at
 // `nowMs`, to the pilot and its active ship (the only ship a pilot flies; the claim's ship_id is the one the session
 // token named, which is the same ship). Returns the settlement summary CombatLedger keeps.
@@ -736,7 +770,8 @@ function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
 // is kept on the CombatLedger row settleCombatOutcome writes, which the signed enforcement projection reads, and also
 // flags the session token (flagForCustoms). A guild crime (1.47.0) also bans the pilot from every shipyard of the
 // guild (imposeGuildBan), for a time its offence streak sets; the summary's `guildBan` is
-// `{ guildId, offences, untilMs }`, null for any other claim.
+// `{ guildId, offences, untilMs }`, null for any other claim. A shipyard the beaten pirates gave away (1.48.0) is kept
+// as the pilot's lead for good (revealGuildYard); the summary's `guildYardLead` is null for a claim revealing none.
 async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested }) {
   // The pay first, so a defeat that also earned siege relief can pay its tow out of it.
   const payroll = await payrollCrewOf(tx, playerId, ship);
@@ -789,6 +824,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   const guildBan = crime?.guildId
     ? await imposeGuildBan(tx, playerId, { guildId: crime.guildId, offenceAtMs: claim.completedAtMs })
     : null;
+  const guildYardLead = claim.revealedGuildYardId ? await revealGuildYard(tx, playerId, claim) : null;
 
   const crewUpdates = crewUpdatesOf(
     { duty: duty.effects, traumas, moraleShock: defeat?.moraleShock ?? [], reactions },
@@ -818,6 +854,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     privateering,
     crime,
     guildBan,
+    guildYardLead,
     componentHealth,
     crewUpdates
   };

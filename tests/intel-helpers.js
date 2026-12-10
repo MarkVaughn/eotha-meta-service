@@ -8,7 +8,7 @@ import { app, rtseKey, voucherPublicKey } from './helpers.js';
 export const HOUR_MS = 3_600_000;
 export const currentHour = () => Math.floor(Date.now() / HOUR_MS);
 
-const CATEGORY = { TIP: 1, LEAD: 2, RECRUIT: 3, SITE: 4, SIGHTING: 5, DEPOSIT: 6, DRIFTING: 7, WARNING: 8, HIDEOUT: 9 };
+const CATEGORY = { TIP: 1, LEAD: 2, RECRUIT: 3, SITE: 4, SIGHTING: 5, DEPOSIT: 6, DRIFTING: 7, WARNING: 8, HIDEOUT: 9, YARD_LEAD: 10 };
 export { CATEGORY };
 
 const str = (value) => {
@@ -55,6 +55,8 @@ function detailFor(category, slot, missionId) {
       return { pirateWarning: { systemH3: secret, distanceHexes: 2 } };
     case CATEGORY.HIDEOUT:
       return { raiderHideout: { systemH3: secret, distanceHexes: 2 } };
+    case CATEGORY.YARD_LEAD:
+      return { guildYardLead: { targetStationId: randomUUID(), targetStationName: secret, targetSystemH3: '88283082a9fffff' } };
     default:
       return { playerSighting: { sightingId: randomUUID(), shipName: secret, captainName: 'Vance', hullClass: 'OBSERVABLE_HULL_CLASS_MEDIUM', weaponBracket: 'OBSERVABLE_WEAPON_BRACKET_STRONG_MILITARY', shieldBracket: 'OBSERVABLE_SHIELD_BRACKET_HEAVY_MILITARY', minutesSinceDeparture: 35, conductNote: secret } };
   }

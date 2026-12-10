@@ -37,11 +37,11 @@ describe('the docked route registry', () => {
     assert.deepEqual(routesOf('exempt'), [...EXEMPT].sort());
   });
 
-  test('chart registration and the berth purchase take no docked receipt: they are not docked services', () => {
+  test('chart registration, the berth purchase and guild shipyard leads take no docked receipt: they are not docked services', () => {
     const none = routesOf('none');
     for (const route of [
       'POST /game/charts/register-planet', 'POST /game/charts/claim-system', 'POST /game/dock/berth', 'GET /game/dock/berth/permits',
-      'GET /game/credits', 'GET /ship/loadout'
+      'GET /game/credits', 'GET /ship/loadout', 'POST /game/intel/guild-yard-lead', 'GET /game/intel/guild-yards'
     ]) {
       assert.ok(none.includes(route), route);
     }
