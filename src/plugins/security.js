@@ -7,6 +7,7 @@ import { join, resolve } from 'path';
 import env from '../config/env.js';
 import { EnforcementProjection } from '../lib/contracts/penalty.js';
 import { encodeResumeState, signResumeState } from '../lib/ship-state.js';
+import { pilotRequestLimit } from '../lib/pilot-requests.js';
 
 const SESSION_TOKEN_HEADER = 'x-eotha-token';
 const ENFORCEMENT_PROJECTION_DOMAIN = Buffer.from('EOTHA_ENFORCEMENT_PROJECTION_V1', 'ascii');
@@ -82,10 +83,26 @@ async function securityPlugin(fastify, opts) {
     return { resumeState, resumeSignature: signResumeState(resumeState, privateKey) };
   });
 
+  // A request holds its pilot's slot from authentication until its answer is ready, which is after the handler's last
+  // query. A client hanging up does not give the slot back early: the handler is still running. onResponse covers an
+  // answer that never reached onSend.
+  const pilotRequests = pilotRequestLimit(env.MAX_REQUESTS_IN_FLIGHT_PER_PILOT);
+  fastify.decorate('pilotRequests', pilotRequests);
+  fastify.decorateRequest('releasePilotSlot', null);
+  fastify.addHook('onSend', (request, reply, payload, done) => {
+    request.releasePilotSlot?.();
+    done(null, payload);
+  });
+  fastify.addHook('onResponse', (request, reply, done) => {
+    request.releasePilotSlot?.();
+    done();
+  });
+
   // Decorator to protect specific meta endpoints. The session JWT is read from `Authorization: Bearer`
   // and, only when no Bearer is present, from `X-Eotha-Token`. Browsers behind a basic-auth tunnel
   // (the ngrok dev client) cannot use Authorization, since it overrides their cached basic-auth login.
   // Both sources get identical signature, issuer and expiry checks from the same jwtVerify call.
+  // A verified pilot with too many requests already in flight is answered 429 here, before any database work.
   fastify.decorate('authenticate', async (request, reply) => {
     try {
       const hasBearer = /^Bearer\s/i.test(request.headers.authorization ?? '');
@@ -96,7 +113,14 @@ async function securityPlugin(fastify, opts) {
       }
     } catch (err) {
       reply.code(401).send({ error: 'Unauthorized credentials' });
+      return;
     }
+    const release = pilotRequests.acquire(request.user.sub);
+    if (!release) {
+      return reply.code(429).header('retry-after', '1')
+        .send({ error: 'Too many requests in flight. Wait for one to finish.', code: 'too_many_requests_in_flight' });
+    }
+    request.releasePilotSlot = release;
   });
 }
 

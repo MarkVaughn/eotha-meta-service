@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, signedOffer } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, signedOffer, pinCrewBoard } from './helpers.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalSaleRecordPayload } from '../src/lib/cargo.js';
 import { computeShipAttributes } from '../src/config/components.js';
@@ -21,6 +21,8 @@ import { SETTLEMENT, settleUtilization } from '../src/config/crew-morale.js';
 import { boardingReasons, clandestineBonusCredits, oreSaleBonusCredits } from '../src/lib/crew.js';
 import { generateCrewBoard } from '../src/lib/crew-generator.js';
 import { withCrewReputationBonus, withCrewRivalHarmCut } from '../src/lib/reputation.js';
+
+const BOARD_NOW = pinCrewBoard();
 
 before(async () => { await app.ready(); });
 after(closeApp);
@@ -208,7 +210,7 @@ describe('hiring', () => {
   // The first station whose board offers a Novice of `crewClass` whose quirk adds nothing to its class numbers.
   function findNovice(crewClass) {
     for (let i = 0; i < 20_000; i++) {
-      const candidate = generateCrewBoard(stationAt(i), Date.now()).candidates.find((c) => c.crewClass === crewClass && c.rank === 'NOVICE' && plainQuirk(c.quirkId));
+      const candidate = generateCrewBoard(stationAt(i), BOARD_NOW).candidates.find((c) => c.crewClass === crewClass && c.rank === 'NOVICE' && plainQuirk(c.quirkId));
       if (candidate) return { stationId: stationAt(i), candidate };
     }
     throw new Error(`no station offers a Novice ${crewClass}`);

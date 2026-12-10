@@ -1,18 +1,19 @@
 import fp from 'fastify-plugin';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { DEFAULT_POOL_SIZE, REQUEST_TRANSACTION } from '../config/database.js';
 
 // Prisma 7 talks to PostgreSQL through node-postgres (the driver adapter) instead of its Rust query engine, which read
-// these settings from the connection URL. This keeps the engine's behaviour for the same DATABASE_URL:
+// these settings from the connection URL. For the same DATABASE_URL:
 // - queries address the URL's `schema` (default `public`), as the engine did;
-// - a `connection_limit` in the URL still caps the pool (unset, node-postgres's own limit of 10 applies);
+// - a `connection_limit` in the URL still sets the pool size (unset or invalid, DEFAULT_POOL_SIZE);
 // - a connection attempt gives up after 5 s (node-postgres would wait forever) and an idle connection is kept for
 //   300 s (node-postgres would close it after 10 s), the engine's defaults.
 export function pgAdapterArgs(databaseUrl) {
   const params = new URL(databaseUrl).searchParams;
-  const pool = { connectionString: databaseUrl, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 300_000 };
   const limit = Number.parseInt(params.get('connection_limit') ?? '', 10);
-  if (limit > 0) pool.max = limit;
+  const max = limit > 0 ? limit : DEFAULT_POOL_SIZE;
+  const pool = { connectionString: databaseUrl, max, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 300_000 };
   return [pool, { schema: params.get('schema') || 'public' }];
 }
 
@@ -23,6 +24,7 @@ async function prismaPlugin(fastify, opts) {
 
   const prisma = new PrismaClient({
     adapter: new PrismaPg(...pgAdapterArgs(databaseUrl)),
+    transactionOptions: { ...REQUEST_TRANSACTION },
     log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error']
   });
 

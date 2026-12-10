@@ -16,6 +16,7 @@ import {
   retryOnUniqueViolation
 } from './penalty-settlement.js';
 import { LEDGER_REASONS, adjustReputation } from './reputation.js';
+import { SETTLEMENT_TRANSACTION } from '../config/database.js';
 
 export const PATROL_FINE_DOMAIN = Buffer.from('EOTHA_PATROL_FINE_V1', 'ascii'); // 20 bytes
 
@@ -175,5 +176,5 @@ export async function settlePatrolFine({ prisma, fastify, playerId, claim, nowMs
     }, nowMs);
     const ledger = await tx.patrolFineLedger.findUnique({ where });
     return { replayed: false, ledger, ...authority };
-  }));
+  }, SETTLEMENT_TRANSACTION));
 }

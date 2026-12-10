@@ -9,7 +9,7 @@ describe('pgAdapterArgs', () => {
   test('keeps the Prisma 6 engine timeouts and the URL schema', () => {
     const url = 'postgresql://postgres:postgres@localhost:5432/eotha_meta?schema=public';
     const [pool, options] = pgAdapterArgs(url);
-    assert.deepEqual(pool, { connectionString: url, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 300_000 });
+    assert.deepEqual(pool, { connectionString: url, max: 20, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 300_000 });
     assert.deepEqual(options, { schema: 'public' });
   });
 
@@ -28,10 +28,10 @@ describe('pgAdapterArgs', () => {
     assert.equal(pool.max, 7);
   });
 
-  test('without a valid connection_limit the pool keeps its default size', () => {
+  test('without a valid connection_limit the pool has the default 20 connections', () => {
     for (const query of ['', '?connection_limit=', '?connection_limit=0', '?connection_limit=many']) {
       const [pool] = pgAdapterArgs(`postgresql://localhost:5432/eotha_meta${query}`);
-      assert.equal('max' in pool, false, query);
+      assert.equal(pool.max, 20, query);
     }
   });
 });

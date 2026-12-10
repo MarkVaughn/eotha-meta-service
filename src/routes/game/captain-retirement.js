@@ -23,7 +23,7 @@ import {
   retiredCaptainView,
   retiredCaptainsOf
 } from '../../lib/retirement.js';
-import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 
 // `dockedReceipt` is optional in the schema on purpose, like the captain trait route: its absence is
 // answered with the coded 403 `docked_receipt_required` rather than a generic schema 400.
@@ -171,16 +171,15 @@ export default async function captainRetirementRoutes(fastify) {
 
   // The Hall of Command: every captain the pilot has retired, and the Legacy Doctrines they hold.
   fastify.get('/captain/retired', { config: { docked: 'none' } }, async (request) => {
-    return prisma.$transaction(async (tx) => {
-      await lockActiveShip(tx, request.user);
-      const rows = await retiredCaptainsOf(tx, request.user.sub);
-      return {
-        retiredCaptains: rows.map(retiredCaptainView),
-        activeDoctrineIds: await activeDoctrineIdsOf(tx, request.user.sub),
-        maxActiveDoctrines: MAX_ACTIVE_LEGACY_DOCTRINES,
-        doctrines: Object.values(LEGACY_DOCTRINES).map(({ id, name, tier, summary }) => ({ id, name, tier, summary }))
-      };
-    });
+    // Creates a first-time pilot's ship and captain, as every ship read does.
+    await readActiveShip(prisma, request.user);
+    const rows = await retiredCaptainsOf(prisma, request.user.sub);
+    return {
+      retiredCaptains: rows.map(retiredCaptainView),
+      activeDoctrineIds: await activeDoctrineIdsOf(prisma, request.user.sub),
+      maxActiveDoctrines: MAX_ACTIVE_LEGACY_DOCTRINES,
+      doctrines: Object.values(LEGACY_DOCTRINES).map(({ id, name, tier, summary }) => ({ id, name, tier, summary }))
+    };
   });
 
   // Retires the captain while docked and installs a successor, all under the pilot's lock: the fee, the

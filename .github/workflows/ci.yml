@@ -67,7 +67,8 @@ jobs:
       - name: Run Test Suite
         run: pnpm test
 
-  # Regenerates the contract bindings from eotha-contracts main and fails if the vendored copies differ.
+  # Regenerates the contract bindings from the eotha-contracts commit in contracts.ref and fails if the vendored copies
+  # differ, so a merge over there cannot fail a run here. contracts-freshness.yml watches for newer contracts.
   # eotha-contracts is private, so this needs the CONTRACTS_READ_TOKEN secret (fine-grained, read-only
   # contents access to that repo). A missing secret fails the job; only fork PRs and Dependabot runs, which GitHub never
   # gives secrets, skip it.
@@ -101,12 +102,20 @@ jobs:
 
       # The token is used by this step alone, and persist-credentials: false keeps it out of .git/config
       # so the later steps (pnpm install, buf generate) never see it.
-      - name: Checkout eotha-contracts (main)
+      - name: Read the declared contracts commit
+        id: contracts
+        if: steps.token.outputs.available == 'true'
+        run: |
+          ref="$(tr -d '[:space:]' < contracts.ref)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::contracts.ref must hold a full commit SHA."; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout eotha-contracts (contracts.ref)
         if: steps.token.outputs.available == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MarkVaughn/eotha-contracts
-          ref: main
+          ref: ${{ steps.contracts.outputs.ref }}
           path: eotha-contracts
           token: ${{ secrets.CONTRACTS_READ_TOKEN }}
           persist-credentials: false
@@ -121,12 +130,10 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
-      # CONTRACTS_REF: HEAD is the ref checked out above; without it the script would try an
-      # unauthenticated `git fetch origin main`, which cannot succeed on a private repository.
+      # The script reads contracts.ref, which the checkout above already holds.
       - name: Check Contract Drift
         if: steps.token.outputs.available == 'true'
         env:
           CONTRACTS_DIR: ${{ github.workspace }}/eotha-contracts
-          CONTRACTS_REF: HEAD
           CONTRACT_DRIFT_REQUIRE: '1'
         run: bash scripts/check-contract-drift.sh

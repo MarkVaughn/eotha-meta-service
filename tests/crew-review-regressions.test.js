@@ -1,11 +1,13 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, undockReceipt } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, undockReceipt, pinCrewBoard } from './helpers.js';
 import { generateCrewBoard } from '../src/lib/crew-generator.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalSaleRecordPayload } from '../src/lib/cargo.js';
 import { flakyDeparture } from '../src/lib/crew-docking.js';
+
+const BOARD_NOW = pinCrewBoard();
 
 before(async () => { await app.ready(); });
 after(closeApp);
@@ -195,7 +197,7 @@ describe('AGY H2: joining crew start at the current receipt baseline', () => {
     let station, candidate;
     do {
       station = randomUUID();
-      candidate = generateCrewBoard(station, Date.now()).candidates.find((c) => c.rank === 'NOVICE');
+      candidate = generateCrewBoard(station, BOARD_NOW).candidates.find((c) => c.rank === 'NOVICE');
     } while (!candidate);
     const proof = receipt(pilot, Date.now(), station);
     const res = await call(pilot, 'POST', '/game/crew/hire', { candidateId: candidate.candidateId, dockedReceipt: proof });

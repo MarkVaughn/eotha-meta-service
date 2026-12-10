@@ -1,6 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, setCredits, pinCrewBoard } from './helpers.js';
 import {
   AVERAGE_CREW_LUCK,
   CREW_LUCK_DEVIATION,
@@ -10,6 +10,8 @@ import {
   quirkView
 } from '../src/config/crew.js';
 import { candidateSeed, generateCandidate, generateCrewBoard, rollLuck } from '../src/lib/crew-generator.js';
+
+const BOARD_NOW = pinCrewBoard();
 
 before(async () => { await app.ready(); });
 after(closeApp);
@@ -66,7 +68,7 @@ describe('luck on the board and the roster', () => {
   test('the board shows a candidate its luck, and a hire keeps it', async () => {
     let found;
     for (let i = 0; i < 20_000 && !found; i++) {
-      const { candidates } = generateCrewBoard(stationAt(i), Date.now());
+      const { candidates } = generateCrewBoard(stationAt(i), BOARD_NOW);
       const candidate = candidates.find((c) => c.rank === 'NOVICE' && c.luck !== AVERAGE_CREW_LUCK && luckOf(c.quirkId) !== 0);
       if (candidate) found = { stationId: stationAt(i), candidate };
     }

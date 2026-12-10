@@ -1,10 +1,12 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, call, closeApp, dockedReceipt, json, newPilot } from './helpers.js';
+import { app, call, closeApp, dockedReceipt, json, newPilot, pinCrewBoard } from './helpers.js';
 import { CREW_BOARD_OFFER_COUNT } from '../src/config/crew.js';
 import { CREW_ROOM_SOFT_CAP, CREW_ROOM_WEIGHTS, STATION_ROOM_IDS, placementContext } from '../src/config/crew-placement.js';
 import { generateCrewBoard, placeCrewBoard, stationRoomIds } from '../src/lib/crew-generator.js';
 import { LocationType } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
+
+const BOARD_NOW = pinCrewBoard();
 
 // Where each hiring-board candidate stands on a docked station (design docked-stations §7.1): drawn by class over the
 // rooms the verified DockedReceipt V5 signs, at most two to a room while another has space.
@@ -144,7 +146,7 @@ describe('POST /game/crew/board places candidates in the signed rooms', () => {
     const res = await board(pilot, stationId, stationRooms);
     assert.equal(res.statusCode, 200, res.body);
     const body = json(res);
-    const { window, candidates } = generateCrewBoard(stationId, Date.now());
+    const { window, candidates } = generateCrewBoard(stationId, BOARD_NOW);
     const placements = placeCrewBoard(stationId, window.index, candidates, stationRoomIds(stationRooms));
     assert.deepEqual(body.candidates.map((c) => c.candidateId), candidates.map((c) => c.candidateId));
     body.candidates.forEach((view, i) => {

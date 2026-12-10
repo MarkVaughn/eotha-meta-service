@@ -17,7 +17,8 @@ import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandida
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { standingsOf } from '../../lib/reputation.js';
-import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { crewBoardClock } from '../../lib/crew-board-clock.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { hasInfirmary, isTraumatized, treatedMorale, treatmentFee } from '../../lib/infirmary.js';
 
@@ -181,16 +182,14 @@ export default async function crewRoutes(fastify) {
 
   // The pilot's roster and the limits the lounge shows.
   fastify.get('/crew', { config: { docked: 'none' } }, async (request) => {
-    return prisma.$transaction(async (tx) => {
-      const ship = await lockActiveShip(tx, request.user);
-      const standby = await standbyCrewOf(tx, request.user.sub);
-      return {
-        active: ship.crew.map((member) => crewMemberView(member, ship.traits)),
-        standby: standby.map((member) => crewMemberView(member, ship.traits)),
-        berth: berthView(ship.crew),
-        limits: crewLimits(ship)
-      };
-    });
+    const ship = await readActiveShip(prisma, request.user);
+    const standby = await standbyCrewOf(prisma, request.user.sub);
+    return {
+      active: ship.crew.map((member) => crewMemberView(member, ship.traits)),
+      standby: standby.map((member) => crewMemberView(member, ship.traits)),
+      berth: berthView(ship.crew),
+      limits: crewLimits(ship)
+    };
   });
 
   // The docked station's candidates this window, each with whether this pilot can hire them. The
@@ -205,20 +204,18 @@ export default async function crewRoutes(fastify) {
     const stationId = await dockedStation(request, reply);
     if (!stationId) return reply;
     const stationFactionId = request.body.dockedReceipt.controllingFactionId;
-    const nowMs = Date.now();
-    const { window, candidates } = generateCrewBoard(stationId, nowMs, stationFactionId, crewBoardProfile(request.body.dockedReceipt));
+    const { window, candidates } = generateCrewBoard(stationId, crewBoardClock.now(), stationFactionId, crewBoardProfile(request.body.dockedReceipt));
     const placements = placeCrewBoard(stationId, window.index, candidates, stationRoomIds(request.body.dockedReceipt.stationRooms));
-    const ctx = await prisma.$transaction(async (tx) => {
-      const ship = await lockActiveShip(tx, request.user);
-      const player = await tx.player.findUnique({ where: { id: request.user.sub }, select: { credits: true } });
-      return {
-        ship,
-        credits: player.credits,
-        standings: await standingsOf(tx, request.user.sub),
-        stationFactionId,
-        hired: await hiredCandidateIdsOf(tx, request.user.sub)
-      };
-    });
+    // A read: what it says the pilot can hire is advice, and POST /crew/hire checks it again under the lock.
+    const ship = await readActiveShip(prisma, request.user);
+    const player = await prisma.player.findUnique({ where: { id: request.user.sub }, select: { credits: true } });
+    const ctx = {
+      ship,
+      credits: player.credits,
+      standings: await standingsOf(prisma, request.user.sub),
+      stationFactionId,
+      hired: await hiredCandidateIdsOf(prisma, request.user.sub)
+    };
     return {
       stationId,
       stationFactionId: stationFactionId || null,
@@ -235,7 +232,7 @@ export default async function crewRoutes(fastify) {
     const stationId = await dockedStation(request, reply);
     if (!stationId) return reply;
     const { dockedReceipt } = request.body;
-    const candidate = findCandidate(stationId, request.body.candidateId, Date.now(), dockedReceipt.controllingFactionId, crewBoardProfile(dockedReceipt));
+    const candidate = findCandidate(stationId, request.body.candidateId, crewBoardClock.now(), dockedReceipt.controllingFactionId, crewBoardProfile(dockedReceipt));
     if (!candidate) return reply.code(404).send(refusal({ code: 'candidate_not_found' }));
 
     const outcome = await prisma.$transaction(async (tx) => {

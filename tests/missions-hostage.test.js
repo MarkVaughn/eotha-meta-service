@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer } from './helpers.js';
+import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, pinCrewBoard } from './helpers.js';
 import {
   HOSTAGE_BASE_PENALTY, HOSTAGE_MINUTES_PER_POINT, HOSTAGE_TIME_PENALTY_CAP
 } from '../src/config/missions.js';
@@ -11,6 +11,8 @@ import { generateCrewBoard } from '../src/lib/crew-generator.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { missionOfferVersion } from '../src/lib/mission-offer.js';
 import { accruedPenalty, basePenalty, disembarkPlace, hostageState } from '../src/lib/hostage.js';
+
+const BOARD_NOW = pinCrewBoard();
 
 const F5_EMPTY = { mining_permits: {}, active_lockouts: [], customs_flagged_until_ms: 0 };
 before(async () => { await app.ready(); });
@@ -260,7 +262,7 @@ describe('hostage berths block new crew', () => {
   const novice = (candidates) => candidates.filter((c) => c.rank === 'NOVICE');
   function findStation() {
     for (let i = 0; i < 20_000; i++) {
-      const { candidates } = generateCrewBoard(stationAt(i), Date.now());
+      const { candidates } = generateCrewBoard(stationAt(i), BOARD_NOW);
       const n = novice(candidates);
       if (n.length >= 2 && n[0].crewClass !== n[1].crewClass) return { stationId: stationAt(i), candidates: n };
     }

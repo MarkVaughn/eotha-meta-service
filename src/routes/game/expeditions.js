@@ -20,6 +20,7 @@ import { awayTeamClaimIsAuthentic, awayTeamClaimNonceKey, awayTeamClaimProblem, 
 import { lastExpeditionResult, recordExpeditionRefusal } from '../../lib/expedition-results.js';
 import { LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
 const int32 = { type: 'integer', minimum: -2_147_483_648, maximum: 2_147_483_647 };
@@ -373,7 +374,7 @@ export default async function expeditionRoutes(fastify) {
             replayed: false
           }
         };
-      });
+      }, SETTLEMENT_TRANSACTION);
     } catch (err) {
       if (err !== OVERFLOW) throw err;
       return reply.code(409).send({ error: 'The expedition would overflow the credit balance.', code: 'credit_overflow', recorded: false });

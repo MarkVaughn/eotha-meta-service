@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { app, buyBerth, call, closeApp, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { app, buyBerth, call, closeApp, dockedReceipt, json, newPilot, setCredits, pinCrewBoard } from './helpers.js';
 import { DockableKind, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import {
   CREW_BOARD_OFFER_COUNT,
@@ -17,6 +17,8 @@ import {
   STANDARD_RANK_WEIGHTS
 } from '../src/config/crew.js';
 import { candidateSeed, crewBoardProfile, generateCandidate, generateCrewBoard } from '../src/lib/crew-generator.js';
+
+const BOARD_NOW = pinCrewBoard();
 
 before(async () => { await app.ready(); });
 after(closeApp);
@@ -140,7 +142,7 @@ describe('the guild shipyard hiring board', () => {
     const res = await call(pilot, 'POST', '/game/crew/board', { dockedReceipt: receipt });
     assert.equal(res.statusCode, 200, res.body);
     const shown = json(res).candidates;
-    const expected = generateCrewBoard(stationId, Date.now(), '', GUILD_YARD);
+    const expected = generateCrewBoard(stationId, BOARD_NOW, '', GUILD_YARD);
     assert.deepEqual(shown.map((c) => [c.candidateId, c.crewClass, c.rank]), expected.candidates.map((c) => [c.candidateId, c.crewClass, c.rank]));
     assert.ok(GUILD_YARD_SPECIALIST_CLASSES.includes(shown[HUB_SLOT_INDEX].crewClass));
 
@@ -156,7 +158,7 @@ describe('the guild shipyard hiring board', () => {
     const receipt = dockedReceipt(pilot, { dockedEntityId: stationAt(7) });
     const res = await call(pilot, 'POST', '/game/crew/board', { dockedReceipt: receipt });
     assert.equal(res.statusCode, 200, res.body);
-    const expected = generateCrewBoard(stationAt(7), Date.now());
+    const expected = generateCrewBoard(stationAt(7), BOARD_NOW);
     assert.deepEqual(json(res).candidates.map((c) => [c.candidateId, c.crewClass, c.rank]), expected.candidates.map((c) => [c.candidateId, c.crewClass, c.rank]));
   });
 });

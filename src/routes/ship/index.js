@@ -30,7 +30,7 @@ import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
 import { standingsOf } from '../../lib/reputation.js';
-import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400.
@@ -86,7 +86,7 @@ export default async function shipRoutes(fastify, opts) {
   const fail = (status, error, extra = {}) => ({ failure: { status, body: { error, ...extra } } });
 
   fastify.get('/loadout', { config: { docked: 'none' } }, async (request) => {
-    const ship = await withActiveShip(request, async (tx, active) => active);
+    const ship = await readActiveShip(prisma, request.user);
     return toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
   });
 

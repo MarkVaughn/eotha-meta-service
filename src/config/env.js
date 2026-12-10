@@ -11,6 +11,9 @@ const envSchema = z.object({
   // Directory holding the shared Ed25519 keypair (private.pem, public.pem).
   KEYS_DIR: z.string().default('keys'),
   HOST: z.string().default('0.0.0.0'),
+  // How many requests one pilot may have in flight in this process before the next is answered 429. Keep it well under
+  // the database pool size (src/config/database.js), or one pilot can hold every connection.
+  MAX_REQUESTS_IN_FLIGHT_PER_PILOT: z.coerce.number().int().min(1).default(8),
   // Lifetime of the stateless EdDSA access token the RTSE verifies; refresh tokens renew it.
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(15 * 60),
   // Sliding lifetime of one refresh token; each rotation issues a fresh one.
