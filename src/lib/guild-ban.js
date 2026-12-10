@@ -8,23 +8,24 @@ import { GUILD_BAN_REPEAT_WINDOW_MS, MERC_GUILD_ID, guildBanLengthMs } from '../
 
 /**
  * Inside `tx`, holding the pilot's lock: records the offence of a guild crime that ended at `offenceAtMs` (the fight's
- * completed_at_ms) and bans the pilot from the guild's shipyards. An offence within GUILD_BAN_REPEAT_WINDOW_MS of the
- * pilot's latest one with the guild, either side so that claims settling out of order count alike, climbs the ladder;
- * one more than that after it starts the streak again, and one more than that before it (a claim that settled very
- * late) is older than the streak and leaves it as it is. The ban runs for its rung's length from the streak's latest
- * offence (this one, unless an offence that ended later settled first), and never ends before `minUntilMs` (the
- * claim's own station_lockout_min) or before a ban already standing. An offence settled after its ban would be over is
- * still counted, but bans nothing now. Returns `{ guildId, offences, untilMs }`.
+ * completed_at_ms) and bans the pilot from the guild's shipyards. An offence no more than GUILD_BAN_REPEAT_WINDOW_MS
+ * after the pilot's ban by the guild ends climbs the ladder; a later one starts the streak again. A claim that settled
+ * after one for a later fight counts alike: it climbs the ladder if the streak's latest offence came within the window
+ * after the end of the first-rung ban it would have earned, and otherwise leaves the streak as it is. The ban runs for
+ * its rung's length from the streak's latest offence (this one, unless an offence that ended later settled first), and
+ * never ends before a ban already standing. An offence settled after its ban would be over is still counted, but bans
+ * nothing now. Returns `{ guildId, offences, untilMs }`.
  */
-export async function imposeGuildBan(tx, playerId, { guildId, offenceAtMs, minUntilMs = 0 }) {
+export async function imposeGuildBan(tx, playerId, { guildId, offenceAtMs }) {
   const where = { playerId_guildId: { playerId, guildId } };
   const existing = await tx.guildBan.findUnique({ where });
   const previousMs = existing?.lastOffenceAt.getTime() ?? -Infinity;
-  const fresh = offenceAtMs - previousMs > GUILD_BAN_REPEAT_WINDOW_MS;
-  const stale = previousMs - offenceAtMs > GUILD_BAN_REPEAT_WINDOW_MS;
+  const previousUntilMs = existing?.until.getTime() ?? -Infinity;
+  const fresh = offenceAtMs - previousUntilMs > GUILD_BAN_REPEAT_WINDOW_MS;
+  const stale = previousMs - (offenceAtMs + guildBanLengthMs(1)) > GUILD_BAN_REPEAT_WINDOW_MS;
   const offences = fresh ? 1 : stale ? existing.offences : existing.offences + 1;
   const latestMs = Math.max(offenceAtMs, previousMs);
-  const untilMs = Math.max(latestMs + guildBanLengthMs(offences), minUntilMs, existing?.until.getTime() ?? 0);
+  const untilMs = Math.max(latestMs + guildBanLengthMs(offences), previousUntilMs);
   const lastOffenceAt = new Date(latestMs);
   await tx.guildBan.upsert({
     where,

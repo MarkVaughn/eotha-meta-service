@@ -1,6 +1,6 @@
 // Guild bans (eotha-contracts 1.47.0, merc-shipyard design §4.7): a fight the pilot opens on a guild shipyard's neutral
 // ground is a crime no faction punishes. Its claim locks the yard out and bans the pilot from every shipyard of the guild,
-// for 24 hours, then 7 days, then 30 days as offences repeat within 30 days; the ban reaches the engine on the signed
+// for 24 hours, then 7 days, then 30 days as offences repeat within 30 days of the previous ban's end; the ban reaches the engine on the signed
 // enforcement projection as a "guild:merc-guild" lockout, and this service sells the guild's berths and opens its yards'
 // services to no banned pilot.
 import { after, before, describe, test } from 'node:test';
@@ -17,6 +17,7 @@ import { combatCrime, crimeFaction, crimeGuild } from '../src/lib/combat-settlem
 import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
 import { EnforcementProjection, PenaltyAckStatus, PenaltyDelivery, PenaltyDeliveryAck, PenaltyKind } from '../src/lib/contracts/penalty.js';
 import { DockableKind, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
+import { FLYING_COLORS_MIN_REP } from '../src/config/factions.js';
 import { dockedGateRefusal } from '../src/lib/docked-gate.js';
 import { guildBanRefusal } from '../src/lib/guild-ban.js';
 
@@ -212,7 +213,49 @@ describe('settling a guild crime', () => {
     assert.deepEqual(projection.lockouts.filter((l) => l.factionId === GUILD_SCOPE).map((l) => l.expiresAtMs), [String(now + 30 * DAY)]);
   });
 
-  test('an offence more than 30 days after the latest starts the streak again; one from before the streak leaves it', async () => {
+  test('an offence soon after a served 30 day ban stays on the top rung', async () => {
+    const pilot = await newPilot('Relapsed');
+    const now = Date.now();
+    for (const daysAgo of [45, 43, 35]) await settled(pilot, guildCrime(pilot, { completedAtMs: now - daysAgo * DAY }));
+    const relapse = await settled(pilot, guildCrime(pilot, { completedAtMs: now - 1_000 }));
+    assert.deepEqual([relapse.guildBan.offences, relapse.guildBan.untilMs], [4, now - 1_000 + 30 * DAY]);
+  });
+
+  test('the 30 day window opens when the previous ban ends, whichever claim settles first', async () => {
+    const later = Date.now() - 1_000;
+    for (const [earlier, offences, length] of [[later - 31 * DAY, 2, 7 * DAY], [later - 31 * DAY - 1, 1, DAY]]) {
+      for (const order of [[earlier, later], [later, earlier]]) {
+        const pilot = await newPilot('Edge');
+        for (const completedAtMs of order) await settled(pilot, guildCrime(pilot, { completedAtMs }));
+        const row = await banRow(pilot);
+        assert.deepEqual([row.offences, row.until.getTime()], [offences, later + length]);
+      }
+    }
+  });
+
+  test('the ladder alone sets the ban\'s length, however long the claim locks the yard out', async () => {
+    const pilot = await newPilot('LongLock');
+    const claim = guildCrime(pilot, { stationLockoutMin: 10 * 1440 });
+    const body = await settled(pilot, claim);
+    assert.equal(body.guildBan.untilMs, Number(claim.completedAtMs) + DAY);
+  });
+
+  test('a guild crime earns no privateering standing, even on a contested border', async () => {
+    const pilot = await newPilot('NoLetter');
+    await app.prisma.playerReputation.create({ data: { playerId: pilot.id, factionId: 'alpha', standing: FLYING_COLORS_MIN_REP } });
+    await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: 'alpha' } });
+    const original = app.territory.lookup;
+    app.territory.lookup = async () => ({ controllingFactionId: '', neighborFactionIds: ['alpha', '', 'beta', '', '', ''] });
+    try {
+      const body = await settled(pilot, guildCrime(pilot, { primaryEnemyRole: ROLE.MERCHANT, primaryEnemyFaction: 'beta' }));
+      assert.equal(body.privateering, null);
+    } finally {
+      app.territory.lookup = original;
+    }
+    assert.deepEqual(await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id } }), []);
+  });
+
+  test('an offence more than 30 days after the previous ban starts the streak again; one from before the streak leaves it', async () => {
     const pilot = await newPilot('Reformed');
     const now = Date.now();
     await settled(pilot, guildCrime(pilot, { completedAtMs: now - 50 * DAY }));
@@ -242,7 +285,7 @@ describe('settling a guild crime', () => {
       data: { playerId: pilot.id, guildId: MERC_GUILD_ID, until, offences: 1, lastOffenceAt: new Date(Date.now() - 31 * DAY) }
     });
     const body = await settled(pilot, guildCrime(pilot));
-    assert.deepEqual([body.guildBan.offences, body.guildBan.untilMs], [1, until.getTime()]);
+    assert.deepEqual([body.guildBan.offences, body.guildBan.untilMs], [2, until.getTime()]);
   });
 
   test('a claim breaking the guild crime rules is refused and bans nothing', async () => {

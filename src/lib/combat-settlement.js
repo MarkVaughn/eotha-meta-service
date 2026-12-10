@@ -446,10 +446,12 @@ export function combatMoraleReactions(member, claim) {
 /**
  * The faction a privateer earns standing with for `claim` if it flies that faction's colors in a contested border
  * system (see PRIVATEERING_STANDING_GAIN), or null: for a victory in a fight the pilot started against a merchant or
- * mining barge of a faction with a rival, that rival.
+ * mining barge of a faction with a rival, that rival. Null for a guild crime (crimeGuild), which earns no standing.
  */
 export const privateeringFaction = (claim) =>
-  (attackedCivilian(claim) && isVictory(claim.outcome) ? rivalFaction(claim.primaryEnemyFaction) : null);
+  (!crimeGuild(claim) && attackedCivilian(claim) && isVictory(claim.outcome)
+    ? rivalFaction(claim.primaryEnemyFaction)
+    : null);
 
 /**
  * Whether `territory` (as src/lib/territory.js looks it up, or null when it could not be) is a contested border: an
@@ -733,8 +735,8 @@ function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
 // A crime the claim signs (combatCrime) bars the stations it names here (lockOutOfStations), and its customs citation
 // is kept on the CombatLedger row settleCombatOutcome writes, which the signed enforcement projection reads, and also
 // flags the session token (flagForCustoms). A guild crime (1.47.0) also bans the pilot from every shipyard of the
-// guild (imposeGuildBan), for a time its offence streak sets and never shorter than the claim's station_lockout_min;
-// the summary's `guildBan` is `{ guildId, offences, untilMs }`, null for any other claim.
+// guild (imposeGuildBan), for a time its offence streak sets; the summary's `guildBan` is
+// `{ guildId, offences, untilMs }`, null for any other claim.
 async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested }) {
   // The pay first, so a defeat that also earned siege relief can pay its tow out of it.
   const payroll = await payrollCrewOf(tx, playerId, ship);
@@ -785,11 +787,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   await lockOutOfStations(tx, playerId, crime, nowMs);
   if (crime?.citationUntilMs) await flagForCustoms(tx, playerId, crime.factionId, crime.citationUntilMs, nowMs);
   const guildBan = crime?.guildId
-    ? await imposeGuildBan(tx, playerId, {
-      guildId: crime.guildId,
-      offenceAtMs: claim.completedAtMs,
-      minUntilMs: claim.completedAtMs + claim.stationLockoutMin * 60_000
-    })
+    ? await imposeGuildBan(tx, playerId, { guildId: crime.guildId, offenceAtMs: claim.completedAtMs })
     : null;
 
   const crewUpdates = crewUpdatesOf(

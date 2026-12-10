@@ -15,8 +15,8 @@ export const guildLockoutScope = (guildId) => `guild:${guildId}`;
 // A ban only ever ends with time: no payment, appeal or later fight lifts or shortens it.
 export const GUILD_BAN_LADDER_MS = Object.freeze([24 * 60 * 60_000, 7 * 24 * 60 * 60_000, 30 * 24 * 60 * 60_000]);
 
-// An offence within this long of the pilot's previous one with the guild (by the fights' completed_at_ms) continues
-// the streak and climbs the ladder; a later one starts it again at the first rung.
+// An offence (by the fight's completed_at_ms) within this long after the pilot's previous ban by the guild ends, or
+// while it still runs, continues the streak and climbs the ladder; a later one starts it again at the first rung.
 export const GUILD_BAN_REPEAT_WINDOW_MS = 30 * 24 * 60 * 60_000;
 
 /** How long the ban of the `offences`-th offence of a streak runs (1 for the first). */

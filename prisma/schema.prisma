@@ -541,7 +541,7 @@ model StationLockout {
 // A guild's ban of a pilot from every one of its shipyards (merc-shipyard design §4.7, eotha-contracts 1.47.0), for a
 // fight the pilot opened on the guild's neutral ground (CombatOutcomeClaim.crime_guild_id), until `until`.
 // `offences` is the pilot's current offence streak with the guild and `lastOffenceAt` the end of the latest fight in
-// it; they set the next ban's length (src/config/guild.js, src/lib/guild-ban.js). One row per (pilot, guild); a ban
+// it; with `until`, they set the next ban's length (src/config/guild.js, src/lib/guild-ban.js). One row per (pilot, guild); a ban
 // only ever ends with time. The signed enforcement projection lists a running one as a "guild:<guild_id>" lockout.
 model GuildBan {
   id            String   @id @default(uuid()) @db.Uuid
