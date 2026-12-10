@@ -4,6 +4,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import { CATEGORY, HOUR_MS, currentHour, gatherBody, intelIdOf, poolUrl, setStanding, voucherVerifies } from './intel-helpers.js';
 import { stationServices } from '../src/lib/outfitting-station.js';
+import { INTEL_CATEGORIES } from '../src/config/intel.js';
 
 after(closeApp);
 
@@ -56,6 +57,12 @@ describe('GET /game/intel/pool: the pilot\'s side of the terminal', () => {
     assert.equal(body.budget_remaining, 3);
     assert.equal(body.clearance, 'INTEL_CLEARANCE_CIVILIAN');
     assert.equal(body.clearance_banner, '[CIVILIAN TIER GUEST TERMINAL]');
+    assert.equal(body.surcharge_pct, 0);
+    assert.deepEqual(body.readable_categories, [
+      'INTEL_CATEGORY_OUTFITTER_TIP', 'INTEL_CATEGORY_MISSION_LEAD', 'INTEL_CATEGORY_AWAY_TEAM_SITE', 'INTEL_CATEGORY_PLAYER_SIGHTING',
+      'INTEL_CATEGORY_RESOURCE_DEPOSIT', 'INTEL_CATEGORY_DRIFTING_BODY', 'INTEL_CATEGORY_PIRATE_WARNING', 'INTEL_CATEGORY_RAIDER_HIDEOUT'
+    ]);
+    assert.deepEqual(body.free_readable_categories, ['INTEL_CATEGORY_DRIFTING_BODY']);
     assert.deepEqual(body.gathered_intel_ids, []);
     assert.deepEqual(body.unlocks, []);
     assert.deepEqual(body.sightings, []);
@@ -155,6 +162,42 @@ describe('GET /game/intel/pool: standing sets the clearance band', () => {
     for (const [standing, clearance, banner] of expected) {
       const { body } = await atFaction(standing);
       assert.deepEqual([body.clearance, body.clearance_banner], [clearance, banner], `standing ${standing}`);
+    }
+  });
+
+  test('sends each band\'s terms, and an Unfriendly pilot is charged the surcharge it names', async () => {
+    const all = Object.keys(INTEL_CATEGORIES);
+    const expected = [
+      [-300, 25, ['INTEL_CATEGORY_OUTFITTER_TIP']],
+      [200, 0, all],
+      [450, 0, all],
+      [800, 0, all]
+    ];
+    for (const [standing, surcharge, categories] of expected) {
+      const { body } = await atFaction(standing);
+      assert.deepEqual([body.surcharge_pct, body.readable_categories, body.free_readable_categories], [surcharge, categories, ['INTEL_CATEGORY_DRIFTING_BODY']], `standing ${standing}`);
+    }
+
+    const { body, pilot } = await atFaction(-300);
+    await setCredits(pilot, 1000);
+    const receipt = dockedReceipt(pilot, { controllingFactionId: 'alpha' });
+    // Slot 2 is a 100 credit tip: the price the served terms give is the one gathering takes.
+    const price = Math.round(100 * (100 + body.surcharge_pct) / 100);
+    const res = await call(pilot, 'POST', '/game/intel/gather', gatherBody(receipt, 2, price));
+    assert.equal(res.statusCode, 200);
+    assert.equal(json(res).credits_charged, price);
+    // A lead is not among its readable categories, so gathering one is unknown to it.
+    assert.equal((await call(pilot, 'POST', '/game/intel/gather', gatherBody(receipt, 4, 250))).statusCode, 404);
+  });
+
+  test('sends the Syndicate backchannel\'s terms at a low-security dock', async () => {
+    const original = stationServices.isLowSecDock;
+    stationServices.isLowSecDock = () => true;
+    try {
+      const { body } = await atFaction(-600);
+      assert.deepEqual([body.surcharge_pct, body.readable_categories], [0, ['INTEL_CATEGORY_OUTFITTER_TIP', 'INTEL_CATEGORY_MISSION_LEAD']]);
+    } finally {
+      stationServices.isLowSecDock = original;
     }
   });
 
