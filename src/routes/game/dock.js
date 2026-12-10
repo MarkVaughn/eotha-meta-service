@@ -4,6 +4,7 @@ import { signBerthPermit } from '../../lib/berth-permit.js';
 import { StationHailIntent } from '../../lib/contracts/penalty/eotha/rtse/v1/simulation.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN } from '../../lib/docked-receipt.js';
+import { guildBanRefusal } from '../../lib/guild-ban.js';
 import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
 import { lockPilot } from '../../lib/ship.js';
 
@@ -46,8 +47,10 @@ export default async function dockRoutes(fastify) {
   // Where a berth is bought from a hail receipt the engine signed: `{ stationId, systemH3, proofNonce, fresh }`
   // (`proofNonce` in hex), or `{ refused: [status, body] }`. The engine mints a REQUEST_BERTH receipt only at a guild
   // shipyard, which is never faction-held, so intent 5 with no governing faction is the signed fact that the hailed dock
-  // is a yard that charges a berth. Freshness is reported rather than refused: a repeat of a receipt that already
-  // bought a permit is answered with it however old the receipt is. Stateless apart from the lockout read.
+  // is a yard that charges a berth. A pilot the yard has locked out, or the guild has banned (eotha-contracts 1.47.0),
+  // is sold no permit and is not answered with one it bought before. Freshness is reported rather than refused: a repeat
+  // of a receipt that already bought a permit is answered with it however old the receipt is. Stateless apart from the
+  // lockout and ban reads.
   async function hailedBerth(request, nowMs) {
     const { stationId, hailReceipt } = request.body;
     if (hailReceipt.pilotId !== request.user.sub || !verifyHailReceipt(hailReceipt, fastify.claimKey.key)) {
@@ -61,6 +64,8 @@ export default async function dockRoutes(fastify) {
     }
     const lockout = await stationLockoutRefusal(prisma, request.user.sub, hailReceipt.stationEntityId, nowMs);
     if (lockout) return { refused: [403, lockout] };
+    const banned = await guildBanRefusal(prisma, request.user.sub, hailReceipt.stationEntityId, nowMs);
+    if (banned) return { refused: [403, banned] };
     return {
       stationId: hailReceipt.stationEntityId,
       systemH3: hailReceipt.systemH3,
