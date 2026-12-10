@@ -6,12 +6,10 @@ import { setTimeout } from 'node:timers/promises';
 import { app, call, closeApp, dockedReceipt, json, newPilot } from './helpers.js';
 import { pilotRequestLimit } from '../src/lib/pilot-requests.js';
 import { lockPilot, reissueToken } from '../src/lib/ship.js';
-import env from '../src/config/env.js';
+import { MAX_REQUESTS_IN_FLIGHT_PER_PILOT as MAX } from '../src/config/database.js';
 
 before(async () => { await app.ready(); });
 after(closeApp);
-
-const MAX = env.MAX_REQUESTS_IN_FLIGHT_PER_PILOT;
 
 // Runs `run` while a connection of the test's own holds the pilot's lock, as a slow write of that pilot would.
 async function whileLocked(pilot, run) {

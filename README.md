@@ -150,7 +150,6 @@ DATABASE_URL="postgresql://postgres:postgres@localhost:5432/eotha_meta?schema=pu
 PORT=3000
 HOST="0.0.0.0"
 # Optional (defaults shown): token and session lifetimes, Better Auth settings
-# MAX_REQUESTS_IN_FLIGHT_PER_PILOT=8  # see "Database pool and per-pilot limits"
 # ACCESS_TOKEN_TTL_SECONDS=900
 # REFRESH_TOKEN_TTL_DAYS=30
 # SESSION_TTL_DAYS=90
@@ -191,7 +190,7 @@ The service and the Prisma CLI (through `prisma.config.js`) both read `DATABASE_
 
 #### Database pool and per-pilot limits
 A pilot's writes queue on one advisory lock, and each holds a pool connection while it waits, so the service limits what one pilot can take:
-- Each pilot may have `MAX_REQUESTS_IN_FLIGHT_PER_PILOT` (default 8) authenticated requests in flight per process. The next one is answered `429` `{ code: "too_many_requests_in_flight" }` with `Retry-After: 1`, before any database work. Keep it well under the pool size.
+- Each pilot may have 8 authenticated requests in flight per process (`src/config/database.js`). The next one is answered `429` `{ code: "too_many_requests_in_flight" }` with `Retry-After: 1`, before any database work.
 - `GET /ship/loadout`, `GET /game/captain`, `GET /game/captain/retired`, `GET /game/crew` and `POST /game/crew/board` take neither the lock nor a transaction (a pilot's first read still creates the ship and captain under the lock).
 - An interactive transaction waits up to 5 s for a connection and must finish within 10 s, the wait for the lock included; settlements get 20 s (`src/config/database.js`).
 

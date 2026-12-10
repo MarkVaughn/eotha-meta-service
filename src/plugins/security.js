@@ -5,6 +5,7 @@ import { readFileSync } from 'fs';
 import { calculateJwkThumbprint, exportJWK } from 'jose';
 import { join, resolve } from 'path';
 import env from '../config/env.js';
+import { MAX_REQUESTS_IN_FLIGHT_PER_PILOT } from '../config/database.js';
 import { EnforcementProjection } from '../lib/contracts/penalty.js';
 import { encodeResumeState, signResumeState } from '../lib/ship-state.js';
 import { pilotRequestLimit } from '../lib/pilot-requests.js';
@@ -86,7 +87,7 @@ async function securityPlugin(fastify, opts) {
   // A request holds its pilot's slot from authentication until its answer is ready, which is after the handler's last
   // query. A client hanging up does not give the slot back early: the handler is still running. onResponse covers an
   // answer that never reached onSend.
-  const pilotRequests = pilotRequestLimit(env.MAX_REQUESTS_IN_FLIGHT_PER_PILOT);
+  const pilotRequests = pilotRequestLimit(MAX_REQUESTS_IN_FLIGHT_PER_PILOT);
   fastify.decorate('pilotRequests', pilotRequests);
   fastify.decorateRequest('releasePilotSlot', null);
   fastify.addHook('onSend', (request, reply, payload, done) => {
