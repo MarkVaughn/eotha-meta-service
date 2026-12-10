@@ -23,10 +23,12 @@ The **Eotha Meta-Game Service** (`eotha-meta-service`) is the core orchestration
 eotha-meta-service/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml              # CI/CD workflow
+│       ├── ci.yml              # CI/CD workflow
+│       └── contracts-freshness.yml # Daily check for newer eotha-contracts
 ├── keys/
 │   ├── private.pem             # Ed25519 Private Key (gitignored)
 │   └── public.pem              # Public Key (shared with Rust RTSE)
+├── contracts.ref               # The eotha-contracts commit the vendored contracts are generated from
 ├── prisma.config.js            # Prisma CLI configuration: schema, migrations and the DATABASE_URL to migrate
 ├── prisma/
 │   ├── schema.prisma           # Database schema (PostgreSQL + PostGIS)
@@ -43,6 +45,7 @@ eotha-meta-service/
 │   │   ├── crew.js             # Crew constants, class and rank tables, signing bonuses, wage shares, quirk catalog Q01-Q20
 │   │   ├── crew-placement.js   # Which room of a docked station each hiring-board class stands in, the crowding cap and placement contexts
 │   │   ├── cargo.js            # Cargo lease rules (lot limit), base ore prices and liquid storage
+│   │   ├── database.js         # Pool size, per-pilot request cap and transaction time limits
 │   │   ├── dev.js              # Development-login starting credits
 │   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew, the guild shipyard berth fee, its permit's hour, renew window and skew
 │   │   ├── env.js              # Environment validation via Zod
@@ -66,6 +69,7 @@ eotha-meta-service/
 │   │   ├── claim-key.js        # Loads the public key engine-signed claims verify against
 │   │   ├── combat-orders.js    # The session token's combat claims: crew orders, crew pool, aggregates, the engines-offline countdown
 │   │   ├── combat-settlement.js # Verifies the engine's signed combat outcome claims (EOTHA_COMBAT_OUTCOME_V1) and settles each once
+│   │   ├── crew-board-clock.js # The time the crew board's window is read at (tests pin it)
 │   │   ├── crew-generator.js   # The deterministic hiring board of a station, where each candidate stands and why one is unavailable
 │   │   ├── crew-manifest.js    # Builds and signs the away crew manifest of an expedition start (EOTHA_AWAY_CREW_MANIFEST_V1)
 │   │   ├── crew.js             # Active and standby crew, berth checks, the crew revenue share
@@ -86,11 +90,12 @@ eotha-meta-service/
 │   │   ├── patrol-fine.js      # Verifies the engine's signed faction patrol fines (EOTHA_PATROL_FINE_V1) and settles each once
 │   │   ├── mission-offer.js    # Verifies the engine's signed mission offers
 │   │   ├── undock-receipt.js   # Verifies the engine's signed undock receipts (EOTHA_UNDOCK_RECEIPT_V1) and their freshness
+│   │   ├── pilot-requests.js   # Counts each pilot's requests in flight, for the per-pilot cap
 │   │   ├── refresh-tokens.js   # Refresh rotation with reuse detection
 │   │   ├── reputation.js       # Standings under the caps, the reputation ledger, the factions claim
 │   │   ├── sightings.js        # Per-station departure ring buffer and the engine's hour-start snapshot of it
 │   │   ├── ship-state.js       # The engine's ship state reports and the signed resume state
-│   │   └── ship.js             # Active ship under the player lock, loadout, token reissue
+│   │   └── ship.js             # Active ship (under the player lock, or read without it), loadout, token reissue
 │   ├── plugins/
 │   │   ├── attestation.js      # requireAttestation preHandler
 │   │   ├── claim-key.js        # Decorates the claim verification key, requireClaimKey preHandler
