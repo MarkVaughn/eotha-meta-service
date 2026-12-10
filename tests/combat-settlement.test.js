@@ -1,4 +1,4 @@
-// Combat settlement (eotha-contracts 1.33.0, a defeat's fine 1.36.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
+// Combat settlement (eotha-contracts 1.33.0, a defeat's fine 1.36.0, the guild crime 1.47.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
 // vectors, and the one settlement per nonce and per fight shared by the engine's penalty delivery and the client's relay.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -115,6 +115,14 @@ const LOCKED_FINED_DEFEAT_VECTOR =
   DEFEAT_VECTOR.replace('00000000' + '00' + '00000000' + '01000000', '1e000000' + '00' + '00000000' + '01000000') +
   'f4010000' + '01000000' + LP_STATION_A;
 const LOCKED_FINED_DEFEAT_SIGNATURE_B64 = 'scT9yU88GsuFxlDkLagm7afii4dwlSIbraP/XvQn4Tan05m957YOPfjg6wlwt6WZ2P+k0j3Y7+2gaQ1BRyRNBA==';
+// The defeat as a crime on guild neutral ground (1.47.0): a 24 hour lockout naming the shipyard, then the guild suffix
+// lp(crime_guild_id).
+const GUILD_SUFFIX = '0a000000' + '6d6572632d6775696c64'; // "merc-guild"
+const GUILD_LOCKED_DEFEAT_VECTOR =
+  DEFEAT_VECTOR.replace('00000000' + '00' + '00000000' + '01000000', 'a0050000' + '00' + '00000000' + '01000000')
+  + '01000000' + LP_STATION_A;
+const GUILD_CRIME_VECTOR = GUILD_LOCKED_DEFEAT_VECTOR + GUILD_SUFFIX;
+const GUILD_CRIME_SIGNATURE_B64 = 'pqbKH9BqdQWXH1wGczjMY3eyi2Kz7Mm9IYHutFIu6IcuBMbft2q3klA7phHAqE5HC31pKkL+IKirCJuz53MYCA==';
 
 // The engine key of the vectors: Ed25519 from seed [7; 32].
 const vectorKey = createPublicKey(createPrivateKey({
@@ -187,6 +195,14 @@ const lockedFinedDefeatVector = () => CombatOutcomeClaim.decode(CombatOutcomeCla
   signature: Buffer.from(LOCKED_FINED_DEFEAT_SIGNATURE_B64, 'base64')
 })).finish());
 
+const guildCrimeVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+  ...defeatVector(),
+  stationLockoutMin: 1440,
+  lockoutStationIds: [STATION_A],
+  crimeGuildId: 'merc-guild',
+  signature: Buffer.from(GUILD_CRIME_SIGNATURE_B64, 'base64')
+})).finish());
+
 describe('EOTHA_COMBAT_OUTCOME_V1', () => {
   test('signs the contract vectors byte for byte and verifies their signatures', () => {
     const full = claimFromProto(fullVector());
@@ -253,6 +269,34 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     assert.equal(claimFromJson({ ...relayed, lockoutStationIds: Array(65).fill(STATION_A) }), null);
   });
 
+  test('signs a guild crime as a last suffix, and only a non-empty guild', () => {
+    const guild = claimFromProto(guildCrimeVector());
+    assert.equal(guild.crimeGuildId, 'merc-guild');
+    assert.equal(canonicalCombatOutcomePayload(guild).toString('hex'), GUILD_CRIME_VECTOR);
+    assert.equal(canonicalCombatOutcomePayload(guild).length, 243);
+    assert.equal(verifyCombatOutcomeClaim(guild, vectorKey), true);
+    assert.equal(combatClaimProblem(guild, guild.completedAtMs), null);
+    // With every suffix the order is fine, stations, guild.
+    assert.equal(
+      canonicalCombatOutcomePayload({ ...guild, fineCredits: 500 }).toString('hex'),
+      GUILD_LOCKED_DEFEAT_VECTOR.slice(0, -('01000000' + LP_STATION_A).length) + 'f4010000' + '01000000' + LP_STATION_A + GUILD_SUFFIX
+    );
+    // Stripping or replacing the guild breaks the signature.
+    for (const crimeGuildId of ['', 'merc-guilds']) {
+      assert.equal(verifyCombatOutcomeClaim({ ...guild, crimeGuildId }, vectorKey), false, crimeGuildId);
+    }
+    // The relayed proto-JSON carries it too, and a relay that dropped it no longer verifies.
+    const relayed = CombatOutcomeClaim.toJSON(guildCrimeVector());
+    assert.equal(relayed.crimeGuildId, 'merc-guild');
+    assert.equal(verifyCombatOutcomeClaim(claimFromJson(relayed), vectorKey), true);
+    assert.equal(verifyCombatOutcomeClaim(claimFromJson({ ...relayed, crimeGuildId: undefined }), vectorKey), false);
+    assert.equal(claimFromJson({ ...relayed, crimeGuildId: 7 }), null);
+    // A claim naming no guild signs as before 1.47.0.
+    assert.equal(claimFromProto(defeatVector()).crimeGuildId, '');
+    assert.equal(claimFromJson(CombatOutcomeClaim.toJSON(defeatVector())).crimeGuildId, '');
+    assert.equal(canonicalCombatOutcomePayload(claimFromProto(defeatVector())).toString('hex'), DEFEAT_VECTOR);
+  });
+
   test('any signed field changed breaks the signature', () => {
     const full = claimFromProto(fullVector());
     const changes = {
@@ -263,7 +307,8 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
       componentWear: [full.componentWear[1], full.componentWear[0]], injuredCrewIds: [],
       usedCrewIds: ['crew-eng', 'crew-gun'], salvageLots: [{ ...full.salvageLots[0], purityBp: 8201 }],
       bountyMissionId: 'bounty-2', restoreDurationMs: 90000, completedAtMs: 1791811012344,
-      combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce), fineCredits: 1, lockoutStationIds: [STATION_A]
+      combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce), fineCredits: 1, lockoutStationIds: [STATION_A],
+      crimeGuildId: 'merc-guild'
     };
     for (const [field, value] of Object.entries(changes)) {
       assert.equal(verifyCombatOutcomeClaim({ ...full, [field]: value }, vectorKey), false, field);
@@ -347,6 +392,16 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     }
     assert.match(combatClaimProblem({ ...locked, stationLockoutMin: 0 }, now), /lockout_station_ids/);
     assert.equal(combatClaimProblem({ ...locked, stationLockoutMin: 0, lockoutStationIds: [] }, now), null);
+    // A guild crime (1.47.0) names only the mercenary guild, on a fight the pilot opened, with a station named and no
+    // standing change or citation.
+    const guild = { ...defeat, stationLockoutMin: 1440, lockoutStationIds: [STATION_A], crimeGuildId: 'merc-guild' };
+    assert.equal(combatClaimProblem(guild, now), null);
+    assert.match(combatClaimProblem({ ...guild, crimeGuildId: 'iron-covenant' }, now), /crime_guild_id/);
+    assert.match(combatClaimProblem({ ...guild, playerInitiated: false }, now), /crime_guild_id/);
+    assert.match(combatClaimProblem({ ...guild, factionRepDelta: -5 }, now), /crime_guild_id/);
+    assert.match(combatClaimProblem({ ...guild, repTargetFaction: 'alpha' }, now), /crime_guild_id/);
+    assert.match(combatClaimProblem({ ...guild, issueCustomsCitation: true }, now), /crime_guild_id/);
+    assert.match(combatClaimProblem({ ...guild, stationLockoutMin: 0, lockoutStationIds: [] }, now), /crime_guild_id/);
   });
 
   test('a defeat settled later than 5 s before the end of its restore is late', () => {
@@ -418,7 +473,8 @@ const signingBytes = (c) => Buffer.concat([
   ]),
   lp(c.bountyMissionId), u32(c.restoreDurationMs), u64(c.completedAtMs), Buffer.from(c.nonce),
   ...(c.fineCredits ? [u32(c.fineCredits)] : []),
-  ...(c.lockoutStationIds.length ? [u32(c.lockoutStationIds.length), ...c.lockoutStationIds.map(lp)] : [])
+  ...(c.lockoutStationIds.length ? [u32(c.lockoutStationIds.length), ...c.lockoutStationIds.map(lp)] : []),
+  ...(c.crimeGuildId ? [lp(c.crimeGuildId)] : [])
 ]);
 
 const RESTORE_MS = 300_000;
@@ -1098,25 +1154,25 @@ describe('crimes', () => {
       lockoutStationIds: stations
     };
     assert.deepEqual(combatCrime(signed), {
-      factionId: 'gamma', lockoutStationIds: stations, lockoutUntilMs: at + 15 * 60_000,
+      factionId: 'gamma', guildId: null, lockoutStationIds: stations, lockoutUntilMs: at + 15 * 60_000,
       citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
     });
     assert.deepEqual(combatCrime({ ...signed, issueCustomsCitation: false }), {
-      factionId: 'gamma', lockoutStationIds: stations, lockoutUntilMs: at + 15 * 60_000, citationIssuedAtMs: 0, citationUntilMs: 0
+      factionId: 'gamma', guildId: null, lockoutStationIds: stations, lockoutUntilMs: at + 15 * 60_000, citationIssuedAtMs: 0, citationUntilMs: 0
     });
     // Each station once.
     assert.deepEqual(combatCrime({ ...signed, lockoutStationIds: [STATION_A, STATION_A] }).lockoutStationIds, [STATION_A]);
     // A claim naming no station (an engine older than 1.37.0) bars none; its citation still stands.
     assert.deepEqual(combatCrime({ ...signed, lockoutStationIds: [] }), {
-      factionId: 'gamma', lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
+      factionId: 'gamma', guildId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
     });
     assert.deepEqual(combatCrime({ ...signed, stationLockoutMin: 0, lockoutStationIds: [] }), {
-      factionId: 'gamma', lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
+      factionId: 'gamma', guildId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: at, citationUntilMs: at + COMBAT_CITATION_MS
     });
     // Signed, but no great faction to punish it.
     for (const repTargetFaction of ['independent', '']) {
       assert.deepEqual(combatCrime({ ...signed, repTargetFaction }), {
-        factionId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0
+        factionId: null, guildId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0
       });
     }
     assert.equal(combatCrime({ ...signed, stationLockoutMin: 0, issueCustomsCitation: false, lockoutStationIds: [] }), null);
@@ -1134,7 +1190,7 @@ describe('crimes', () => {
     assert.equal(body.reputation.factionId, 'alpha');
     assert.equal(body.reputation.delta, -100);
     assert.deepEqual(body.crime, {
-      factionId: 'alpha', lockoutStationIds: [stationA, stationB], lockoutUntilMs: untilMs,
+      factionId: 'alpha', guildId: null, lockoutStationIds: [stationA, stationB], lockoutUntilMs: untilMs,
       citationIssuedAtMs: endMs, citationUntilMs: endMs + COMBAT_CITATION_MS
     });
     // The session token lists the locked-out stations, and its citation flag is set as a mining Patrol Alert sets it.
@@ -1238,7 +1294,7 @@ describe('crimes', () => {
   test('a claim with no great faction to punish it, or no crime, imposes nothing', async () => {
     const pilot = await newPilot('Lawful');
     const unpunished = await settled(pilot, crime(pilot, { repTargetFaction: 'independent', primaryEnemyFaction: 'independent', factionRepDelta: -10 }));
-    assert.deepEqual(unpunished.crime, { factionId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 });
+    assert.deepEqual(unpunished.crime, { factionId: null, guildId: null, lockoutStationIds: [], lockoutUntilMs: 0, citationIssuedAtMs: 0, citationUntilMs: 0 });
     assert.equal(tokenFactions(unpunished).customs_flagged_until_ms, 0);
     const lawful = await settled(pilot, combatClaim(pilot));
     assert.equal(lawful.crime, null);

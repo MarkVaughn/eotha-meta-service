@@ -28,6 +28,7 @@ import {
 import { awardCaptainXp } from '../../lib/captain.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { activeLockouts, stationLockoutRefusal } from '../../lib/customs.js';
+import { activeGuildBans } from '../../lib/guild-ban.js';
 import { customsSeizureSchema, verifyCustomsSeizure } from '../../lib/customs-seizure.js';
 import {
   activeCrewOf, clandestineBonusCredits, deductCrewRevenueShare, missionSettlement, payrollCrewOf, recordCovertAcceptance,
@@ -290,8 +291,21 @@ export default async function missionsRoutes(fastify) {
   });
 
   // The pilot's station lockouts (customs captures' and combat crimes') still running, by station: each refuses that
-  // station's docking services and mission board (see POST /missions/seizure).
-  fastify.get('/missions/lockouts', { config: { docked: 'none' } }, async (request) => ({ lockouts: await activeLockouts(prisma, request.user.sub, Date.now()) }));
+  // station's docking services and mission board (see POST /missions/seizure). `guild_bans` are the guild bans still
+  // running (eotha-contracts 1.47.0), by guild: each bars every shipyard of the guild.
+  fastify.get('/missions/lockouts', { config: { docked: 'none' } }, async (request) => {
+    const nowMs = Date.now();
+    const bans = await activeGuildBans(prisma, request.user.sub, nowMs);
+    return {
+      lockouts: await activeLockouts(prisma, request.user.sub, nowMs),
+      guild_bans: bans.map((ban) => ({
+        guild_id: ban.guildId,
+        offences: ban.offences,
+        until_ms: ban.until.getTime(),
+        remaining_ms: ban.until.getTime() - nowMs
+      }))
+    };
+  });
 
   fastify.post('/missions/accept', { schema: acceptSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;

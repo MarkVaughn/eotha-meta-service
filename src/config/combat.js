@@ -227,7 +227,8 @@ export const PRIVATEERING_STANDING_GAIN = 10;
 // Crimes (design 6, phase 2B): a pilot who attacks a merchant, a mining barge or a Sentinel in a faction's space is
 // punished by the faction whose standing the claim changes (rep_target_faction, the faction controlling the system),
 // on top of that standing change. Only a great faction (alpha, beta, gamma) punishes; a claim naming no great faction
-// imposes neither of these.
+// imposes neither of these. A crime on a guild shipyard's neutral ground (crime_guild_id, eotha-contracts 1.47.0) is
+// punished by no faction: its lockout bars the shipyard it names and the guild bans the pilot (src/config/guild.js).
 // - station_lockout_min: the stations the claim names (lockout_station_ids, 1.37.0: the faction's stations and outposts
 //   in the fight's system, never its stations elsewhere) refuse the pilot docking for that many minutes from the end
 //   of the fight (completed_at_ms). Each is a station lockout as a customs capture imposes one (StationLockout, tier
