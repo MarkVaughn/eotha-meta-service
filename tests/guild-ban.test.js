@@ -269,7 +269,7 @@ describe('settling a guild crime', () => {
     assert.equal(row.lastOffenceAt.getTime(), now - 1_000);
   });
 
-  test('offences settled out of order count alike, and the longer ban runs from the later fight', async () => {
+  test('an offence settled after a later one still climbs the ladder, and the ban runs from the later fight', async () => {
     const pilot = await newPilot('Shuffled');
     const now = Date.now();
     await settled(pilot, guildCrime(pilot, { completedAtMs: now - 1_000 }));

@@ -10,11 +10,12 @@ import { GUILD_BAN_REPEAT_WINDOW_MS, MERC_GUILD_ID, guildBanLengthMs } from '../
  * Inside `tx`, holding the pilot's lock: records the offence of a guild crime that ended at `offenceAtMs` (the fight's
  * completed_at_ms) and bans the pilot from the guild's shipyards. An offence no more than GUILD_BAN_REPEAT_WINDOW_MS
  * after the pilot's ban by the guild ends climbs the ladder; a later one starts the streak again. A claim that settled
- * after one for a later fight counts alike: it climbs the ladder if the streak's latest offence came within the window
- * after the end of the first-rung ban it would have earned, and otherwise leaves the streak as it is. The ban runs for
- * its rung's length from the streak's latest offence (this one, unless an offence that ended later settled first), and
- * never ends before a ban already standing. An offence settled after its ban would be over is still counted, but bans
- * nothing now. Returns `{ guildId, offences, untilMs }`.
+ * after one for a later fight climbs the ladder if the streak's latest offence came within the window after the end of
+ * the first-rung ban it would have earned, and otherwise leaves the streak as it is. Known limit: the row keeps no
+ * offence history, so claims settling out of order can count fewer offences, and ban for less long, than the same
+ * claims settling in order. The ban runs for its rung's length from the streak's latest offence (this one, unless an
+ * offence that ended later settled first), and never ends before a ban already standing. An offence settled after its
+ * ban would be over bans nothing now. Returns `{ guildId, offences, untilMs }`.
  */
 export async function imposeGuildBan(tx, playerId, { guildId, offenceAtMs }) {
   const where = { playerId_guildId: { playerId, guildId } };
