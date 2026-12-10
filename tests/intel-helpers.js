@@ -2,11 +2,19 @@
 // EOTHA_INTEL_OFFER_V1) with the bytes assembled here rather than with src/lib/intel-offer.js, as the client relays them to
 // POST /game/intel/gather, and a verifier for the vouchers the service signs, also written independently of
 // src/lib/intel-voucher.js.
+import { setTimeout } from 'node:timers/promises';
 import { randomUUID, verify, sign } from 'node:crypto';
 import { app, rtseKey, voucherPublicKey } from './helpers.js';
 
 export const HOUR_MS = 3_600_000;
 export const currentHour = () => Math.floor(Date.now() / HOUR_MS);
+
+// The pool and the budget turn over on the clock hour. Run before each test that signs or expects this hour's pool: in
+// the last seconds of an hour it waits for the next one, so the test and the requests it makes read the same hour.
+export async function clearOfHourBoundary() {
+  const leftMs = HOUR_MS - (Date.now() % HOUR_MS);
+  if (leftMs < 15_000) await setTimeout(leftMs + 100);
+}
 
 const CATEGORY = { TIP: 1, LEAD: 2, RECRUIT: 3, SITE: 4, SIGHTING: 5, DEPOSIT: 6, DRIFTING: 7, WARNING: 8, HIDEOUT: 9, YARD_LEAD: 10 };
 export { CATEGORY };

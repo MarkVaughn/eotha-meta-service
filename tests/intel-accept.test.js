@@ -1,8 +1,10 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { app, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer } from './helpers.js';
-import { gatherBody } from './intel-helpers.js';
+import { gatherBody, clearOfHourBoundary } from './intel-helpers.js';
+
+beforeEach(clearOfHourBoundary);
 
 after(closeApp);
 

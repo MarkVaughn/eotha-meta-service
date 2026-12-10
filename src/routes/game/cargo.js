@@ -298,7 +298,7 @@ export default async function cargoRoutes(fastify) {
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
       // Signed inside the transaction: if building the answer fails, the toll and the new lease roll back with it.
       const { ship_attributes: shipAttributes } = toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
-      const token = await reissueToken(fastify, request, shipAttributes, ship.factions, { cargo: { lease_id: lease.id, lots: lease.lots } });
+      const token = await reissueToken(fastify, request, shipAttributes, ship.factions, { cargo: { lease_id: lease.id, lots: lease.lots } }, tx);
       return { plan, lease, credits, token };
     });
     if (outcome.refusal) return reply.code(outcome.refusal.code === 'toll_unaffordable' ? 402 : 409).send(outcome.refusal);

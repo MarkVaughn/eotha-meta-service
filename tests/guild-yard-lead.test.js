@@ -3,13 +3,13 @@
 // GuildYardLeadClaim (EOTHA_GUILD_YARD_LEAD_V1) the client relays, or from beaten pirates' mercy plea, signed into the
 // fight's CombatOutcomeClaim. This service keeps the lead for the pilot for good, once per shipyard, whichever way came
 // first.
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import {
   app, call, closeApp, credits, dockedReceipt, internalRtseHeaders, json, newPilot, rtseKey, setCredits
 } from './helpers.js';
-import { CATEGORY, currentHour, setStanding, signedIntelItem, voucherVerifies } from './intel-helpers.js';
+import { CATEGORY, currentHour, setStanding, signedIntelItem, voucherVerifies, clearOfHourBoundary } from './intel-helpers.js';
 import env from '../src/config/env.js';
 import { CLEARANCES, GUILD_YARD_LEAD_COST_CREDITS, GUILD_YARD_LEAD_SLOTS, INTEL_CATEGORIES } from '../src/config/intel.js';
 import {
@@ -22,6 +22,8 @@ import {
 } from '../src/lib/guild-yard-lead.js';
 import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
 import { PenaltyAckStatus, PenaltyDelivery, PenaltyDeliveryAck, PenaltyKind } from '../src/lib/contracts/penalty.js';
+
+beforeEach(clearOfHourBoundary);
 
 const combatEnabled = env.COMBAT_ENABLED;
 before(async () => {

@@ -5,7 +5,7 @@ import { captainTraits, captainView } from '../../lib/captain.js';
 import { crewMemberView } from '../../lib/crew.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { innStayCredits, nextStayAtMs, restCrew } from '../../lib/inn.js';
-import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400. `stationId`, when sent, is the dock
@@ -84,7 +84,7 @@ export default async function captainRoutes(fastify) {
   }
 
   fastify.get('/captain', { config: { docked: 'none' } }, async (request) => {
-    const ship = await prisma.$transaction((tx) => lockActiveShip(tx, request.user));
+    const ship = await readActiveShip(prisma, request.user);
     return { captain: captainView(ship.captain) };
   });
 

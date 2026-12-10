@@ -71,6 +71,7 @@ import {
   retryOnUniqueViolation
 } from './penalty-settlement.js';
 import { LEDGER_REASONS, adjustReputation, factionsClaim } from './reputation.js';
+import { SETTLEMENT_TRANSACTION } from '../config/database.js';
 
 export const COMBAT_OUTCOME_DOMAIN = Buffer.from('EOTHA_COMBAT_OUTCOME_V1', 'ascii'); // 23 bytes
 
@@ -924,5 +925,5 @@ export async function settleCombatOutcome({ prisma, fastify, playerId, claim, no
     }, settledAtMs);
     const ledger = await tx.combatLedger.findUnique({ where: { nonce } });
     return { replayed: false, ledger, ...authority, ...(await current()) };
-  }));
+  }, SETTLEMENT_TRANSACTION));
 }

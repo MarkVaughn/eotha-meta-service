@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { DockableKind, DockClass, SecurityLevel, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
+import { crewBoardClock } from '../src/lib/crew-board-clock.js';
 
 const dbName = new URL(process.env.DATABASE_URL ?? 'postgresql://localhost/').pathname.slice(1);
 if (!dbName.endsWith('_test')) {
@@ -53,6 +54,14 @@ export const rtseKey = claimPair.privateKey;
 // The login token key. It must never verify engine claims.
 export const loginKey = privateKey;
 export const app = (await import('../src/app.js')).default;
+
+// Stops the crew board's clock for this test file and returns the time it reads. A board generated with that time is
+// the one the routes serve, however long the test takes or however close a window boundary is.
+export function pinCrewBoard() {
+  const nowMs = Date.now();
+  crewBoardClock.now = () => nowMs;
+  return nowMs;
+}
 
 export const json = (res) => JSON.parse(res.body);
 

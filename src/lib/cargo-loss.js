@@ -13,6 +13,7 @@ import {
   recordAuthorityUpdate,
   retryOnUniqueViolation
 } from './penalty-settlement.js';
+import { SETTLEMENT_TRANSACTION } from '../config/database.js';
 
 export const CARGO_LOSS_DOMAIN = Buffer.from('EOTHA_CARGO_LOSS_V1', 'ascii'); // 19 bytes
 
@@ -247,5 +248,5 @@ export async function settleCargoLoss({ prisma, fastify, playerId, claim, nowMs 
     }, nowMs);
     const ledger = await tx.cargoLossLedger.findUnique({ where });
     return { replayed: false, ledger, ...authority };
-  }));
+  }, SETTLEMENT_TRANSACTION));
 }

@@ -50,6 +50,7 @@ import {
 } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleCustomsSeizure } from '../../lib/penalty-settlement.js';
+import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
@@ -788,7 +789,7 @@ export default async function missionsRoutes(fastify) {
           credits: balance.credits, payout, reputationChange, standings, factions, ship: dock.ship,
           passengersAboard, captain, clandestineBonusCredits: clandestineBonus, bribePaidCredits: bribe, crewMorale: settledCrew.effects, ...(dock.docking && { docking: dock.docking }), ...(lots && { lots })
         };
-      });
+      }, SETTLEMENT_TRANSACTION);
     } catch (err) {
       if (err === OVERFLOW || err === UNAFFORDABLE_BRIBE) return err;
       if (err?.code === 'P2002') return null; // payout for this (player, mission) already recorded

@@ -4,6 +4,7 @@ import { buildEnforcementProjection } from './enforcement-projection.js';
 import { LEDGER_REASONS, adjustReputation } from './reputation.js';
 import { lockActiveShip } from './ship.js';
 import { EnforcementProjection } from './contracts/penalty.js';
+import { SETTLEMENT_TRANSACTION } from '../config/database.js';
 
 // Runs `run` (one settlement transaction) once more when it lost a race on a unique key.
 export const retryOnUniqueViolation = async (run) => {
@@ -61,7 +62,7 @@ export async function settleCustomsSeizure({ prisma, fastify, playerId, claim, n
       update: (authorityRevision) => tx.customsSeizure.update({ where: { playerId_nonce: { playerId, nonce } }, data: { authorityRevision } })
     }, nowMs);
     return { ...outcome, ...authority };
-  }));
+  }, SETTLEMENT_TRANSACTION));
 }
 
 /**
@@ -113,5 +114,5 @@ export async function settleMiningViolation({ prisma, fastify, playerId, notice,
       update: (authorityRevision) => tx.miningViolation.update({ where: { playerId_nonce: { playerId, nonce } }, data: { authorityRevision } })
     }, nowMs);
     return { ship, row, replayed: false, ...authority };
-  }));
+  }, SETTLEMENT_TRANSACTION));
 }

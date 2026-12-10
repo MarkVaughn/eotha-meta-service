@@ -3,7 +3,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer } from './helpers.js';
+import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, pinCrewBoard } from './helpers.js';
 import {
   BERTH_COHESION_CLANDESTINE_BONUS,
   BERTH_COHESION_MORALE_RECOVERY,
@@ -40,6 +40,8 @@ import { clandestineBonusCredits, crewMemberView } from '../src/lib/crew.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { missionOfferVersion } from '../src/lib/mission-offer.js';
 import { canonicalCustomsSeizurePayload } from '../src/lib/customs-seizure.js';
+
+const BOARD_NOW = pinCrewBoard();
 
 before(async () => { await app.ready(); });
 after(closeApp);
@@ -126,10 +128,10 @@ describe('candidate loyalty seeding (TEST-6.1)', () => {
       await setCredits(pilot, 100_000);
       // A station whose board offers a Novice, who asks only the weakest standing.
       const stationId = Array.from({ length: 200 }, (_, i) => stationAt(1000 + i))
-        .find((id) => generateCrewBoard(id, Date.now(), faction).candidates.some((c) => c.rank === 'NOVICE'));
+        .find((id) => generateCrewBoard(id, BOARD_NOW, faction).candidates.some((c) => c.rank === 'NOVICE'));
       const boardRes = await call(pilot, 'POST', '/game/crew/board', { dockedReceipt: dockedReceipt(pilot, { dockedEntityId: stationId, controllingFactionId: faction }) });
       assert.equal(boardRes.statusCode, 200, boardRes.body);
-      const expected = generateCrewBoard(stationId, Date.now(), faction).candidates;
+      const expected = generateCrewBoard(stationId, BOARD_NOW, faction).candidates;
       const shown = json(boardRes).candidates;
       assert.ok(shown.length > 0);
       for (const view of shown) {

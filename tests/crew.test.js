@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, pinCrewBoard } from './helpers.js';
 import { computeShipAttributes, defaultComponents, freeBerths, hullBudget } from '../src/config/components.js';
 import {
   CREW_BOARD_OFFER_COUNT,
@@ -30,6 +30,8 @@ import { moraleAfterLoss } from '../src/config/crew-morale.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { deductCrewRevenueShare } from '../src/lib/crew.js';
 
+const BOARD_NOW = pinCrewBoard();
+
 before(async () => {
   await app.ready();
 });
@@ -40,7 +42,7 @@ const stationAt = (i) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, 
 // The first station whose board now satisfies `matches(candidates)`, with that board.
 function findStation(matches, from = 0) {
   for (let i = from; i < from + 20_000; i++) {
-    const { candidates } = generateCrewBoard(stationAt(i), Date.now());
+    const { candidates } = generateCrewBoard(stationAt(i), BOARD_NOW);
     if (matches(candidates)) return { stationId: stationAt(i), candidates, index: i };
   }
   throw new Error('no station with a suitable board');
@@ -474,7 +476,7 @@ describe('a hired candidate and the board', () => {
     assert.deepEqual(json(after).candidates.map((c) => c.slotIndex), candidates.map((c) => c.slotIndex).filter((slot) => slot !== candidate.slotIndex));
     // Only the pilot who hired is affected: the board is still the same for everyone else.
     assert.deepEqual(ids(await board(other, stationId)), candidates.map((c) => c.candidateId));
-    assert.deepEqual(generateCrewBoard(stationId, Date.now()).candidates, candidates);
+    assert.deepEqual(generateCrewBoard(stationId, BOARD_NOW).candidates, candidates);
   });
 
   test('a second hire of the same candidate is refused with 409 and changes nothing', async () => {

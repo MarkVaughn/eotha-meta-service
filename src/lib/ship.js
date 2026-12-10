@@ -17,6 +17,23 @@ import env from '../config/env.js';
 // Inside transaction `tx`: the per-player advisory lock, held until the transaction ends.
 export const lockPilot = (tx, playerId) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${playerId}))`;
 
+// `db` is the Prisma client or an open transaction. The pilot's active ship row with its components, or null.
+const findActiveShip = (db, playerId) =>
+  db.spaceship.findFirst({ where: { playerId, active: true }, orderBy: { createdAt: 'asc' }, include: { components: true } });
+
+const hasHarvester = (ship) => ship.components.some((c) => c.type === 'HARVESTER');
+
+// `ship` (findActiveShip's row) with everything else lockActiveShip returns on it.
+async function withPilotContext(db, playerId, ship, captain) {
+  return {
+    ...ship,
+    captain,
+    traits: effectIdsFor(captain, await activeDoctrineIdsOf(db, playerId)),
+    crew: await activeCrewOf(db, ship.id),
+    factions: await factionsClaim(db, playerId)
+  };
+}
+
 // Inside transaction `tx`: takes the per-player advisory lock, so concurrent requests cannot
 // create duplicate active ships or interleave a check with its write, and returns the pilot's
 // active ship with its components, creating the default ship if there is none yet. The ship also
@@ -27,12 +44,7 @@ export const lockPilot = (tx, playerId) => tx.$executeRaw`SELECT pg_advisory_xac
 export async function lockActiveShip(tx, user) {
   const playerId = user.sub;
   await lockPilot(tx, playerId);
-  const existing = await tx.spaceship.findFirst({
-    where: { playerId, active: true },
-    orderBy: { createdAt: 'asc' },
-    include: { components: true }
-  });
-  const ship = existing ?? await tx.spaceship.create({
+  const ship = await findActiveShip(tx, playerId) ?? await tx.spaceship.create({
     data: {
       playerId,
       callsign: user.callsign,
@@ -42,11 +54,23 @@ export async function lockActiveShip(tx, user) {
   });
   // Every ship carries a harvester, free. One fitted out before there were harvesters gets its tier 1 row here (as the
   // harvester_component migration does), so it counts against the hull budget like any other component.
-  if (!ship.components.some((c) => c.type === 'HARVESTER')) {
+  if (!hasHarvester(ship)) {
     ship.components.push(await tx.shipComponentRecord.create({ data: { spaceshipId: ship.id, type: 'HARVESTER', tier: MIN_TIER } }));
   }
   const captain = await ensureCaptain(tx, playerId, user.callsign);
-  return { ...ship, captain, traits: effectIdsFor(captain, await activeDoctrineIdsOf(tx, playerId)), crew: await activeCrewOf(tx, ship.id), factions: await factionsClaim(tx, playerId) };
+  return withPilotContext(tx, playerId, ship, captain);
+}
+
+// lockActiveShip's result for a request that only reads it: no pilot lock and no transaction, so it never holds a
+// pool connection while it waits behind the pilot's writes. Each query sees what was last committed, so a write landing
+// midway can show in part; never decide a write from this. A pilot still missing the ship, its harvester or the captain
+// gets them through lockActiveShip, under the lock, so they are created only once.
+export async function readActiveShip(prisma, user) {
+  const playerId = user.sub;
+  const ship = await findActiveShip(prisma, playerId);
+  const captain = ship && hasHarvester(ship) ? await prisma.captain.findUnique({ where: { playerId } }) : null;
+  if (!captain) return prisma.$transaction((tx) => lockActiveShip(tx, user));
+  return withPilotContext(prisma, playerId, ship, captain);
 }
 
 // `traits` are the effect ids in force and `crew` the active crew (lockActiveShip's `ship.traits` and
@@ -74,20 +98,22 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // and so are `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` (combatClaims, only with
 // COMBAT_ENABLED), so the crew orders follow every change to the crew, the components or the captain, and a disabled
 // ship's restore countdown every combat settlement.
-export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}) {
+// A caller still inside a transaction passes it as `db`: reading through the shared client there would need a second
+// pool connection while the first is held.
+export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}, db = fastify.prisma) {
   const {
     iat, iss, cargo, active_mission, ship_id, combat, engines_offline_until_ms, engines_offline_started_at_ms, ...claims
   } = request.user;
-  const mission = await activeMissionClaim(fastify.prisma, request.user.sub);
-  const authority = await fastify.prisma.player.findUnique({
+  const mission = await activeMissionClaim(db, request.user.sub);
+  const authority = await db.player.findUnique({
     where: { id: request.user.sub },
     select: { authorityRevision: true }
   });
   return fastify.signWithExpiry({
     ...claims, ship_attributes: shipAttributes, factions, ...extraClaims,
     authority_revision: Number(authority?.authorityRevision ?? 0),
-    ...(await shipIdClaim(fastify.prisma, request.user.sub)),
-    ...(env.COMBAT_ENABLED && await combatClaims(fastify.prisma, request.user.sub)),
+    ...(await shipIdClaim(db, request.user.sub)),
+    ...(env.COMBAT_ENABLED && await combatClaims(db, request.user.sub)),
     ...(mission && { active_mission: mission })
   });
 }

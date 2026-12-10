@@ -1,11 +1,13 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { VOUCHER_KEY_ID, addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
 import {
-  CATEGORY, HOUR_MS, currentHour, forgedOf, gatherBody, intelIdOf, poolItem, poolUrl, setStanding, signedIntelItem, voucherVerifies
+  CATEGORY, HOUR_MS, currentHour, forgedOf, gatherBody, intelIdOf, poolItem, poolUrl, setStanding, signedIntelItem, voucherVerifies, clearOfHourBoundary
 } from './intel-helpers.js';
 import { stationServices } from '../src/lib/outfitting-station.js';
+
+beforeEach(clearOfHourBoundary);
 
 after(closeApp);
 

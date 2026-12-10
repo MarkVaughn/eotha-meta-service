@@ -23,10 +23,12 @@ The **Eotha Meta-Game Service** (`eotha-meta-service`) is the core orchestration
 eotha-meta-service/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml              # CI/CD workflow
+│       ├── ci.yml              # CI/CD workflow
+│       └── contracts-freshness.yml # Daily check for newer eotha-contracts
 ├── keys/
 │   ├── private.pem             # Ed25519 Private Key (gitignored)
 │   └── public.pem              # Public Key (shared with Rust RTSE)
+├── contracts.ref               # The eotha-contracts commit the vendored contracts are generated from
 ├── prisma.config.js            # Prisma CLI configuration: schema, migrations and the DATABASE_URL to migrate
 ├── prisma/
 │   ├── schema.prisma           # Database schema (PostgreSQL + PostGIS)
@@ -43,6 +45,7 @@ eotha-meta-service/
 │   │   ├── crew.js             # Crew constants, class and rank tables, signing bonuses, wage shares, quirk catalog Q01-Q20
 │   │   ├── crew-placement.js   # Which room of a docked station each hiring-board class stands in, the crowding cap and placement contexts
 │   │   ├── cargo.js            # Cargo lease rules (lot limit), base ore prices and liquid storage
+│   │   ├── database.js         # Pool size, per-pilot request cap and transaction time limits
 │   │   ├── dev.js              # Development-login starting credits
 │   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew, the guild shipyard berth fee, its permit's hour, renew window and skew
 │   │   ├── env.js              # Environment validation via Zod
@@ -66,6 +69,7 @@ eotha-meta-service/
 │   │   ├── claim-key.js        # Loads the public key engine-signed claims verify against
 │   │   ├── combat-orders.js    # The session token's combat claims: crew orders, crew pool, aggregates, the engines-offline countdown
 │   │   ├── combat-settlement.js # Verifies the engine's signed combat outcome claims (EOTHA_COMBAT_OUTCOME_V1) and settles each once
+│   │   ├── crew-board-clock.js # The time the crew board's window is read at (tests pin it)
 │   │   ├── crew-generator.js   # The deterministic hiring board of a station, where each candidate stands and why one is unavailable
 │   │   ├── crew-manifest.js    # Builds and signs the away crew manifest of an expedition start (EOTHA_AWAY_CREW_MANIFEST_V1)
 │   │   ├── crew.js             # Active and standby crew, berth checks, the crew revenue share
@@ -86,11 +90,12 @@ eotha-meta-service/
 │   │   ├── patrol-fine.js      # Verifies the engine's signed faction patrol fines (EOTHA_PATROL_FINE_V1) and settles each once
 │   │   ├── mission-offer.js    # Verifies the engine's signed mission offers
 │   │   ├── undock-receipt.js   # Verifies the engine's signed undock receipts (EOTHA_UNDOCK_RECEIPT_V1) and their freshness
+│   │   ├── pilot-requests.js   # Counts each pilot's requests in flight, for the per-pilot cap
 │   │   ├── refresh-tokens.js   # Refresh rotation with reuse detection
 │   │   ├── reputation.js       # Standings under the caps, the reputation ledger, the factions claim
 │   │   ├── sightings.js        # Per-station departure ring buffer and the engine's hour-start snapshot of it
 │   │   ├── ship-state.js       # The engine's ship state reports and the signed resume state
-│   │   └── ship.js             # Active ship under the player lock, loadout, token reissue
+│   │   └── ship.js             # Active ship (under the player lock, or read without it), loadout, token reissue
 │   ├── plugins/
 │   │   ├── attestation.js      # requireAttestation preHandler
 │   │   ├── claim-key.js        # Decorates the claim verification key, requireClaimKey preHandler
@@ -186,7 +191,13 @@ HOST="0.0.0.0"
 # INTEL_VOUCHER_KEY_ID=eotha-meta-service-voucher-v1
 ```
 
-The service and the Prisma CLI (through `prisma.config.js`) both read `DATABASE_URL` from the environment or `.env`. Prisma 7 connects through node-postgres (`@prisma/adapter-pg`), not a Rust query engine. The service still honours the URL's `schema` (default `public`) and `connection_limit` (unset, the pool holds up to 10 connections), and keeps the engine's 5 s connect timeout and 300 s idle lifetime. Other Prisma 6 URL parameters such as `pool_timeout`, `connect_timeout` or `pgbouncer` have no effect, and `sslmode` follows node-postgres semantics.
+The service and the Prisma CLI (through `prisma.config.js`) both read `DATABASE_URL` from the environment or `.env`. Prisma 7 connects through node-postgres (`@prisma/adapter-pg`), not a Rust query engine. The service still honours the URL's `schema` (default `public`) and `connection_limit` (unset, the pool holds up to 20 connections), and keeps the engine's 5 s connect timeout and 300 s idle lifetime. Other Prisma 6 URL parameters such as `pool_timeout`, `connect_timeout` or `pgbouncer` have no effect, and `sslmode` follows node-postgres semantics.
+
+#### Database pool and per-pilot limits
+A pilot's writes queue on one advisory lock, and each holds a pool connection while it waits, so the service limits what one pilot can take:
+- Each pilot may have 8 authenticated requests in flight per process (`src/config/database.js`). The next one is answered `429` `{ code: "too_many_requests_in_flight" }` with `Retry-After: 1`, before any database work.
+- `GET /ship/loadout`, `GET /game/captain`, `GET /game/captain/retired`, `GET /game/crew` and `POST /game/crew/board` take neither the lock nor a transaction (a pilot's first read still creates the ship and captain under the lock).
+- An interactive transaction waits up to 5 s for a connection and must finish within 10 s, the wait for the lock included; settlements get 20 s (`src/config/database.js`).
 
 ### 4. Generate Asymmetric Cryptographic Keys
 Generate the Ed25519 keypair inside `./keys/`:
@@ -219,7 +230,7 @@ pnpm test
 
 #### Local checks and pre-commit hook
 - `pnpm run check` runs what CI runs after `pnpm install --frozen-lockfile`, fastest first: syntax check, Prisma schema validation, the contract drift check, `pnpm run build`, `prisma migrate deploy`, the schema drift check and `pnpm test`. It needs `DATABASE_URL` set to a `_test` database (it refuses any other), names the failing step and exits non-zero.
-- `scripts/check-contract-drift.sh` regenerates the contract bindings from `eotha-contracts` main and fails if the vendored copies under `src/lib/contracts/` differ. Point `CONTRACTS_DIR` at a checkout (default `../eotha-contracts`); locally it skips when none exists, and CI (job `Contract Drift`) requires it: the job needs the `CONTRACTS_READ_TOKEN` secret and fails without it, except on fork PRs and Dependabot runs, where GitHub provides no secrets and it skips. The check covers `exploration.js` and the whole `penalty/` tree, which must be exactly the relative-import closure of `penalty_delivery` and `ship_state`, so a newly required generated file that is not vendored (or a vendored file no longer needed) is drift. It also requires the DockedReceipt golden fixtures under `tests/fixtures/contracts/` (`docked_receipt_v4_golden.json`, `docked_receipt_body.schema.json`; `tests/docked-receipt-golden.test.js` loads them) and the ship state vectors (`ship_state_vectors.json`; `tests/ship-state.test.js` loads them) to equal contracts' `testdata/` byte for byte, and `src/lib/contracts/commodities.json` (the base commodity prices) to equal contracts' `commodities.json` byte for byte. Fix drift with `scripts/sync-contracts.sh`, which re-vendors all of it from the sibling checkout.
+- `scripts/check-contract-drift.sh` regenerates the contract bindings from the `eotha-contracts` commit this repository declares in `contracts.ref` and fails if the vendored copies under `src/lib/contracts/` differ. Newer contracts therefore never fail a pull request; the scheduled `Contracts Freshness` workflow runs the same comparison daily against `eotha-contracts` main and fails when there is something to sync. Point `CONTRACTS_DIR` at a checkout (default `../eotha-contracts`); locally it skips when none exists, and CI (job `Contract Drift`) requires it: the job needs the `CONTRACTS_READ_TOKEN` secret and fails without it, except on fork PRs and Dependabot runs, where GitHub provides no secrets and it skips. The check covers `exploration.js` and the whole `penalty/` tree, which must be exactly the relative-import closure of `penalty_delivery` and `ship_state`, so a newly required generated file that is not vendored (or a vendored file no longer needed) is drift. It also requires the DockedReceipt golden fixtures under `tests/fixtures/contracts/` (`docked_receipt_v4_golden.json`, `docked_receipt_body.schema.json`; `tests/docked-receipt-golden.test.js` loads them) and the ship state vectors (`ship_state_vectors.json`; `tests/ship-state.test.js` loads them) to equal contracts' `testdata/` byte for byte, and `src/lib/contracts/commodities.json` (the base commodity prices) to equal contracts' `commodities.json` byte for byte. Fix drift, or move to newer contracts, with `scripts/sync-contracts.sh`, which re-vendors all of it from the sibling checkout and writes its commit to `contracts.ref`.
 - `pnpm run check:fast` is the quick subset (syntax check and schema validation); it needs no database and writes no files.
 - `pnpm run hooks:install` opts in to `.githooks/pre-commit`, which runs `check:fast` before each commit (it sets `core.hooksPath`; nothing installs it automatically). Skip it for one commit with `git commit --no-verify`; undo with `git config --unset core.hooksPath`.
 

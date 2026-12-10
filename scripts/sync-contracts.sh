@@ -6,6 +6,7 @@
 #   penalty/         relative-import closure of eotha/internal/v1/penalty_delivery and ship_state (stale files are removed)
 #   commodities.json base commodity prices, copied unchanged
 # and copies the DockedReceipt golden fixtures and ship state vectors from testdata/ to tests/fixtures/contracts/ unchanged.
+# Records the checkout's commit in contracts.ref, which the drift check regenerates from, so commit contracts first.
 # Skips quietly if the checkout is absent.
 set -euo pipefail
 
@@ -35,7 +36,7 @@ for entry in "$CONTRACTS_EXPLORATION_ENTRY" "$CONTRACTS_TERRITORY_ENTRY" "$CONTR
   fi
 done
 
-SHA="$(git -C "$CONTRACTS" rev-parse --short=40 HEAD 2>/dev/null || echo unknown)"
+SHA="$(git -C "$CONTRACTS" rev-parse --verify HEAD)"
 
 # vendor <generated-file> <destination> <header-line>...
 vendor() {
@@ -82,3 +83,6 @@ for fixture in $CONTRACTS_GOLDEN_FIXTURES; do
   cp "$CONTRACTS/testdata/$fixture" "$ROOT/tests/fixtures/contracts/$fixture"
   echo "sync-contracts: wrote tests/fixtures/contracts/$fixture"
 done
+
+printf '%s\n' "$SHA" > "$ROOT/contracts.ref"
+echo "sync-contracts: wrote contracts.ref ($SHA)"

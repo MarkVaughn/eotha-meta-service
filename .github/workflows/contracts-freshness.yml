@@ -1,0 +1,47 @@
+name: Contracts Freshness
+
+# Fails when eotha-contracts main generates something other than what this repository vendors, which means newer
+# contracts are waiting to be synced (scripts/sync-contracts.sh). On a schedule only, so it never blocks a change here:
+# the pull request check (Contract Drift in ci.yml) compares against the commit in contracts.ref.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts-freshness:
+    name: Newer Contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout eotha-contracts (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MarkVaughn/eotha-contracts
+          ref: main
+          path: eotha-contracts
+          token: ${{ secrets.CONTRACTS_READ_TOKEN }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js (via .nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Compare with eotha-contracts main
+        env:
+          CONTRACTS_DIR: ${{ github.workspace }}/eotha-contracts
+          CONTRACTS_REF: HEAD
+          CONTRACT_DRIFT_REQUIRE: '1'
+        run: bash scripts/check-contract-drift.sh
