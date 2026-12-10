@@ -11,9 +11,7 @@ import {
 } from './helpers.js';
 import { CATEGORY, currentHour, setStanding, signedIntelItem, voucherVerifies } from './intel-helpers.js';
 import env from '../src/config/env.js';
-import {
-  APPENDED_SLOT_CATEGORIES, CLEARANCES, GUILD_YARD_LEAD_COST_CREDITS, GUILD_YARD_LEAD_SLOTS, INTEL_CATEGORIES
-} from '../src/config/intel.js';
+import { CLEARANCES, GUILD_YARD_LEAD_COST_CREDITS, GUILD_YARD_LEAD_SLOTS, INTEL_CATEGORIES } from '../src/config/intel.js';
 import {
   GUILD_YARD_LEAD_DOMAIN,
   LEAD_SOURCES,
@@ -77,12 +75,6 @@ describe('EOTHA_GUILD_YARD_LEAD_V1', () => {
     const claim = leadClaimFromJson(vectorJson());
     assert.equal(canonicalGuildYardLeadPayload(claim).toString('hex'), YARD_CLAIM_VECTOR);
     assert.equal(verifyGuildYardLeadClaim(claim, vectorKey), true);
-    // The same claim in snake_case, with the time as a number, reads alike.
-    const snake = leadClaimFromJson({
-      pilot_id: 'pilot-1', station_id: claim.stationId, system_h3: YARD_H3, intel_id: claim.intelId,
-      issued_at_ms: 1791811000000, signature: YARD_CLAIM_SIGNATURE_B64
-    });
-    assert.equal(verifyGuildYardLeadClaim(snake, vectorKey), true);
   });
 
   test('any signed field changed breaks the signature', () => {
@@ -141,8 +133,6 @@ describe('the guild shipyard lead in the Station Intel pool', () => {
     assert.equal(INTEL_CATEGORIES.INTEL_CATEGORY_GUILD_YARD_LEAD, 10);
     assert.equal(GUILD_YARD_LEAD_COST_CREDITS, 500);
     assert.deepEqual(GUILD_YARD_LEAD_SLOTS, [8 + 3, 10 + 3, 12 + 3]);
-    assert.ok(APPENDED_SLOT_CATEGORIES[13].includes(10));
-    assert.deepEqual(APPENDED_SLOT_CATEGORIES[15], [10]);
     for (const [name, band] of Object.entries(CLEARANCES)) {
       assert.equal(band.categories.includes(10), band.categories.includes(INTEL_CATEGORIES.INTEL_CATEGORY_RAIDER_HIDEOUT), name);
     }

@@ -66,25 +66,22 @@ export function verifyGuildYardLeadClaim(claim, publicKey) {
   }
 }
 
-// A field of a proto-JSON message as camelCase (the client's toJSON) or snake_case names it.
-const camel = (key) => key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-const field = (raw, snakeKey) => raw[camel(snakeKey)] ?? raw[snakeKey];
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/;
 
 /**
- * A relayed GuildYardLeadClaim (IntelDetailResponse.guild_yard_lead as proto-JSON, camelCase or snake_case; a zero
- * value may be omitted, issued_at_ms may be a decimal string and the signature is base64) in the form this module
+ * A relayed GuildYardLeadClaim (IntelDetailResponse.guild_yard_lead as camelCase proto-JSON; a zero value may be
+ * omitted, issuedAtMs may be a decimal string and the signature is base64) in the form this module
  * verifies: `{ pilotId, stationId, systemH3, intelId, issuedAtMs, signature }` with the signature as a Buffer. Null when
  * a field has the wrong shape. Says nothing about the signature or the contract's rules (guildYardLeadProblem).
  */
 export function leadClaimFromJson(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const text = (value) => (value === undefined || value === null ? '' : typeof value === 'string' && value.length <= MAX_ID_LENGTH ? value : null);
-  const pilotId = text(field(raw, 'pilot_id'));
-  const stationId = text(field(raw, 'station_id'));
-  const systemH3 = text(field(raw, 'system_h3'));
-  const intelId = text(field(raw, 'intel_id'));
-  const rawIssued = field(raw, 'issued_at_ms') ?? 0;
+  const pilotId = text(raw.pilotId);
+  const stationId = text(raw.stationId);
+  const systemH3 = text(raw.systemH3);
+  const intelId = text(raw.intelId);
+  const rawIssued = raw.issuedAtMs ?? 0;
   const issuedAtMs = typeof rawIssued === 'string' && /^(0|[1-9][0-9]{0,15})$/.test(rawIssued) ? Number(rawIssued) : rawIssued;
   const rawSignature = raw.signature;
   if ([pilotId, stationId, systemH3, intelId].includes(null)) return null;

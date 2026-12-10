@@ -17,7 +17,7 @@ export const COMMS_OFFICER_BUDGET_BONUS = Object.freeze({ NOVICE: 0, ADEPT: 1, M
 // call-out at slot pool_size, a free pirate warning at pool_size + 1, a paid raider hideout at pool_size + 2 and (1.48.0)
 // a rare guild shipyard lead at pool_size + 3, so the last slot is 15. This service sees one relayed item at a time,
 // never the pool, so it checks the slot and the price, not the counts. Past the regular slots only an appended item fits
-// (APPENDED_SLOT_CATEGORIES).
+// (APPENDED_SLOT_CATEGORIES, and GUILD_YARD_LEAD_SLOTS for the guild shipyard lead).
 export const POOL_MAX_ITEMS = 12;
 export const BASE_COSTS_CREDITS = Object.freeze([0, 100, 250, 500]);
 
@@ -51,14 +51,12 @@ export const INTEL_CATEGORIES = Object.freeze({
   INTEL_CATEGORY_GUILD_YARD_LEAD: 10
 });
 export const INTEL_CATEGORY_NAMES = Object.freeze(Object.fromEntries(Object.entries(INTEL_CATEGORIES).map(([name, value]) => [value, name])));
-// What each slot from POOL_MAX_ITEMS on can hold: slot 12 is the call-out of a 12 item pool or the hideout of a 10 item
-// one, 13 the warning of a 12 item pool or the guild shipyard lead of a 10 item one, 14 the hideout and 15 the lead of a
-// 12 item pool.
+// What each slot from POOL_MAX_ITEMS on can hold, the guild shipyard lead aside (GUILD_YARD_LEAD_SLOTS): slot 12 is the
+// call-out of a 12 item pool or the hideout of a 10 item one, 13 the warning and 14 the hideout of a 12 item pool.
 export const APPENDED_SLOT_CATEGORIES = Object.freeze({
   [POOL_MAX_ITEMS]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_DRIFTING_BODY, INTEL_CATEGORIES.INTEL_CATEGORY_RAIDER_HIDEOUT]),
-  [POOL_MAX_ITEMS + 1]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_PIRATE_WARNING, INTEL_CATEGORIES.INTEL_CATEGORY_GUILD_YARD_LEAD]),
-  [POOL_MAX_ITEMS + 2]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_RAIDER_HIDEOUT]),
-  [POOL_MAX_ITEMS + 3]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_GUILD_YARD_LEAD])
+  [POOL_MAX_ITEMS + 1]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_PIRATE_WARNING]),
+  [POOL_MAX_ITEMS + 2]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_RAIDER_HIDEOUT])
 });
 // The guild shipyard lead (1.48.0) sits at slot pool_size + 3 and nowhere else: 11, 13 or 15 for a pool of 8, 10 or 12.
 // It is always bought, at this list price.
