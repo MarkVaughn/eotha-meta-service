@@ -17,6 +17,7 @@ import {
   budgetOf,
   budgetTotalFor,
   clearanceFor,
+  clearanceTermsOf,
   costOf,
   isAccessRefused,
   itemView,
@@ -146,6 +147,8 @@ export default async function intelRoutes(fastify) {
       hour_epoch: hourEpoch,
       clearance,
       clearance_banner: CLEARANCES[clearance].banner,
+      // The clearance's terms as gathering enforces them (costOf, visibleAt), so the client need keep no copy of its own.
+      ...clearanceTermsOf(clearance),
       budget_remaining: Math.max(0, total - budget.spent),
       budget_total: total,
       gathered_intel_ids: [...budget.gatheredIds],

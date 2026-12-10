@@ -5,12 +5,10 @@ import {
   CLEARANCE_BANDS,
   COMMS_OFFICER_BUDGET_BONUS,
   FLYING_COLORS_CLEARANCE_STANDING,
-  INTEL_CATEGORIES,
+  FREE_READABLE_CATEGORIES,
   INTEL_CATEGORY_NAMES,
   INTEL_HOUR_MS,
   MAX_INTEL_BUDGET,
-  PROBATIONARY,
-  PROBATIONARY_SURCHARGE_PCT,
   SYNDICATE_TAP
 } from '../config/intel.js';
 
@@ -47,20 +45,34 @@ export const budgetCostOf = () => 1;
 
 /**
  * What `item` costs the pilot to gather, in credits: nothing for a free ambient item, else its signed list price, raised by
- * an Unfriendly pilot's 25% informant surcharge and rounded to whole credits.
+ * the clearance's surcharge (an Unfriendly pilot's 25% informant surcharge) and rounded to whole credits.
  */
 export function costOf(item, clearance) {
   if (item.isFreeAmbient || item.baseCostCredits === 0) return 0;
-  return clearance === PROBATIONARY
-    ? Math.round(item.baseCostCredits * (100 + PROBATIONARY_SURCHARGE_PCT) / 100)
-    : item.baseCostCredits;
+  const surchargePct = CLEARANCES[clearance].surchargePct;
+  return surchargePct ? Math.round(item.baseCostCredits * (100 + surchargePct) / 100) : item.baseCostCredits;
 }
 
-// Whether the pilot's clearance reads `item`: its category, or any free drifting body call-out. The tier an outfitter tip is shown at (see
-// CLEARANCES[...].maxOutfitterTier) is not checked: it is in the engine's unsigned detail, which a relayed item cannot vouch for.
+// Whether the pilot's clearance reads `item`: its category, or any free item of FREE_READABLE_CATEGORIES (a drifting body
+// call-out). The tier an outfitter tip is shown at (see CLEARANCES[...].maxOutfitterTier) is not checked: it is in the
+// engine's unsigned detail, which a relayed item cannot vouch for.
 export const visibleAt = (item, clearance) =>
   CLEARANCES[clearance].categories.includes(item.category)
-  || (item.category === INTEL_CATEGORIES.INTEL_CATEGORY_DRIFTING_BODY && costOf(item, clearance) === 0);
+  || (FREE_READABLE_CATEGORIES.includes(item.category) && costOf(item, clearance) === 0);
+
+/**
+ * The terms `clearance` sets, as `GET /game/intel/pool` sends them so the client prices and filters the engine's cards by the
+ * rules costOf and visibleAt enforce rather than a copy of its own: the surcharge on a paid item's list price in percent, the
+ * categories the band reads, and the categories it also reads when the item is free. Categories are IntelCategory names.
+ */
+export function clearanceTermsOf(clearance) {
+  const band = CLEARANCES[clearance];
+  return {
+    surcharge_pct: band.surchargePct,
+    readable_categories: band.categories.map((category) => INTEL_CATEGORY_NAMES[category]),
+    free_readable_categories: FREE_READABLE_CATEGORIES.map((category) => INTEL_CATEGORY_NAMES[category])
+  };
+}
 
 // Whether the pilot's `standings` meet the item's own requirement; an item with no gating faction is open to any.
 export const meetsRequirement = (item, standings) =>
