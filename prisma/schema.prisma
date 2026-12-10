@@ -53,6 +53,7 @@ model Player {
   customsSeizures CustomsSeizure[]
   stationLockouts StationLockout[]
   guildBans GuildBan[]
+  knownGuildYards KnownGuildYard[]
   berthPermits BerthPermit[]
   berthPermitRedemptions BerthPermitRedemption[]
   miningPermits SystemMiningPermit[]
@@ -555,6 +556,26 @@ model GuildBan {
 
   @@unique([playerId, guildId])
   @@index([playerId, until])
+}
+
+// A mercenary guild shipyard the pilot has a lead to (eotha-contracts 1.48.0 "Guild shipyard leads"), kept for good, one
+// row per (pilot, shipyard) whichever way it came: `stationId` the yard (a lowercase hyphenated UUID), `systemH3` its
+// system, `source` INTEL (a GuildYardLeadClaim from bought intel, `sourceRef` its intel_id) or MERCY_PLEA (a pirate
+// fight's CombatOutcomeClaim, `sourceRef` the claim's nonce as hex), and `learnedAt` when the engine signed it. The
+// first lead to a yard stands; a later one changes nothing. A lead grants nothing: it is the pilot's map marker.
+model KnownGuildYard {
+  id        String   @id @default(uuid()) @db.Uuid
+  playerId  String   @db.Uuid
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  stationId String
+  systemH3  String   @db.VarChar(15)
+  source    String   // INTEL or MERCY_PLEA
+  sourceRef String
+  learnedAt DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([playerId, stationId])
+  @@index([playerId, learnedAt])
 }
 
 // A guild shipyard berth permit the pilot bought with a yard's hail receipt (POST /game/dock/berth, eotha-contracts

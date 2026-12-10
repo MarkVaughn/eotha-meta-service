@@ -1,4 +1,4 @@
-// Combat settlement (eotha-contracts 1.33.0, a defeat's fine 1.36.0, the guild crime 1.47.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
+// Combat settlement (eotha-contracts 1.33.0, a defeat's fine 1.36.0, the guild crime 1.47.0, the revealed shipyard 1.48.0): the EOTHA_COMBAT_OUTCOME_V1 verifier against the contract's fixed
 // vectors, and the one settlement per nonce and per fight shared by the engine's penalty delivery and the client's relay.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -123,6 +123,12 @@ const GUILD_LOCKED_DEFEAT_VECTOR =
   + '01000000' + LP_STATION_A;
 const GUILD_CRIME_VECTOR = GUILD_LOCKED_DEFEAT_VECTOR + GUILD_SUFFIX;
 const GUILD_CRIME_SIGNATURE_B64 = 'pqbKH9BqdQWXH1wGczjMY3eyi2Kz7Mm9IYHutFIu6IcuBMbft2q3klA7phHAqE5HC31pKkL+IKirCJuz53MYCA==';
+// The routed pirate pack giving a guild shipyard away (1.48.0): the bytes of VECTOR, then the lead suffix
+// lp(revealed_guild_yard_id) || lp(revealed_guild_yard_h3).
+const YARD_H3 = '8828308283fffff';
+const LEAD_SUFFIX = LP_STATION_A + '0f000000' + '383832383330383238336666666666';
+const MERCY_LEAD_VECTOR = VECTOR + LEAD_SUFFIX;
+const MERCY_LEAD_SIGNATURE_B64 = 'ZqIija8WDB4A7e/ntDlM8HLWdHfJ6R9T1WUuGPzWZH9wmFd4JCdY16aMikD9QT01GQ4+4NV7hnnAy9kwgo/kAA==';
 
 // The engine key of the vectors: Ed25519 from seed [7; 32].
 const vectorKey = createPublicKey(createPrivateKey({
@@ -201,6 +207,13 @@ const guildCrimeVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.enco
   lockoutStationIds: [STATION_A],
   crimeGuildId: 'merc-guild',
   signature: Buffer.from(GUILD_CRIME_SIGNATURE_B64, 'base64')
+})).finish());
+
+const mercyLeadVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+  ...fullVector(),
+  revealedGuildYardId: STATION_A,
+  revealedGuildYardH3: YARD_H3,
+  signature: Buffer.from(MERCY_LEAD_SIGNATURE_B64, 'base64')
 })).finish());
 
 describe('EOTHA_COMBAT_OUTCOME_V1', () => {
@@ -297,6 +310,49 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
     assert.equal(canonicalCombatOutcomePayload(claimFromProto(defeatVector())).toString('hex'), DEFEAT_VECTOR);
   });
 
+  test('signs a revealed shipyard as a last suffix, and only a non-empty one', () => {
+    const lead = claimFromProto(mercyLeadVector());
+    assert.equal(lead.revealedGuildYardId, STATION_A);
+    assert.equal(lead.revealedGuildYardH3, YARD_H3);
+    assert.equal(canonicalCombatOutcomePayload(lead).toString('hex'), MERCY_LEAD_VECTOR);
+    assert.equal(canonicalCombatOutcomePayload(lead).length, 371);
+    assert.equal(verifyCombatOutcomeClaim(lead, vectorKey), true);
+    assert.equal(combatClaimProblem(lead, lead.completedAtMs), null);
+    // The lead comes after the guild suffix.
+    assert.equal(canonicalCombatOutcomePayload({ ...lead, crimeGuildId: 'merc-guild' }).toString('hex'), VECTOR + GUILD_SUFFIX + LEAD_SUFFIX);
+    // Stripping the lead or replacing either half breaks the signature.
+    for (const change of [
+      { revealedGuildYardId: '', revealedGuildYardH3: '' },
+      { revealedGuildYardId: STATION_B },
+      { revealedGuildYardH3: '8828308281fffff' }
+    ]) {
+      assert.equal(verifyCombatOutcomeClaim({ ...lead, ...change }, vectorKey), false, JSON.stringify(change));
+    }
+    // The relayed proto-JSON carries it too, and a relay that dropped it no longer verifies.
+    const relayed = CombatOutcomeClaim.toJSON(mercyLeadVector());
+    assert.equal(relayed.revealedGuildYardId, STATION_A);
+    assert.equal(verifyCombatOutcomeClaim(claimFromJson(relayed), vectorKey), true);
+    assert.equal(verifyCombatOutcomeClaim(claimFromJson({ ...relayed, revealedGuildYardId: undefined, revealedGuildYardH3: undefined }), vectorKey), false);
+    assert.equal(claimFromJson({ ...relayed, revealedGuildYardH3: 7 }), null);
+    // A claim revealing no shipyard signs as before 1.48.0.
+    assert.equal(claimFromProto(fullVector()).revealedGuildYardId, '');
+    assert.equal(claimFromJson(CombatOutcomeClaim.toJSON(fullVector())).revealedGuildYardH3, '');
+    assert.equal(canonicalCombatOutcomePayload(claimFromProto(fullVector())).toString('hex'), VECTOR);
+  });
+
+  test('refuses a revealed shipyard with one field, a malformed one, or one on a fight other than a won pirate fight', () => {
+    const lead = claimFromProto(mercyLeadVector());
+    const at = lead.completedAtMs;
+    assert.match(combatClaimProblem({ ...lead, revealedGuildYardH3: '' }, at), /only one of/);
+    assert.match(combatClaimProblem({ ...lead, revealedGuildYardId: '' }, at), /only one of/);
+    assert.match(combatClaimProblem({ ...lead, revealedGuildYardId: STATION_A.toUpperCase() }, at), /revealed_guild_yard_id/);
+    assert.match(combatClaimProblem({ ...lead, revealedGuildYardH3: '8828308283ffff' }, at), /revealed_guild_yard_h3/);
+    assert.equal(combatClaimProblem({ ...lead, outcome: OUTCOME.VICTORY_CLEAR }, at), null);
+    for (const change of [{ outcome: OUTCOME.DISENGAGED }, { outcome: OUTCOME.PARLEY_ENDED }, { primaryEnemyRole: ROLE.RAIDER }, { primaryEnemyRole: ROLE.MERCHANT }]) {
+      assert.match(combatClaimProblem({ ...lead, ...change }, at), /victory over pirates/, JSON.stringify(change));
+    }
+  });
+
   test('any signed field changed breaks the signature', () => {
     const full = claimFromProto(fullVector());
     const changes = {
@@ -308,7 +364,7 @@ describe('EOTHA_COMBAT_OUTCOME_V1', () => {
       usedCrewIds: ['crew-eng', 'crew-gun'], salvageLots: [{ ...full.salvageLots[0], purityBp: 8201 }],
       bountyMissionId: 'bounty-2', restoreDurationMs: 90000, completedAtMs: 1791811012344,
       combatId: Buffer.alloc(16, 0xac), nonce: Buffer.alloc(16, 0xce), fineCredits: 1, lockoutStationIds: [STATION_A],
-      crimeGuildId: 'merc-guild'
+      crimeGuildId: 'merc-guild', revealedGuildYardId: STATION_A
     };
     for (const [field, value] of Object.entries(changes)) {
       assert.equal(verifyCombatOutcomeClaim({ ...full, [field]: value }, vectorKey), false, field);

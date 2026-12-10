@@ -60,7 +60,8 @@ describe('GET /game/intel/pool: the pilot\'s side of the terminal', () => {
     assert.equal(body.surcharge_pct, 0);
     assert.deepEqual(body.readable_categories, [
       'INTEL_CATEGORY_OUTFITTER_TIP', 'INTEL_CATEGORY_MISSION_LEAD', 'INTEL_CATEGORY_AWAY_TEAM_SITE', 'INTEL_CATEGORY_PLAYER_SIGHTING',
-      'INTEL_CATEGORY_RESOURCE_DEPOSIT', 'INTEL_CATEGORY_DRIFTING_BODY', 'INTEL_CATEGORY_PIRATE_WARNING', 'INTEL_CATEGORY_RAIDER_HIDEOUT'
+      'INTEL_CATEGORY_RESOURCE_DEPOSIT', 'INTEL_CATEGORY_DRIFTING_BODY', 'INTEL_CATEGORY_PIRATE_WARNING', 'INTEL_CATEGORY_RAIDER_HIDEOUT',
+      'INTEL_CATEGORY_GUILD_YARD_LEAD'
     ]);
     assert.deepEqual(body.free_readable_categories, ['INTEL_CATEGORY_DRIFTING_BODY']);
     assert.deepEqual(body.gathered_intel_ids, []);

@@ -13,6 +13,15 @@ import { IntelItemError, validateRelayedItem } from '../../lib/intel-offer.js';
 import { issueVoucher, newVoucherNonce, unlockExpiryOf } from '../../lib/intel-voucher.js';
 import { sightingsForPool } from '../../lib/sightings.js';
 import {
+  LEAD_SOURCES,
+  guildYardLeadProblem,
+  knownGuildYardsOf,
+  leadClaimFromJson,
+  leadView,
+  recordKnownGuildYard,
+  verifyGuildYardLeadClaim
+} from '../../lib/guild-yard-lead.js';
+import {
   budgetCostOf,
   budgetOf,
   budgetTotalFor,
@@ -56,6 +65,12 @@ const gatherSchema = {
       dockedReceipt: dockedReceiptSchema
     }
   }
+};
+
+// `claim` is the GuildYardLeadClaim the engine returned in IntelDetailResponse.guild_yard_lead, as proto-JSON;
+// leadClaimFromJson reads it field by field.
+const leadSchema = {
+  body: { type: 'object', additionalProperties: false, required: ['claim'], properties: { claim: { type: 'object' } } }
 };
 
 const ACCESS_REFUSED_BODY = (clearance) => ({
@@ -286,4 +301,34 @@ export default async function intelRoutes(fastify) {
     if (outcome.failure) return reply.code(outcome.failure.status).send(outcome.failure.body);
     return outcome.body;
   });
+
+  // Guild shipyard leads (eotha-contracts 1.48.0). The engine answers a gathered INTEL_CATEGORY_GUILD_YARD_LEAD item's
+  // voucher with a signed GuildYardLeadClaim, and the client relays it here, from anywhere: reading a gathered item
+  // needs no docking. The lead is kept for good, once per shipyard; relaying it again, or a lead to a shipyard the pilot
+  // already knows from a pirate's mercy plea, changes nothing and is answered with the lead the pilot holds.
+  fastify.post('/intel/guild-yard-lead', { schema: leadSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+    const playerId = request.user.sub;
+    const claim = leadClaimFromJson(request.body.claim);
+    if (!claim) return reply.code(400).send({ error: 'The body does not hold a guild shipyard lead.', code: 'guild_yard_lead_malformed' });
+    if (!verifyGuildYardLeadClaim(claim, fastify.claimKey.key)) {
+      return reply.code(403).send({ error: 'The guild shipyard lead is not signed by the engine.', code: 'guild_yard_lead_invalid' });
+    }
+    const problem = guildYardLeadProblem(claim, playerId);
+    if (problem) {
+      return reply.code(403).send({ error: 'The guild shipyard lead is not valid for this pilot.', code: 'guild_yard_lead_invalid', problem });
+    }
+    const { lead, isNew } = await recordKnownGuildYard(prisma, playerId, {
+      stationId: claim.stationId,
+      systemH3: claim.systemH3,
+      source: LEAD_SOURCES.INTEL,
+      sourceRef: claim.intelId,
+      learnedAtMs: claim.issuedAtMs
+    });
+    return { lead: leadView(lead), is_new: isNew };
+  });
+
+  // Every guild shipyard the pilot holds a lead to, the earliest learned first: the client's map markers.
+  fastify.get('/intel/guild-yards', { config: { docked: 'none' } }, async (request) => ({
+    guild_yards: (await knownGuildYardsOf(prisma, request.user.sub)).map(leadView)
+  }));
 }

@@ -13,10 +13,11 @@ export const MAX_INTEL_BUDGET = 6;
 export const COMMS_OFFICER_BUDGET_BONUS = Object.freeze({ NOVICE: 0, ADEPT: 1, MASTER: 2 });
 
 // A pool is 8, 10 or 12 regular items (so a regular slot is 0 to 11), 2 of them free ambient items (OQ-5), at one of
-// these list prices. The engine appends up to three items after the regular ones, `pool_size` of them: a free drifting body
-// call-out at slot pool_size, a free pirate warning at pool_size + 1 and a paid raider hideout at pool_size + 2. This
-// service sees one relayed item at a time, never the pool, so it checks the slot and the price, not the counts. Past the
-// regular slots only an appended item fits (APPENDED_SLOT_CATEGORIES).
+// these list prices. The engine appends up to four items after the regular ones, `pool_size` of them: a free drifting body
+// call-out at slot pool_size, a free pirate warning at pool_size + 1, a paid raider hideout at pool_size + 2 and (1.48.0)
+// a rare guild shipyard lead at pool_size + 3, so the last slot is 15. This service sees one relayed item at a time,
+// never the pool, so it checks the slot and the price, not the counts. Past the regular slots only an appended item fits
+// (APPENDED_SLOT_CATEGORIES).
 export const POOL_MAX_ITEMS = 12;
 export const BASE_COSTS_CREDITS = Object.freeze([0, 100, 250, 500]);
 
@@ -46,16 +47,23 @@ export const INTEL_CATEGORIES = Object.freeze({
   INTEL_CATEGORY_RESOURCE_DEPOSIT: 6,
   INTEL_CATEGORY_DRIFTING_BODY: 7,
   INTEL_CATEGORY_PIRATE_WARNING: 8,
-  INTEL_CATEGORY_RAIDER_HIDEOUT: 9
+  INTEL_CATEGORY_RAIDER_HIDEOUT: 9,
+  INTEL_CATEGORY_GUILD_YARD_LEAD: 10
 });
 export const INTEL_CATEGORY_NAMES = Object.freeze(Object.fromEntries(Object.entries(INTEL_CATEGORIES).map(([name, value]) => [value, name])));
 // What each slot from POOL_MAX_ITEMS on can hold: slot 12 is the call-out of a 12 item pool or the hideout of a 10 item
-// one, 13 and 14 are the warning and the hideout of a 12 item pool.
+// one, 13 the warning of a 12 item pool or the guild shipyard lead of a 10 item one, 14 the hideout and 15 the lead of a
+// 12 item pool.
 export const APPENDED_SLOT_CATEGORIES = Object.freeze({
   [POOL_MAX_ITEMS]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_DRIFTING_BODY, INTEL_CATEGORIES.INTEL_CATEGORY_RAIDER_HIDEOUT]),
-  [POOL_MAX_ITEMS + 1]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_PIRATE_WARNING]),
-  [POOL_MAX_ITEMS + 2]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_RAIDER_HIDEOUT])
+  [POOL_MAX_ITEMS + 1]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_PIRATE_WARNING, INTEL_CATEGORIES.INTEL_CATEGORY_GUILD_YARD_LEAD]),
+  [POOL_MAX_ITEMS + 2]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_RAIDER_HIDEOUT]),
+  [POOL_MAX_ITEMS + 3]: Object.freeze([INTEL_CATEGORIES.INTEL_CATEGORY_GUILD_YARD_LEAD])
 });
+// The guild shipyard lead (1.48.0) sits at slot pool_size + 3 and nowhere else: 11, 13 or 15 for a pool of 8, 10 or 12.
+// It is always bought, at this list price.
+export const GUILD_YARD_LEAD_SLOTS = Object.freeze([11, 13, 15]);
+export const GUILD_YARD_LEAD_COST_CREDITS = 500;
 // Gathering any item returns a MissionUnlockVoucher bound to the pilot and the intel id (contracts 1.14.0): the engine
 // unredacts the item's detail for it (IntelDetailRequest), the only place a paid item's detail comes from. Only a mission
 // lead or a faction recruitment call also unlocks a classified mission offer, which POST /game/missions/accept redeems once.
@@ -68,12 +76,13 @@ export const MISSION_UNLOCK_CATEGORIES = Object.freeze([INTEL_CATEGORIES.INTEL_C
 // tier of an outfitter tip it is shown. It is not enforced yet: a tip's tier is in the engine's unsigned detail, which this
 // service never receives from a trustworthy source (the engine redacts paid items and a relayed detail is never trusted).
 const ALL = Object.values(INTEL_CATEGORIES);
-const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT, INTEL_CATEGORY_DRIFTING_BODY: DRIFTING, INTEL_CATEGORY_PIRATE_WARNING: WARNING, INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT } = INTEL_CATEGORIES;
+const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT, INTEL_CATEGORY_DRIFTING_BODY: DRIFTING, INTEL_CATEGORY_PIRATE_WARNING: WARNING, INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT, INTEL_CATEGORY_GUILD_YARD_LEAD: YARD_LEAD } = INTEL_CATEGORIES;
+// A guild shipyard lead (1.48.0) is read by the same bands as a raider hideout: Civilian and above.
 export const CLEARANCES = Object.freeze({
   INTEL_CLEARANCE_ACCESS_REFUSED: Object.freeze({ value: 1, minStanding: -1000, categories: Object.freeze([]), surchargePct: 0, maxOutfitterTier: 0, banner: '[ACCESS REFUSED: HOSTILE COMBATANT]' }),
   INTEL_CLEARANCE_SYNDICATE_TAP: Object.freeze({ value: 2, minStanding: -749, categories: Object.freeze([TIP, LEAD]), surchargePct: 0, maxOutfitterTier: 5, banner: '[UNREGISTERED SYNDICATE TAP]' }),
   INTEL_CLEARANCE_PROBATIONARY: Object.freeze({ value: 3, minStanding: -499, categories: Object.freeze([TIP]), surchargePct: PROBATIONARY_SURCHARGE_PCT, maxOutfitterTier: 3, banner: '[PROBATIONARY MONITORING ACTIVE]' }),
-  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT, DRIFTING, WARNING, HIDEOUT]), surchargePct: 0, maxOutfitterTier: 3, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
+  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT, DRIFTING, WARNING, HIDEOUT, YARD_LEAD]), surchargePct: 0, maxOutfitterTier: 3, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
   INTEL_CLEARANCE_REGISTERED_OPERATIVE: Object.freeze({ value: 5, minStanding: 150, categories: Object.freeze(ALL), surchargePct: 0, maxOutfitterTier: 4, banner: '[CLEARANCE: REGISTERED OPERATIVE]' }),
   INTEL_CLEARANCE_SECURITY_LEVEL_3: Object.freeze({ value: 6, minStanding: 450, categories: Object.freeze(ALL), surchargePct: 0, maxOutfitterTier: 5, banner: '[SECURITY CLEARANCE: LEVEL 3 AUTHORIZED]' }),
   INTEL_CLEARANCE_ADMIRALTY: Object.freeze({ value: 7, minStanding: 800, categories: Object.freeze(ALL), surchargePct: 0, maxOutfitterTier: 5, banner: '[CLEARED: ADMIRALTY PRIVILEGED ACCESS]' })

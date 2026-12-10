@@ -2,6 +2,8 @@ import { verify } from 'node:crypto';
 import {
   APPENDED_SLOT_CATEGORIES,
   BASE_COSTS_CREDITS,
+  GUILD_YARD_LEAD_COST_CREDITS,
+  GUILD_YARD_LEAD_SLOTS,
   INTEL_CATEGORIES,
   INTEL_HOUR_MS,
   POOL_MAX_ITEMS,
@@ -144,12 +146,21 @@ export function normalizeRelayedItem(raw) {
   return item;
 }
 
-const { INTEL_CATEGORY_DRIFTING_BODY: DRIFTING, INTEL_CATEGORY_PIRATE_WARNING: WARNING, INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT } = INTEL_CATEGORIES;
+const {
+  INTEL_CATEGORY_DRIFTING_BODY: DRIFTING,
+  INTEL_CATEGORY_PIRATE_WARNING: WARNING,
+  INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT,
+  INTEL_CATEGORY_GUILD_YARD_LEAD: YARD_LEAD
+} = INTEL_CATEGORIES;
 
-// Whether the engine issues `item`'s category with its free flag and in its slot: a pirate warning is always free, a
-// raider hideout always paid, and past the regular slots only an appended item fits, the drifting body call-out free.
-function issuedPlacement({ category, slotIndex, isFreeAmbient }) {
+// Whether the engine issues `item`'s category with its free flag, price and slot: a pirate warning is always free, a
+// raider hideout always paid, a guild shipyard lead (1.48.0) always bought for 500 at slot pool_size + 3 alone, and past
+// the regular slots only an appended item fits, the drifting body call-out free.
+function issuedPlacement({ category, slotIndex, isFreeAmbient, baseCostCredits }) {
   if ((category === WARNING && !isFreeAmbient) || (category === HIDEOUT && isFreeAmbient)) return false;
+  if (category === YARD_LEAD) {
+    return !isFreeAmbient && baseCostCredits === GUILD_YARD_LEAD_COST_CREDITS && GUILD_YARD_LEAD_SLOTS.includes(slotIndex);
+  }
   if (slotIndex < POOL_MAX_ITEMS) return true;
   return Boolean(APPENDED_SLOT_CATEGORIES[slotIndex]?.includes(category)) && (category !== DRIFTING || isFreeAmbient);
 }
