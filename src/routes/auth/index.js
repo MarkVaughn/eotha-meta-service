@@ -129,7 +129,7 @@ export default async function authRoutes(fastify, opts) {
     const { email, password } = request.body;
 
     // Before the lookup and argon2, so a refused guess costs nothing.
-    const waitSeconds = fastify.loginThrottle?.attempt(email);
+    const waitSeconds = fastify.loginThrottle?.attempt(email, request.ip);
     if (waitSeconds) {
       return reply.code(429).header('retry-after', String(waitSeconds))
         .send({ error: 'Too many sign-in attempts for this account. Wait and try again.', code: 'login_delayed' });
@@ -144,7 +144,7 @@ export default async function authRoutes(fastify, opts) {
     if (!player || !valid) {
       return reply.code(401).send({ error: 'Invalid user credentials.' });
     }
-    fastify.loginThrottle?.succeed(email);
+    fastify.loginThrottle?.succeed(email, request.ip);
 
     if (upgradedHash) {
       // Guarded on the old hash so a concurrent password change is never overwritten.

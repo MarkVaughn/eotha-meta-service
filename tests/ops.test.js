@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { loggerOptions } from '../src/config/logger.js';
@@ -46,7 +46,23 @@ describe('CORS', () => {
     const config = { nodeEnv: 'production', corsOrigins: 'https://play.eotha.com/, capacitor://localhost' };
     const listed = ['https://play.eotha.com', 'capacitor://localhost'];
     assert.deepEqual(await allowed(config, [...listed, ...local, ...foreign]), listed);
-    assert.equal(corsOrigin({ nodeEnv: 'production', corsOrigins: '*' }), '*');
+  });
+
+  const loadEnv = (extra) => spawnSync(process.execPath, ['--input-type=module', '-e', "await import('./src/config/env.js')"], {
+    cwd: new URL('..', import.meta.url), env: { ...process.env, ...extra }, encoding: 'utf8'
+  });
+
+  test('CORS_ORIGINS refuses *', () => {
+    for (const value of ['*', 'https://play.eotha.com, *']) {
+      assert.notEqual(loadEnv({ CORS_ORIGINS: value }).status, 0, value);
+    }
+  });
+
+  test('TRUST_PROXY takes only addresses, CIDR ranges and named ranges', () => {
+    assert.equal(loadEnv({ TRUST_PROXY: 'loopback, 10.0.0.1,10.0.0.0/8,::1,fd00::/8' }).status, 0);
+    for (const value of ['true', 'false', '1', 'loopback,proxy.internal']) {
+      assert.notEqual(loadEnv({ TRUST_PROXY: value }).status, 0, value);
+    }
   });
 });
 

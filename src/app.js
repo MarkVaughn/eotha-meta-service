@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import env from './config/env.js';
 import { loggerOptions } from './config/logger.js';
+import { appRateLimitOptions } from './config/rate-limit.js';
 import { corsOrigin } from './lib/cors-origins.js';
 import { errorHandler } from './lib/error-handler.js';
 import { stopOnSignals } from './lib/shutdown.js';
@@ -54,7 +55,7 @@ await fastify.register(cors, {
   origin: corsOrigin({ corsOrigins: env.CORS_ORIGINS, nodeEnv: env.NODE_ENV, publicBaseUrl: env.BETTER_AUTH_URL })
 });
 // After CORS, so a browser can read a 429; before any route.
-await fastify.register(rateLimitPlugin);
+await fastify.register(rateLimitPlugin, appRateLimitOptions);
 await fastify.register(prismaPlugin);
 await fastify.register(securityPlugin);
 await fastify.register(claimKeyPlugin);

@@ -61,7 +61,7 @@ COPY src ./src/
 COPY docker ./docker/
 COPY keys ./keys/
 # Readable by the runtime user even when the build checkout was made under a strict umask.
-RUN chmod -R a+rX scripts src docker
+RUN chmod -R a+rX package.json pnpm-lock.yaml pnpm-workspace.yaml prisma.config.js prisma scripts src docker
 
 # Local builds without a private key generate a throwaway pair. Release images are built with
 # GENERATE_KEYS=0 so no private key is baked into a layer: the deployment mounts keys/ (or sets KEYS_DIR)

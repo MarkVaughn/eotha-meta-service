@@ -2,11 +2,11 @@
 // guest sign-ins a minute); these hold when it does not.
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 
-// Every request from one client address in a window, apart from the exempt routes. Generous: players behind one NAT
-// share it.
+// Requests without a valid pilot token from one client address in a window, apart from the sign-in and exempt routes.
+// Generous: players behind one NAT share it.
 export const ADDRESS_LIMIT = 1_800;
 
-// Requests one signed-in pilot may make in a window, from any address.
+// Requests one signed-in pilot may make in a window, from any address, apart from the sign-in and exempt routes.
 export const PILOT_LIMIT = 600;
 
 // Sign-in routes have no pilot yet, so each is limited by client address, more tightly: they create rows or run argon2.
@@ -27,11 +27,23 @@ export const SIGN_IN_LIMITS = Object.freeze({
 export const EXEMPT_ROUTES = Object.freeze(['/health', '/ready']);
 export const EXEMPT_PREFIXES = Object.freeze(['/internal/']);
 
-// Password sign-in, per account: this many attempts without a successful one are free, then the account must wait
-// between attempts, doubling from LOGIN_BASE_DELAY_MS up to LOGIN_MAX_DELAY_MS. An account is forgotten after
-// LOGIN_FORGET_AFTER_MS without an attempt. A delay rather than a lockout, so nobody can shut an owner out for long.
+// Password sign-in, per account and client address: this many attempts without a successful one are free, then that
+// address must wait between attempts on that account, doubling from LOGIN_BASE_DELAY_MS up to LOGIN_MAX_DELAY_MS. It is
+// forgotten after LOGIN_FORGET_AFTER_MS without an attempt. One address guessing at an account delays only itself.
 export const LOGIN_FREE_ATTEMPTS = 5;
 export const LOGIN_BASE_DELAY_MS = 1_000;
 export const LOGIN_MAX_DELAY_MS = 60_000;
 export const LOGIN_FORGET_AFTER_MS = 15 * 60_000;
-export const LOGIN_MAX_TRACKED_ACCOUNTS = 10_000;
+
+// And per account from all addresses together: this many attempts in a window, then none until the window ends. The
+// delays above keep one address far below it; several addresses together can still reach it and hold the owner out
+// until the window ends.
+export const LOGIN_ACCOUNT_ATTEMPTS = 100;
+export const LOGIN_ACCOUNT_WINDOW_MS = 15 * 60_000;
+
+// Entries each of the two counts keeps; the least recently tried is dropped first.
+export const LOGIN_MAX_TRACKED = 10_000;
+
+// Options app.js registers the limits with. Tests that sign in many pilots from one address set `enabled: false`
+// before importing it.
+export const appRateLimitOptions = {};

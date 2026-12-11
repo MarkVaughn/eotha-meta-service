@@ -23,7 +23,7 @@ after(async () => {
 async function limitedServer(options = {}) {
   const server = Fastify({ trustProxy: TRUSTED });
   servers.push(server);
-  await server.register(rateLimitPlugin, { enabled: true, addressLimit: 3, pilotLimit: 2, signInLimits: { 'POST /auth/guest': 1 }, ...options });
+  await server.register(rateLimitPlugin, { addressLimit: 3, pilotLimit: 2, signInLimits: { 'POST /auth/guest': 1 }, ...options });
   await server.register(securityPlugin, { keysDir });
   const ok = async () => ({ ok: true });
   for (const url of ['/health', '/ready', '/internal/v1/rtse/ping', '/open']) server.get(url, ok);
@@ -89,6 +89,21 @@ describe('request limits', () => {
     assert.equal(server.pilotRequests.count('pilot-a'), 0);
   });
 
+  test('pilots with a valid token do not use up the limit of the address they share', async () => {
+    const server = await limitedServer();
+    for (const sub of ['pilot-a', 'pilot-b']) {
+      const headers = { 'x-eotha-token': server.jwt.sign({ sub }) };
+      assert.deepEqual(await statuses(server, 2, { url: '/game/ping', headers }), [200, 200]);
+    }
+    assert.deepEqual(await statuses(server, 4, { url: '/open' }), [200, 200, 200, 429]);
+  });
+
+  test('a valid token counts against the pilot on a route that does not require one', async () => {
+    const server = await limitedServer();
+    const headers = { authorization: `Bearer ${server.jwt.sign({ sub: 'pilot-a' })}` };
+    assert.deepEqual(await statuses(server, 3, { url: '/open', headers }), [200, 200, 429]);
+  });
+
   test('disabled, nothing is limited', async () => {
     const server = await limitedServer({ enabled: false });
     assert.deepEqual(await statuses(server, 6, { method: 'POST', url: '/auth/guest' }), Array(6).fill(200));
@@ -101,39 +116,59 @@ describe('request limits', () => {
 });
 
 describe('login delay', () => {
+  const home = '203.0.113.1';
+
   test('free attempts, then a wait that doubles up to a cap; success and time forget it', () => {
     let time = 0;
     const throttle = loginThrottle({ now: () => time });
-    for (let i = 0; i < LOGIN_FREE_ATTEMPTS; i++) assert.equal(throttle.attempt('a@example.test'), 0);
-    assert.equal(throttle.attempt('A@Example.test'), 1);
-    assert.equal(throttle.attempt('b@example.test'), 0);
+    const attempt = (account = 'a@example.test') => throttle.attempt(account, home);
+    for (let i = 0; i < LOGIN_FREE_ATTEMPTS; i++) assert.equal(attempt(), 0);
+    assert.equal(attempt('A@Example.test'), 1);
+    assert.equal(attempt('b@example.test'), 0);
     time += 1000;
-    assert.equal(throttle.attempt('a@example.test'), 0);
-    assert.equal(throttle.attempt('a@example.test'), 2);
+    assert.equal(attempt(), 0);
+    assert.equal(attempt(), 2);
     for (let i = 0; i < 10; i++) {
       time += LOGIN_MAX_DELAY_MS;
-      assert.equal(throttle.attempt('a@example.test'), 0);
+      assert.equal(attempt(), 0);
     }
-    assert.equal(throttle.attempt('a@example.test'), LOGIN_MAX_DELAY_MS / 1000);
-    throttle.succeed('a@example.test');
-    assert.equal(throttle.attempt('a@example.test'), 0);
+    assert.equal(attempt(), LOGIN_MAX_DELAY_MS / 1000);
+    throttle.succeed('a@example.test', home);
+    assert.equal(attempt(), 0);
 
-    for (let i = 1; i < LOGIN_FREE_ATTEMPTS; i++) throttle.attempt('a@example.test');
+    for (let i = 1; i < LOGIN_FREE_ATTEMPTS; i++) attempt();
     time += LOGIN_FORGET_AFTER_MS;
-    assert.equal(throttle.attempt('a@example.test'), 0);
-    assert.equal(throttle.attempt('a@example.test'), 0);
+    assert.equal(attempt(), 0);
+    assert.equal(attempt(), 0);
   });
 
-  test('the number of accounts tracked is bounded', () => {
-    const throttle = loginThrottle({ maxAccounts: 3 });
-    for (let i = 0; i < 10; i++) throttle.attempt(`${i}@example.test`);
-    assert.equal(throttle.size(), 3);
+  test('an address guessing at an account does not delay its owner elsewhere', () => {
+    const throttle = loginThrottle({ now: () => 0 });
+    for (let i = 0; i < LOGIN_FREE_ATTEMPTS; i++) throttle.attempt('a@example.test', '2001:db8:1:1::1');
+    assert.equal(throttle.attempt('a@example.test', '2001:db8:1:1::2'), 1);
+    assert.equal(throttle.attempt('a@example.test', home), 0);
   });
 
-  test('POST /auth/login delays an account after repeated failures, from any address', async () => {
+  test('an account takes a limited number of attempts from all addresses, until the window ends', () => {
+    let time = 0;
+    const throttle = loginThrottle({ now: () => time });
+    for (let i = 0; i < 100; i++) assert.equal(throttle.attempt('a@example.test', `198.51.100.${i}`), 0);
+    assert.equal(throttle.attempt('a@example.test', home), 15 * 60);
+    assert.equal(throttle.attempt('b@example.test', home), 0);
+    time += 15 * 60_000;
+    assert.equal(throttle.attempt('a@example.test', home), 0);
+  });
+
+  test('the number of entries tracked is bounded', () => {
+    const throttle = loginThrottle({ maxTracked: 3 });
+    for (let i = 0; i < 10; i++) throttle.attempt(`${i}@example.test`, home);
+    assert.equal(throttle.size(), 6);
+  });
+
+  test('POST /auth/login delays an address after repeated failures on an account', async () => {
     const server = Fastify({ trustProxy: TRUSTED });
     servers.push(server);
-    await server.register(rateLimitPlugin, { enabled: true, now: () => 0 });
+    await server.register(rateLimitPlugin, { now: () => 0 });
     await server.register(prismaPlugin);
     await server.register(securityPlugin, { keysDir });
     await server.register(attestationPlugin, { verifiers: [attestationDouble] });
@@ -145,10 +180,11 @@ describe('login delay', () => {
       method: 'POST', url: '/auth/login', headers: { ...attestationHeaders, ...from(ip) },
       payload: { email, password: PASSWORD, deviceId: randomUUID() }
     });
-    for (let i = 1; i <= LOGIN_FREE_ATTEMPTS; i++) assert.equal((await login(`203.0.113.${i}`)).statusCode, 401);
-    const delayed = await login('203.0.113.99');
+    for (let i = 0; i < LOGIN_FREE_ATTEMPTS; i++) assert.equal((await login(home)).statusCode, 401);
+    const delayed = await login(home);
     assert.equal(delayed.statusCode, 429, delayed.body);
     assert.equal(json(delayed).code, 'login_delayed');
     assert.equal(delayed.headers['retry-after'], '1');
+    assert.equal((await login('203.0.113.99')).statusCode, 401);
   });
 });

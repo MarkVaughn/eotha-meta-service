@@ -207,14 +207,14 @@ The service limits requests itself, whatever the proxy in front of it does (`src
 | `POST /auth/guest`, `/auth/google/start`, `/auth/google/exchange`, `GET /auth/callback/google` | client address | 30 each |
 | `POST /auth/login`, `/auth/register`, `/auth/link/email` | client address | 20 each |
 | `POST /auth/refresh`, `/auth/logout` | client address | 120 each |
-| every other route | client address | 1800 together |
-| authenticated routes | pilot | 600 |
+| every other route, with a valid pilot token | pilot | 600 together |
+| every other route, without one | client address | 1800 together |
 
-`/health`, `/ready` and the engine's `/internal/*` routes are never limited. `RATE_LIMIT_ENABLED=false` turns the limits off. On top of them, `POST /auth/login` makes an account wait after 5 attempts without a successful one: 1 s, doubling up to 60 s (`429` `{ code: "login_delayed" }`); 15 quiet minutes or a successful sign-in clears it.
+`/health`, `/ready` and the engine's `/internal/*` routes are never limited. On top of them, `POST /auth/login` makes a client address wait after 5 attempts on one account without a successful one: 1 s, doubling up to 60 s; 15 quiet minutes or a successful sign-in clears it. An account also takes at most 100 attempts from all addresses together in 15 minutes. Both answer `429` `{ code: "login_delayed" }`.
 
-The client address is taken from `X-Forwarded-For` only when the request comes from a trusted proxy. `TRUST_PROXY` names them (addresses, CIDR ranges or `loopback`, `linklocal`, `uniquelocal`; or a hop count, `true`, `false`) and defaults to any private-network peer, which covers the demo's Caddy and a cluster ingress. A proxy with a public address must be listed, or every player shares its address.
+The client address is taken from `X-Forwarded-For` only when the request comes from a trusted proxy. `TRUST_PROXY` lists them (addresses, CIDR ranges or `loopback`, `linklocal`, `uniquelocal`) and defaults to any private-network peer, which covers the demo's Caddy and a cluster ingress. A proxy with a public address must be listed, or every player shares its address.
 
-CORS matters only to a page served from another origin than the API; the demo, a tunnel and the Android wrapper are same-origin. In development any origin is allowed. Otherwise only pages on this machine (`localhost`, `127.0.0.1`, `[::1]`, any port) and the origin of `BETTER_AUTH_URL` are. `CORS_ORIGINS` (comma separated, or `*`) replaces that list.
+CORS matters only to a page served from another origin than the API; the demo, a tunnel and the Android wrapper are same-origin. In development any origin is allowed. Otherwise only pages on this machine (`localhost`, `127.0.0.1`, `[::1]`, any port) and the origin of `BETTER_AUTH_URL` are. `CORS_ORIGINS` (comma separated) replaces that list.
 
 #### Logs, errors and shutdown
 Logs are one JSON object per line, pretty-printed only with `NODE_ENV=development`. An unexpected error is logged in full and answered `{ statusCode, error, code: "internal_error", message }`, without its own message. On `SIGTERM` or `SIGINT` the service stops accepting connections, finishes the requests in flight, closes the database pool and exits; after 8 s it exits anyway.

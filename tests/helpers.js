@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { DockableKind, DockClass, SecurityLevel, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import { crewBoardClock } from '../src/lib/crew-board-clock.js';
+import { appRateLimitOptions } from '../src/config/rate-limit.js';
 
 const dbName = new URL(process.env.DATABASE_URL ?? 'postgresql://localhost/').pathname.slice(1);
 if (!dbName.endsWith('_test')) {
@@ -30,7 +31,7 @@ process.env.KEYS_DIR = keysDir;
 // env.js defaults an unset NODE_ENV to production, which would hide the dev-only routes under test.
 process.env.NODE_ENV = 'test';
 // A test file signs in far more pilots from one address than a real client; tests/rate-limit.test.js covers the limits.
-process.env.RATE_LIMIT_ENABLED = 'false';
+appRateLimitOptions.enabled = false;
 
 // The engine holds the private half; the meta service is configured with only the raw public key.
 const claimPair = generateKeyPairSync('ed25519');

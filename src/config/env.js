@@ -12,17 +12,17 @@ const envSchema = z.object({
   KEYS_DIR: z.string().default('keys'),
   HOST: z.string().default('0.0.0.0'),
   // Peers whose X-Forwarded-For names the client: comma-separated addresses, CIDR ranges or `loopback`, `linklocal`,
-  // `uniquelocal`; a hop count; `true` (anyone) or `false` (nobody). The default is any private-network peer, which is
-  // where the demo's Caddy and a cluster's ingress connect from.
-  TRUST_PROXY: z.preprocess((value) => (value === '' ? undefined : value), z.string().default('loopback,linklocal,uniquelocal'))
-    .transform((value) => {
-      if (value === 'true' || value === 'false') return value === 'true';
-      return /^\d+$/.test(value) ? Number(value) : value;
-    }),
-  // Browser origins allowed to call from another origin, comma separated, or `*`. Unset: see src/lib/cors-origins.js.
-  CORS_ORIGINS: optionalString(z.string().min(1)),
-  // The service's own request limits (src/config/rate-limit.js). On unless set to `false`.
-  RATE_LIMIT_ENABLED: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).default('true')).transform((value) => value === 'true'),
+  // `uniquelocal`. The default is any private-network peer, which is where the demo's Caddy and a cluster's ingress
+  // connect from.
+  TRUST_PROXY: z.preprocess((value) => (value === '' ? undefined : value), z.string().default('loopback,linklocal,uniquelocal')
+    .transform((value) => value.split(',').map((peer) => peer.trim()))
+    .pipe(z.array(z.union(
+      [z.enum(['loopback', 'linklocal', 'uniquelocal']), z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()],
+      { error: 'must list addresses, CIDR ranges, loopback, linklocal or uniquelocal' }
+    )))),
+  // Browser origins allowed to call from another origin, comma separated. Unset: see src/lib/cors-origins.js.
+  CORS_ORIGINS: optionalString(z.string().min(1)
+    .refine((value) => value.split(',').every((origin) => origin.trim() !== '*'), 'must list origins; * is not accepted')),
   // Lifetime of the stateless EdDSA access token the RTSE verifies; refresh tokens renew it.
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(15 * 60),
   // Sliding lifetime of one refresh token; each rotation issues a fresh one.
