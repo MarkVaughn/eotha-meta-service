@@ -431,6 +431,18 @@ export const receiptAtOrigin = (pilot, offer, overrides = {}) =>
 
 export const call = (pilot, method, url, payload) => app.inject({ method, url, headers: pilot.headers, payload });
 
+/**
+ * A fresh docked receipt for a docking the crew have already been credited with, so a sale made with it moves no
+ * flight time, shore leave or stipend. It keeps the ship's last recorded dock, or records one if there is none.
+ */
+export async function spentDockReceipt(pilot) {
+  await call(pilot, 'GET', '/ship/loadout');
+  const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
+  const dockedAtMs = Number(ship.lastCrewDockedAtMs ?? Date.now() - 2_000);
+  await app.prisma.spaceship.update({ where: { id: ship.id }, data: { lastCrewDockedAtMs: BigInt(dockedAtMs) } });
+  return dockedReceipt(pilot, { dockedAtMs });
+}
+
 export const credits = async (pilot) => json(await call(pilot, 'GET', '/game/credits')).credits;
 
 export const setCredits = (pilot, value) =>

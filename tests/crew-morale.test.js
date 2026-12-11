@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, spentDockReceipt } from './helpers.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalSaleRecordPayload } from '../src/lib/cargo.js';
 import { computeShipAttributes } from '../src/config/components.js';
@@ -320,7 +320,9 @@ describe('chart and cargo sales', () => {
       data: { playerId: pilot.id, planetId, systemH3: '8828308283fffff', completedAtMs: BigInt(Date.now()), signature: 'x', surveyJson: {} }
     });
   }
-  const sellChart = (pilot, body = {}) => call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-1', stationId: 'station-alpha', ...body });
+  const sellChart = async (pilot, body = {}) => call(pilot, 'POST', '/game/charts/sell', {
+    planetId: 'planet-1', dockedReceipt: body.dockedReceipt ?? await spentDockReceipt(pilot), ...body
+  });
 
   test('a chart sale lifts a Science officer and returns a token with the new morale', async () => {
     const pilot = await newPilot('ChartMorale');
@@ -374,7 +376,8 @@ describe('chart and cargo sales', () => {
     const pilot = await newPilot('ChartPlain');
     await chart(pilot);
     assert.deepEqual(json(await sellChart(pilot)), {
-      sold: true, rewardCredits: 500, newBalance: 500, grossCredits: 500, crewShareCredits: 0, netCredits: 500, crewPayouts: []
+      sold: true, rewardCredits: 500, newBalance: 500, grossCredits: 500, crewShareCredits: 0, netCredits: 500, crewPayouts: [],
+      docking: { applied: false }
     });
   });
 

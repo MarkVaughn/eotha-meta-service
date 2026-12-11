@@ -713,7 +713,7 @@ describe('customs lockout scope', () => {
     'captain/jury-rig': ['/game/captain/jury-rig', { componentTypes: [] }],
     'factions/colors': ['/game/factions/colors', { factionId: null }],
     'factions/renounce-paragon': ['/game/factions/renounce-paragon', { currentParagonFactionId: 'alpha' }],
-    'charts/sell': ['/game/charts/sell', { planetId: 'no-such-chart', stationId: 'station-alpha' }]
+    'charts/sell': ['/game/charts/sell', { planetId: 'no-such-chart' }]
   });
   const post = (pilot, [url, body], stationId) =>
     call(pilot, 'POST', url, { ...body, dockedReceipt: dockedReceipt(pilot, { dockedEntityId: stationId }) });
@@ -783,7 +783,7 @@ describe('customs follow-ups from the independent review', () => {
   const detain = async (member, minutes = 30) =>
     app.prisma.crewMember.update({ where: { id: member.id }, data: { detainedUntil: new Date(Date.now() + minutes * MINUTE_MS) } });
 
-  test('selling cargo or charts at a locked-out station is refused without a receipt and with another station\'s', async () => {
+  test('a sale at a locked-out station is refused without a receipt and with another station\'s', async () => {
     const pilot = await newPilot();
     const stationId = randomUUID();
     await lockOut(pilot, stationId);
@@ -792,19 +792,17 @@ describe('customs follow-ups from the independent review', () => {
       signature: randomBytes(64).toString('base64'), leaseId: randomUUID(), sessionId: randomUUID(), seq: 1
     };
     const elsewhere = () => dockedReceipt(pilot, { dockedEntityId: randomUUID() });
-    for (const [url, body] of [
-      ['/game/cargo/sell', { saleRecord }],
-      ['/game/charts/sell', { planetId: 'no-such-chart', stationId }]
-    ]) {
-      for (const receipt of [undefined, elsewhere()]) {
-        const refused = await call(pilot, 'POST', url, { ...body, ...(receipt && { dockedReceipt: receipt }) });
-        assert.equal(refused.statusCode, 403, `${url}: ${refused.body}`);
-        assert.equal(json(refused).code, 'station_locked_out', url);
-      }
+    for (const receipt of [undefined, elsewhere()]) {
+      const refused = await call(pilot, 'POST', '/game/cargo/sell', { saleRecord, ...(receipt && { dockedReceipt: receipt }) });
+      assert.equal(refused.statusCode, 403, refused.body);
+      assert.equal(json(refused).code, 'station_locked_out');
     }
-    // The same sale at another station is not a lockout matter.
-    const open = await call(pilot, 'POST', '/game/charts/sell', { planetId: 'no-such-chart', stationId: randomUUID() });
-    assert.notEqual(json(open).code, 'station_locked_out');
+    // A chart is sold where its docked receipt says, so naming this station takes this station's receipt.
+    for (const [receipt, code] of [[undefined, 'docked_receipt_required'], [elsewhere(), 'docked_receipt_wrong_station']]) {
+      const refused = await call(pilot, 'POST', '/game/charts/sell', { planetId: 'no-such-chart', stationId, ...(receipt && { dockedReceipt: receipt }) });
+      assert.equal(refused.statusCode, 403, refused.body);
+      assert.equal(json(refused).code, code);
+    }
   });
 
   test('a detained Engineer, Doctor, Master Chef, Chef and Loyalist stop applying their modifiers', async () => {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { PlanetarySurvey } from '../../lib/contracts/exploration.js';
-import { H3_PATTERN, STATION_PATTERN } from '../../config/patterns.js';
+import { H3_PATTERN } from '../../config/patterns.js';
 import { PLANET_CHART_XP, SYSTEM_CHART_XP } from '../../config/captain.js';
 import { awardCaptainXp } from '../../lib/captain.js';
 import {
@@ -11,7 +11,7 @@ import { SETTLEMENT } from '../../config/crew-morale.js';
 import { deductCrewRevenueShare, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
-import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
+import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 
 const PLANET_CHART_PAYOUT = 500;
@@ -81,15 +81,15 @@ const querySchema = {
 const sellSchema = {
   body: {
     type: 'object',
-    required: ['stationId'],
     properties: {
       planetId: id,
       systemH3: { type: 'string', pattern: H3_PATTERN },
       // Take the whole reward and owe the crew their cut (see POST /game/crew/pay-arrears).
       deferCrewPay: { type: 'boolean', default: false },
+      // Optional in the schema so that the route answers its absence with the coded 403.
       dockedReceipt: dockedReceiptSchema,
-      // Charts sell at any station; the id is only format-checked (there is no station registry).
-      stationId: { type: 'string', pattern: STATION_PATTERN }
+      // Charts sell at any station, the one the receipt names; a `stationId` sent as well must be that one.
+      stationId: { type: 'string', pattern: DOCKED_ENTITY_ID_PATTERN }
     }
   }
 };
@@ -265,20 +265,22 @@ export default async function chartsRoutes(fastify) {
     };
   });
 
-  // Exempt from the docked gate, as selling cargo is; a station lockout still refuses the sale.
-  fastify.post('/charts/sell', { schema: sellSchema, config: { docked: 'exempt' } }, async (request, reply) => {
-    const { planetId, systemH3, deferCrewPay, dockedReceipt } = request.body;
+  // A chart is sold only in port: the engine-signed docked receipt proves it and names the station. Exempt from the
+  // docked gate, as selling cargo is; a station lockout still refuses the sale.
+  fastify.post('/charts/sell', { schema: sellSchema, config: { docked: 'exempt' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+    const { planetId, systemH3, deferCrewPay, dockedReceipt, stationId } = request.body;
     const playerId = request.user.sub;
-    if (dockedReceipt) {
-      if (!fastify.claimKey) return fastify.requireClaimKey(request, reply);
-      const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs: Date.now(), log: request.log });
-      if (refused) return reply.code(403).send(refused);
-      const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
-      if (lockout) return reply.code(403).send(lockout);
+    if (!dockedReceipt) {
+      return reply.code(403).send({ error: 'Selling a chart requires a current docked receipt from the engine.', code: 'docked_receipt_required' });
     }
-    // The chart is sold at `stationId`, with or without a receipt.
-    const saleLockout = await stationLockoutRefusal(prisma, playerId, request.body.stationId, Date.now());
-    if (saleLockout) return reply.code(403).send(saleLockout);
+    const nowMs = Date.now();
+    const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+    if (refused) return reply.code(403).send(refused);
+    if (stationId !== undefined && stationId !== dockedReceipt.dockedEntityId) {
+      return reply.code(403).send({ error: 'The docked receipt is for a different station.', code: 'docked_receipt_wrong_station' });
+    }
+    const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, nowMs);
+    if (lockout) return reply.code(403).send(lockout);
     if ((planetId === undefined) === (systemH3 === undefined)) {
       return reply.code(400).send({ error: 'Provide exactly one of planetId or systemH3.' });
     }
@@ -308,19 +310,18 @@ export default async function chartsRoutes(fastify) {
       const settled = await recordCrewSettlement(tx, ship, payroll, {
         settlement: { kind: SETTLEMENT.CHART_SALE, chart: isPlanet ? 'PLANET' : 'SYSTEM' }, payout, deferred: deferCrewPay
       });
-      const currentShip = { ...ship, crew: settled.crew };
-      const dock = dockedReceipt ? await recordCrewDock(tx, currentShip, dockedReceipt, { payoutSettled: true }) : { ship: currentShip };
+      const dock = await recordCrewDock(tx, { ...ship, crew: settled.crew }, dockedReceipt, { payoutSettled: true });
       return { payout, newBalance: player.credits, settled, ship: dock.ship, docking: dock.docking };
     });
     if (sale === null) return reply.code(409).send({ error: 'Chart has already been sold.' });
     // Morale moved: the token carries the crew as it now stands.
-    const moved = sale.settled.effects.length > 0 || sale.docking?.applied;
+    const moved = sale.settled.effects.length > 0 || sale.docking.applied;
     return {
       sold: true,
       rewardCredits,
       newBalance: sale.newBalance,
       ...sale.payout,
-      ...(sale.docking && { docking: sale.docking }),
+      docking: sale.docking,
       ...(moved && {
         crew_morale: sale.settled.effects,
         token: await reissueToken(fastify, request,

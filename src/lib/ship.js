@@ -91,7 +91,7 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // Re-sign the caller's claims with fresh ship attributes and `factions` claim (factionsClaim, read
 // under the pilot's lock) so the token RTSE verifies is current. The expiry is carried over: only a
 // refresh token may extend a login. A `cargo` lease claim is never carried over (a reissued token
-// would load a stale hold); only POST /game/cargo/lease adds one, through `extraClaims`.
+// would load a stale hold); only a route that issues a new lease adds one, through `extraClaims`.
 // The optional covert `active_mission` is reconstructed from the DB on every reissue, never
 // copied from the caller, so an old token cannot restore abandoned/completed mission tracking.
 // `ship_id` (shipIdClaim) is read the same way, so a token minted before the pilot had a ship gains it,
