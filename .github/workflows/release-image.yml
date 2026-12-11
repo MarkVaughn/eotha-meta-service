@@ -35,6 +35,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read
     steps:
       # The release tag, checked before anything is built or pushed. A manual run must name an existing tag
       # (the checkout below fails otherwise); a branch is never accepted.
@@ -69,6 +70,23 @@ jobs:
       - name: Resolve release commit
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Refuses to publish a commit that has no successful "Meta Service CI" run (ci.yml: Build & Test, Contract
+      # Drift and Container Image all passed). Runs before anything is built or pushed.
+      - name: Require a successful CI run for the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ steps.commit.outputs.sha }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          passed="$(gh api --method GET "repos/$REPO/actions/workflows/ci.yml/runs" \
+            -f head_sha="$SHA" -f status=success --jq '.total_count')"
+          if [ "${passed:-0}" -lt 1 ]; then
+            echo "::error::Release tag $TAG points at $SHA, which has no successful CI run. Refusing to publish an image from a commit whose CI did not pass."
+            exit 1
+          fi
+          echo "CI passed for $SHA ($passed successful run(s))."
 
       # arm64 (the Hetzner CAX11 demo server) is built under QEMU emulation; amd64 builds natively in the same run.
       - name: Set up QEMU
