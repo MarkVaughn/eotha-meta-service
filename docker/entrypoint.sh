@@ -9,8 +9,8 @@ set -eu
 
 [ "$(id -u)" = "0" ] || exec "$@"
 
-run_user="${EOTHA_RUN_USER:-node}"
-copy_dir="${EOTHA_KEY_COPY_DIR:-/run/eotha-keys}"
+run_user=node
+copy_dir=/run/eotha-keys
 
 readable() { setpriv --reuid="$run_user" --regid="$run_user" --init-groups test -r "$1"; }
 
