@@ -1,7 +1,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, undockReceipt, pinCrewBoard } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, spentDockReceipt, undockReceipt, pinCrewBoard } from './helpers.js';
 import { generateCrewBoard } from '../src/lib/crew-generator.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalSaleRecordPayload } from '../src/lib/cargo.js';
@@ -33,7 +33,8 @@ async function chartSale(pilot, extra = {}) {
   await app.prisma.planetChart.create({ data: {
     playerId: pilot.id, planetId, systemH3: '8828308283fffff', completedAtMs: BigInt(Date.now()), signature: 'x', surveyJson: {}
   } });
-  return call(pilot, 'POST', '/game/charts/sell', { planetId, stationId: 'station-review', ...extra });
+  const dockedReceipt = extra.dockedReceipt ?? await spentDockReceipt(pilot);
+  return call(pilot, 'POST', '/game/charts/sell', { planetId, ...extra, dockedReceipt });
 }
 async function accept(pilot, proofAt = Date.now(), extraOffer = {}) {
   const offer = signedOffer(pilot, { required_berths: 0, ...extraOffer });

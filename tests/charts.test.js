@@ -1,8 +1,9 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, createPublicKey, sign } from 'node:crypto';
+import { createHash, createPublicKey, randomUUID, sign } from 'node:crypto';
 import { PlanetarySurvey } from '../src/lib/contracts/exploration.js';
-import { addCrew, app, call, closeApp, credits, json, loginKey, newPilot, rtseKey } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, loginKey, newPilot, rtseKey, spentDockReceipt } from './helpers.js';
+import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { computeShipAttributes } from '../src/config/components.js';
 import {
   PLANET_CHART_DOMAIN,
@@ -34,6 +35,9 @@ const captainXp = async (pilot) => (await app.prisma.captain.findUnique({ where:
 
 const register = (pilot, key, bytes = surveyBytes()) =>
   call(pilot, 'POST', '/game/charts/register-planet', { chartKey: key, surveyBytesBase64: bytes.toString('base64') });
+
+const sell = async (pilot, target) =>
+  call(pilot, 'POST', '/game/charts/sell', { ...target, dockedReceipt: await spentDockReceipt(pilot) });
 
 // The RTSE's system digest: SHA-256 over every planet's survey hash, ordered by planet id.
 const systemDigest = sha256(Buffer.concat([sha256(surveyBytes()), sha256(surveyBytes({ ...surveyMsg, gases: [] }))]));
@@ -233,7 +237,7 @@ describe('cartography', () => {
     assert.equal((await register(pilot, planetKey(pilot, 'planet-r', richer, t0 + 1), richer)).statusCode, 200);
 
     // Once sold, even a newer key cannot overwrite it.
-    assert.equal((await call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-r', stationId: 'station-alpha' })).statusCode, 200);
+    assert.equal((await sell(pilot, { planetId: 'planet-r' })).statusCode, 200);
     res = await register(pilot, planetKey(pilot, 'planet-r', surveyBytes(), t0 + 2));
     assert.equal(res.statusCode, 409);
     assert.equal(json(res).error, 'CHART_ALREADY_SOLD');
@@ -306,7 +310,7 @@ describe('cartography', () => {
     const pilot = await newPilot('CrewChart');
     await register(pilot, planetKey(pilot));
     await addCrew(pilot, { crewClass: 'CHEF', rank: 'NOVICE', wageShareBp: 500 });
-    const res = await call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-1', stationId: 'station-alpha' });
+    const res = await sell(pilot, { planetId: 'planet-1' });
     assert.equal(res.statusCode, 200, res.body);
     const body = json(res);
     assert.deepEqual([body.rewardCredits, body.grossCredits, body.crewShareCredits, body.netCredits], [500, 500, 25, 475]);
@@ -318,7 +322,7 @@ describe('cartography', () => {
     const pilot = await newPilot('StandbyChart');
     await register(pilot, planetKey(pilot));
     await addCrew(pilot, { crewClass: 'CHEF', status: 'STANDBY', spaceshipId: null });
-    const body = json(await call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-1', stationId: 'station-alpha' }));
+    const body = json(await sell(pilot, { planetId: 'planet-1' }));
     assert.deepEqual([body.grossCredits, body.crewShareCredits, body.netCredits], [500, 25, 475]);
     assert.equal(await credits(pilot), 475);
   });
@@ -328,23 +332,51 @@ describe('cartography', () => {
     await register(pilot, planetKey(pilot));
     await call(pilot, 'POST', '/game/charts/claim-system', { systemKey: systemKey(pilot) });
 
-    let res = await call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-1', stationId: 'station-alpha' });
+    let res = await sell(pilot, { planetId: 'planet-1' });
     assert.equal(res.statusCode, 200);
-    assert.deepEqual(json(res), { sold: true, rewardCredits: 500, newBalance: 500, grossCredits: 500, crewShareCredits: 0, netCredits: 500, crewPayouts: [] });
+    const unmoved = { docking: { applied: false }, sold: true, crewShareCredits: 0, crewPayouts: [] };
+    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 500, newBalance: 500, grossCredits: 500, netCredits: 500 });
 
-    res = await call(pilot, 'POST', '/game/charts/sell', { systemH3: SYSTEM, stationId: 'station-alpha' });
-    assert.deepEqual(json(res), { sold: true, rewardCredits: 2500, newBalance: 3000, grossCredits: 2500, crewShareCredits: 0, netCredits: 2500, crewPayouts: [] });
+    res = await sell(pilot, { systemH3: SYSTEM });
+    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 2500, newBalance: 3000, grossCredits: 2500, netCredits: 2500 });
 
     // No double payout, no unknown charts, exactly one target.
-    res = await call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-1', stationId: 'station-alpha' });
+    res = await sell(pilot, { planetId: 'planet-1' });
     assert.equal(res.statusCode, 409);
-    res = await call(pilot, 'POST', '/game/charts/sell', { planetId: 'ghost', stationId: 'station-alpha' });
+    res = await sell(pilot, { planetId: 'ghost' });
     assert.equal(res.statusCode, 404);
-    res = await call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-1', systemH3: SYSTEM, stationId: 'station-alpha' });
+    res = await sell(pilot, { planetId: 'planet-1', systemH3: SYSTEM });
     assert.equal(res.statusCode, 400);
 
     assert.equal(await credits(pilot), 3000);
     const inv = json(await call(pilot, 'GET', '/game/charts/inventory'));
     assert.equal(inv.planetCharts[0].sold, true);
+  });
+
+  test('sells a chart only with a current docked receipt, at the station it names', async () => {
+    const pilot = await newPilot('Drifter');
+    await register(pilot, planetKey(pilot));
+    const attempt = (extra) => call(pilot, 'POST', '/game/charts/sell', { planetId: 'planet-1', ...extra });
+    const expiredAt = Date.now() - DOCKED_RECEIPT_TTL_MS - 60_000;
+
+    for (const [extra, code] of [
+      [{}, 'docked_receipt_required'],
+      [{ stationId: randomUUID() }, 'docked_receipt_required'],
+      [{ dockedReceipt: dockedReceipt(pilot, {}, loginKey) }, 'docked_receipt_invalid'],
+      [{ dockedReceipt: dockedReceipt(randomUUID()) }, 'docked_receipt_invalid'],
+      [{ dockedReceipt: dockedReceipt(pilot, { dockedAtMs: expiredAt, issuedAtMs: expiredAt }) }, 'docked_receipt_expired'],
+      [{ stationId: randomUUID(), dockedReceipt: dockedReceipt(pilot) }, 'docked_receipt_wrong_station']
+    ]) {
+      const res = await attempt(extra);
+      assert.equal(res.statusCode, 403, `${code}: ${res.body}`);
+      assert.equal(json(res).code, code);
+    }
+    assert.equal(await credits(pilot), 0);
+
+    // The receipt alone names the station, and the sale consumes its dock.
+    const res = await attempt({ dockedReceipt: dockedReceipt(pilot) });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).newBalance, 500);
+    assert.equal(json(res).docking.applied, true);
   });
 });

@@ -323,13 +323,13 @@ export default async function expeditionRoutes(fastify) {
           );
         }
 
-        if (lots.length > 0) {
-          if (lease) {
-            await tx.cargoLease.update({ where: { id: lease.id }, data: { lots: [...lease.lots, ...lots] } });
-          } else {
-            await tx.cargoLease.create({ data: { id: randomUUID(), playerId, generation: 1, lots } });
-          }
-        }
+        // A hold that gains cargo becomes a new lease, as in POST /game/cargo/clear-export: the engine session never
+        // loaded the recovered lots, so its next record would overwrite a lease that merely changed in place.
+        const recovered = lots.length > 0
+          ? await tx.cargoLease.create({
+            data: { id: randomUUID(), playerId, generation: (lease?.generation ?? 0) + 1, lots: [...(lease?.lots ?? []), ...lots] }
+          })
+          : null;
 
         const record = await tx.expeditionRecord.create({
           data: {
@@ -355,9 +355,11 @@ export default async function expeditionRoutes(fastify) {
         // The token carries the crew and standings as they now stand.
         ship = { ...ship, crew: await activeCrewOf(tx, ship.id), factions: await factionsClaim(tx, playerId) };
         const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-        const held = await currentLease(tx, playerId);
+        // Signed inside the transaction: if building the answer fails, the settlement and the new lease roll back with it.
+        const { ship_attributes: shipAttributes } = toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
+        const token = await reissueToken(fastify, request, shipAttributes, ship.factions,
+          recovered ? { cargo: { lease_id: recovered.id, lots: recovered.lots } } : {}, tx);
         return {
-          ship,
           body: {
             ...settlementOf(record),
             credits,
@@ -369,9 +371,10 @@ export default async function expeditionRoutes(fastify) {
               ? { sponsor_faction_id: factions.sponsorId, rival_faction_id: factions.rivalId, standings: await standingsOf(tx, playerId) }
               : null,
             recovered_lots: lots.length,
-            lots: held?.lots ?? [],
+            lots: (recovered ?? lease)?.lots ?? [],
             recorded: true,
-            replayed: false
+            replayed: false,
+            token
           }
         };
       }, SETTLEMENT_TRANSACTION);
@@ -391,8 +394,6 @@ export default async function expeditionRoutes(fastify) {
         replayed: true
       });
     }
-    const { ship, body } = outcome;
-    const { ship_attributes: shipAttributes } = toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
-    return { ...body, token: await reissueToken(fastify, request, shipAttributes, ship.factions) };
+    return outcome.body;
   });
 }

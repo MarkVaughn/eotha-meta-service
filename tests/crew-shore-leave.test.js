@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, undockReceipt } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, spentDockReceipt, undockReceipt } from './helpers.js';
 import { fatigueIntervals, flakyDeparture, shoreLeaveTerms } from '../src/lib/crew-docking.js';
 import { FLIGHT_STIPEND_CREDITS, SHORE_LEAVE_GRACE_MS, SHORE_LEAVE_DECAY_INTERVAL_MS } from '../src/config/crew.js';
 
@@ -173,7 +173,9 @@ describe('POST /game/crew/shore-leave', () => {
     await app.prisma.planetChart.create({ data: {
       playerId: f.pilot.id, planetId: 'paid-flight', systemH3: '8828308283fffff', completedAtMs: BigInt(Date.now()), signature: 'x', surveyJson: {}
     } });
-    const sale = await call(f.pilot, 'POST', '/game/charts/sell', { planetId: 'paid-flight', stationId: 'station-alpha' });
+    const sellPaidFlight = async () =>
+      call(f.pilot, 'POST', '/game/charts/sell', { planetId: 'paid-flight', dockedReceipt: await spentDockReceipt(f.pilot) });
+    const sale = await sellPaidFlight();
     assert.equal(sale.statusCode, 200, sale.body);
     assert.equal((await shipOf(f.pilot)).crewPayoutSinceDock, true);
     // The payout occurred before this arrival, not after the signed docking timestamp.
@@ -181,7 +183,7 @@ describe('POST /game/crew/shore-leave', () => {
     assert.equal(res.docking.effects[0].stipendCredits, undefined);
     assert.equal(res.credits, 1475);
     assert.equal((await shipOf(f.pilot)).crewPayoutSinceDock, false);
-    assert.equal((await call(f.pilot, 'POST', '/game/charts/sell', { planetId: 'paid-flight', stationId: 'station-alpha' })).statusCode, 409);
+    assert.equal((await sellPaidFlight()).statusCode, 409);
     assert.equal((await shipOf(f.pilot)).crewPayoutSinceDock, false);
   });
   test('concurrent same-dock requests cannot double-pay the stipend or grant recovery twice', async () => {

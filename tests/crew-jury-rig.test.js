@@ -1,6 +1,6 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits, spentDockReceipt } from './helpers.js';
 import { computeShipAttributes, defaultComponents, hullBudget, totalSubsystemPoints } from '../src/config/components.js';
 import { ENGINEER_JURY_RIG_TYPES, engineerJuryRigSlots } from '../src/config/crew.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
@@ -177,7 +177,7 @@ describe('POST /game/crew/jury-rig', () => {
     await app.prisma.crewMember.update({ where: { id: crew.id }, data: { morale: 60 } });
     const planetId = `overdrive-${crew.id}`;
     await app.prisma.planetChart.create({ data: { playerId: pilot.id, planetId, systemH3: '8828308283fffff', completedAtMs: BigInt(Date.now()), signature: 'x', surveyJson: {} } });
-    const res = await call(pilot, 'POST', '/game/charts/sell', { planetId, stationId: 'station-overdrive', deferCrewPay: true });
+    const res = await call(pilot, 'POST', '/game/charts/sell', { planetId, dockedReceipt: await spentDockReceipt(pilot), deferCrewPay: true });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(app.jwt.verify(json(res).token).ship_attributes.radar_range_m, 500);
     assert.equal((await row(crew.id)).morale, 35);

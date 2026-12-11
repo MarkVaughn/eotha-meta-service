@@ -1,10 +1,11 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
+import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, rtseKey, setCredits } from './helpers.js';
 import { MIN, SITE, SITE_2, SITE_3, SYSTEM, anchorClaim, anchorTeam, artifact, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
 import { EXPEDITION_MAX_CREW, EXPEDITION_TRAUMA_DURATION_MS } from '../src/config/expedition.js';
 import { CARGO_MAX_LOTS } from '../src/config/cargo.js';
+import { canonicalCargoManifestPayload } from '../src/lib/cargo.js';
 import { MAX_REWARD_CREDITS } from '../src/config/missions.js';
 import { MAX_TOTAL_WAGE_BP, MIN_CREW_WAGE_BP } from '../src/config/crew.js';
 
@@ -55,7 +56,9 @@ describe('POST /game/expeditions/settle', () => {
     assert.equal(body.crew.find((entry) => entry.crew_id === team.engineer.id).trauma.type, 'RADIATION_BURNS');
 
     const cargo = await hold(p);
-    assert.equal(cargo.id, lease, 'the lot joins the current lease, which is not replaced');
+    assert.notEqual(cargo.id, lease, 'the hold with the recovered lot is a new lease');
+    assert.equal(cargo.generation, 2);
+    assert.deepEqual(app.jwt.verify(body.token).cargo, { lease_id: cargo.id, lots: cargo.lots });
     assert.deepEqual(cargo.lots, [{
       resource_type: 'PRECURSOR_ARTIFACT', units_milli: 3000, grade: 4, purity_bp: 9500,
       origin_system_h3: SYSTEM, origin_faction_id: 'beta', customs_status: 'DOMESTIC_OR_FREE'
@@ -77,10 +80,36 @@ describe('POST /game/expeditions/settle', () => {
     const p = await newPilot('FirstLease');
     const team = await anchorTeam(p);
     assert.equal(await hold(p), null);
-    assert.equal((await settle(p, anchorClaim(p, team))).statusCode, 200);
+    const res = await settle(p, anchorClaim(p, team));
+    assert.equal(res.statusCode, 200, res.body);
     const cargo = await hold(p);
     assert.equal(cargo.generation, 1);
     assert.equal(cargo.lots.length, 1);
+    assert.deepEqual(app.jwt.verify(json(res).token).cargo, { lease_id: cargo.id, lots: cargo.lots });
+  });
+
+  test('the engine session from before the settlement cannot overwrite the recovered cargo', async () => {
+    const p = await newPilot('Fenced');
+    const team = await anchorTeam(p);
+    const leaseId = json(await call(p, 'POST', '/game/cargo/lease')).cargo.lease_id;
+    const sessionId = randomUUID();
+    // What the session still holds: it never loaded the recovered lot.
+    const record = (seq) => {
+      const fields = {
+        pilotId: p.id, leaseId, sessionId, seq, issuedAtMs: Date.now(),
+        lots: [{ resourceType: 'FERRITE', unitsMilli: 1000, grade: 1 }]
+      };
+      return { ...fields, signature: sign(null, canonicalCargoManifestPayload(fields), rtseKey).toString('base64') };
+    };
+    assert.equal((await call(p, 'POST', '/game/cargo/manifest', { manifest: record(1) })).statusCode, 200);
+    assert.equal((await settle(p, anchorClaim(p, team))).statusCode, 200);
+    const settled = await hold(p);
+    assert.deepEqual(settled.lots.map((lot) => lot.resource_type), ['FERRITE', 'PRECURSOR_ARTIFACT']);
+
+    const late = await call(p, 'POST', '/game/cargo/manifest', { manifest: record(2) });
+    assert.equal(late.statusCode, 409, late.body);
+    assert.equal(json(late).code, 'cargo_superseded');
+    assert.deepEqual(await hold(p), settled);
   });
 
   test('a replayed nonce is refused with the first settlement and changes nothing', async () => {
@@ -358,6 +387,9 @@ describe('POST /game/expeditions/settle', () => {
     })));
     assert.equal(res.net_credits, 0);
     assert.equal(res.xp_awarded, 0);
+    // No cargo, so no new lease: the connected engine session is not fenced out.
+    assert.equal(await hold(p), null);
+    assert.equal(app.jwt.verify(res.token).cargo, undefined);
     assert.equal((await crewRow(member)).morale, 70);
     assert.equal(await hold(p), null);
   });
