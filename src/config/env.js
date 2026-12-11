@@ -11,6 +11,18 @@ const envSchema = z.object({
   // Directory holding the shared Ed25519 keypair (private.pem, public.pem).
   KEYS_DIR: z.string().default('keys'),
   HOST: z.string().default('0.0.0.0'),
+  // Peers whose X-Forwarded-For names the client: comma-separated addresses, CIDR ranges or `loopback`, `linklocal`,
+  // `uniquelocal`. The default is any private-network peer, which is where the demo's Caddy and a cluster's ingress
+  // connect from.
+  TRUST_PROXY: z.preprocess((value) => (value === '' ? undefined : value), z.string().default('loopback,linklocal,uniquelocal')
+    .transform((value) => value.split(',').map((peer) => peer.trim()))
+    .pipe(z.array(z.union(
+      [z.enum(['loopback', 'linklocal', 'uniquelocal']), z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()],
+      { error: 'must list addresses, CIDR ranges, loopback, linklocal or uniquelocal' }
+    )))),
+  // Browser origins allowed to call from another origin, comma separated. Unset: see src/lib/cors-origins.js.
+  CORS_ORIGINS: optionalString(z.string().min(1)
+    .refine((value) => value.split(',').every((origin) => origin.trim() !== '*'), 'must list origins; * is not accepted')),
   // Lifetime of the stateless EdDSA access token the RTSE verifies; refresh tokens renew it.
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(15 * 60),
   // Sliding lifetime of one refresh token; each rotation issues a fresh one.

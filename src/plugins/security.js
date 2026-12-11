@@ -99,12 +99,11 @@ async function securityPlugin(fastify, opts) {
     done();
   });
 
-  // Decorator to protect specific meta endpoints. The session JWT is read from `Authorization: Bearer`
-  // and, only when no Bearer is present, from `X-Eotha-Token`. Browsers behind a basic-auth tunnel
-  // (the ngrok dev client) cannot use Authorization, since it overrides their cached basic-auth login.
+  // Verifies the request's pilot token, setting `request.user`; resolves false without a valid one. The session JWT is
+  // read from `Authorization: Bearer` and, only when no Bearer is present, from `X-Eotha-Token`. Browsers behind a
+  // basic-auth tunnel (the ngrok dev client) cannot use Authorization, since it overrides their cached basic-auth login.
   // Both sources get identical signature, issuer and expiry checks from the same jwtVerify call.
-  // A verified pilot with too many requests already in flight is answered 429 here, before any database work.
-  fastify.decorate('authenticate', async (request, reply) => {
+  fastify.decorate('verifyPilotToken', async (request) => {
     try {
       const hasBearer = /^Bearer\s/i.test(request.headers.authorization ?? '');
       if (hasBearer) {
@@ -112,7 +111,16 @@ async function securityPlugin(fastify, opts) {
       } else {
         await request.jwtVerify({ extractToken: (req) => req.headers[SESSION_TOKEN_HEADER] });
       }
+      return true;
     } catch (err) {
+      return false;
+    }
+  });
+
+  // Decorator to protect specific meta endpoints. A verified pilot with too many requests already in flight is
+  // answered 429 here, before any database work.
+  fastify.decorate('authenticate', async (request, reply) => {
+    if (!await fastify.verifyPilotToken(request)) {
       reply.code(401).send({ error: 'Unauthorized credentials' });
       return;
     }

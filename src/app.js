@@ -1,6 +1,12 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import env from './config/env.js';
+import { loggerOptions } from './config/logger.js';
+import { appRateLimitOptions } from './config/rate-limit.js';
+import { corsOrigin } from './lib/cors-origins.js';
+import { errorHandler } from './lib/error-handler.js';
+import { stopOnSignals } from './lib/shutdown.js';
+import rateLimitPlugin from './plugins/rate-limit.js';
 import prismaPlugin from './plugins/prisma.js';
 import securityPlugin from './plugins/security.js';
 import claimKeyPlugin from './plugins/claim-key.js';
@@ -33,20 +39,23 @@ import rtseShipStateRoutes from './routes/internal/ship-state.js';
 import { dockedReceiptTypeViolation } from './lib/docked-receipt.js';
 
 const fastify = Fastify({
-  logger: {
-    transport: {
-      target: 'pino-pretty',
-      options: { colorize: true }
-    }
-  }
+  logger: loggerOptions(env.NODE_ENV),
+  // Behind a reverse proxy, request.ip is the client's address from X-Forwarded-For, believed only from these peers.
+  trustProxy: env.TRUST_PROXY
 });
+// Before any route, so every plugin below inherits it.
+fastify.setErrorHandler(errorHandler);
 
 for (const contentType of ['application/protobuf', 'application/x-protobuf']) {
   fastify.addContentTypeParser(contentType, { parseAs: 'buffer' }, (request, body, done) => done(null, body));
 }
 
 // Register Plugins
-await fastify.register(cors, { origin: '*' });
+await fastify.register(cors, {
+  origin: corsOrigin({ corsOrigins: env.CORS_ORIGINS, nodeEnv: env.NODE_ENV, publicBaseUrl: env.BETTER_AUTH_URL })
+});
+// After CORS, so a browser can read a 429; before any route.
+await fastify.register(rateLimitPlugin, appRateLimitOptions);
 await fastify.register(prismaPlugin);
 await fastify.register(securityPlugin);
 await fastify.register(claimKeyPlugin);
@@ -116,6 +125,7 @@ const start = async () => {
   try {
     const port = env.PORT || 3000;
     const host = env.HOST || '0.0.0.0';
+    stopOnSignals(fastify);
     await fastify.listen({ port, host });
     fastify.log.info(`🌐 Eotha Meta Service listening on port ${port}`);
   } catch (err) {
