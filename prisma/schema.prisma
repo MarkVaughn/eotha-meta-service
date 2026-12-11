@@ -613,7 +613,7 @@ model BerthPermitRedemption {
   @@unique([playerId, proofNonce])
 }
 
-// One row per cargo lease issued (POST /game/cargo/lease). The pilot's hold is `lots` of the highest
+// One row per cargo lease issued (POST /game/cargo/lease, or a server-side change to the hold). The pilot's hold is `lots` of the highest
 // generation; no row means an empty hold. A lease keeps the engine session bound to it by its first
 // applied write and the last seq applied, so records of that lineage can still be credited after a
 // newer lease fences it (src/lib/cargo.js, applyCargoWrite).
