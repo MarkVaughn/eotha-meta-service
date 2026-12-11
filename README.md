@@ -199,6 +199,26 @@ A pilot's writes queue on one advisory lock, and each holds a pool connection wh
 - `GET /ship/loadout`, `GET /game/captain`, `GET /game/captain/retired`, `GET /game/crew` and `POST /game/crew/board` take neither the lock nor a transaction (a pilot's first read still creates the ship and captain under the lock).
 - An interactive transaction waits up to 5 s for a connection and must finish within 10 s, the wait for the lock included; settlements get 20 s (`src/config/database.js`).
 
+#### Request limits, proxies and CORS
+The service limits requests itself, whatever the proxy in front of it does (`src/config/rate-limit.js`; counts are per process, per minute). Over a limit the answer is `429` with `Retry-After`.
+
+| What | Keyed by | Limit |
+| --- | --- | --- |
+| `POST /auth/guest`, `/auth/google/start`, `/auth/google/exchange`, `GET /auth/callback/google` | client address | 30 each |
+| `POST /auth/login`, `/auth/register`, `/auth/link/email` | client address | 20 each |
+| `POST /auth/refresh`, `/auth/logout` | client address | 120 each |
+| every other route | client address | 1800 together |
+| authenticated routes | pilot | 600 |
+
+`/health`, `/ready` and the engine's `/internal/*` routes are never limited. `RATE_LIMIT_ENABLED=false` turns the limits off. On top of them, `POST /auth/login` makes an account wait after 5 attempts without a successful one: 1 s, doubling up to 60 s (`429` `{ code: "login_delayed" }`); 15 quiet minutes or a successful sign-in clears it.
+
+The client address is taken from `X-Forwarded-For` only when the request comes from a trusted proxy. `TRUST_PROXY` names them (addresses, CIDR ranges or `loopback`, `linklocal`, `uniquelocal`; or a hop count, `true`, `false`) and defaults to any private-network peer, which covers the demo's Caddy and a cluster ingress. A proxy with a public address must be listed, or every player shares its address.
+
+CORS matters only to a page served from another origin than the API; the demo, a tunnel and the Android wrapper are same-origin. In development any origin is allowed. Otherwise only pages on this machine (`localhost`, `127.0.0.1`, `[::1]`, any port) and the origin of `BETTER_AUTH_URL` are. `CORS_ORIGINS` (comma separated, or `*`) replaces that list.
+
+#### Logs, errors and shutdown
+Logs are one JSON object per line, pretty-printed only with `NODE_ENV=development`. An unexpected error is logged in full and answered `{ statusCode, error, code: "internal_error", message }`, without its own message. On `SIGTERM` or `SIGINT` the service stops accepting connections, finishes the requests in flight, closes the database pool and exits; after 8 s it exits anyway.
+
 ### 4. Generate Asymmetric Cryptographic Keys
 Generate the Ed25519 keypair inside `./keys/`:
 ```bash
@@ -258,6 +278,8 @@ Never edit an applied migration; add a new one with `pnpm exec prisma migrate de
 
 ### Release image
 Pushing a release (checkpoint) tag, CalVer `YYYYMMDD` or `YYYYMMDD.N` such as `20261115` or `20261115.1`, runs `.github/workflows/release-image.yml`. It builds the `Dockerfile` for `linux/arm64` (the Hetzner demo server; built under QEMU) and `linux/amd64`, and pushes the **private** image `ghcr.io/markvaughn/eotha-meta-service:<tag>`, tagged with exactly the release tag and never `latest`, so the tag of the code is the tag of the running image. It runs only on tag pushes (and a manual run that names an existing tag), authenticates with the repository's `GITHUB_TOKEN` (`packages: write`), and needs no personal access token. Keep the package private (the first publish creates it that way) and let the demo server pull it with a token that has `read:packages`.
+
+The image holds production dependencies only (plus the Prisma CLI and `tsx`, which the dev cluster's live mode runs), and its command runs as the unprivileged `node` user. The entrypoint (`docker/entrypoint.sh`) starts as root only to copy a mounted key that `node` cannot read, such as a Kubernetes Secret with mode `0400`, to a private directory, then drops root; a container started as another user skips that. Overriding the entrypoint (Kubernetes `command:`) runs as root. CI builds the image and runs `scripts/test-image.sh` against it.
 
 The image has no private key: the workflow builds with `GENERATE_KEYS=0` (a plain `docker build` still generates a throwaway pair). Mount a directory holding `private.pem` and `public.pem` over `/app/keys` (or set `KEYS_DIR`), so the login key survives upgrades. The service refuses to start without it. The image does not migrate on start; it ships the Prisma CLI and `prisma/migrations`, so run a one-shot step against the same `DATABASE_URL` before starting a new release (after reading [Database migrations](#database-migrations) for a database built with `db push`):
 ```bash

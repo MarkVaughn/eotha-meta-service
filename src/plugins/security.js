@@ -103,7 +103,8 @@ async function securityPlugin(fastify, opts) {
   // and, only when no Bearer is present, from `X-Eotha-Token`. Browsers behind a basic-auth tunnel
   // (the ngrok dev client) cannot use Authorization, since it overrides their cached basic-auth login.
   // Both sources get identical signature, issuer and expiry checks from the same jwtVerify call.
-  // A verified pilot with too many requests already in flight is answered 429 here, before any database work.
+  // A verified pilot over its request rate (src/plugins/rate-limit.js), or with too many requests already in flight,
+  // is answered 429 here, before any database work.
   fastify.decorate('authenticate', async (request, reply) => {
     try {
       const hasBearer = /^Bearer\s/i.test(request.headers.authorization ?? '');
@@ -116,6 +117,7 @@ async function securityPlugin(fastify, opts) {
       reply.code(401).send({ error: 'Unauthorized credentials' });
       return;
     }
+    if (await fastify.limitPilot?.(request, reply)) return reply;
     const release = pilotRequests.acquire(request.user.sub);
     if (!release) {
       return reply.code(429).header('retry-after', '1')

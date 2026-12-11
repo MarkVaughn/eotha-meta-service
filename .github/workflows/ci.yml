@@ -137,3 +137,35 @@ jobs:
           CONTRACTS_DIR: ${{ github.workspace }}/eotha-contracts
           CONTRACT_DRIFT_REQUIRE: '1'
         run: bash scripts/check-contract-drift.sh
+
+  # Builds the image and runs it as a deployment would: migrate, start as a non-root user with root-only mounted keys,
+  # stop on SIGTERM (scripts/test-image.sh).
+  image:
+    name: Container Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/eotha_meta_test?schema=public
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: eotha_meta_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d eotha_meta_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build Image
+        run: docker build --quiet --build-arg GENERATE_KEYS=0 -t eotha-meta-service:ci .
+
+      - name: Run Image
+        run: bash scripts/test-image.sh eotha-meta-service:ci
