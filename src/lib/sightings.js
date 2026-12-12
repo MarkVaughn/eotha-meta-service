@@ -2,6 +2,7 @@ import {
   CLOAKED_STEALTH_RATING,
   INTEL_HOUR_MS,
   MASKED_SHIP_NAME,
+  UNNAMED_SHIP_NAME,
   MASKED_STEALTH_RATING,
   SIGHTING_DELAY_MS,
   SIGHTING_WINDOW_MS,
@@ -49,7 +50,7 @@ export async function logDeparture(tx, { ship, stationId, undockedAtMs, nowMs = 
  * hour's start keeps the pool the same for the whole hour, whatever leaves the dock meanwhile.
  *
  * The rows also reach other pilots through GET /game/intel/pool, and no name is theirs to learn before a hail: every
- * ship is a hull tag cut from its own sighting record (a masked one is MASKED_SHIP_NAME) and no captain is named.
+ * ship is UNNAMED_SHIP_NAME (a masked one MASKED_SHIP_NAME) and no captain is named.
  */
 export async function sightingsForPool(db, stationId, hourEpoch) {
   const hourStartMs = hourEpoch * INTEL_HOUR_MS;
@@ -63,7 +64,7 @@ export async function sightingsForPool(db, stationId, hourEpoch) {
   });
   return rows.map((row) => ({
     sighting_id: row.id,
-    ship_name: row.isStealthed ? MASKED_SHIP_NAME : `Vessel-${row.id.slice(0, 4).toUpperCase()}`,
+    ship_name: row.isStealthed ? MASKED_SHIP_NAME : UNNAMED_SHIP_NAME,
     captain_name: '',
     hull_tier: row.hullTier,
     weapon_tier: row.weaponTier,

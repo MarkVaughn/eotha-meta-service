@@ -19,8 +19,7 @@ export const PORTRAIT_OPTIONS = Object.freeze({
 export const PILOT_NAME_MIN_LENGTH = 3;
 export const PILOT_NAME_MAX_LENGTH = 20;
 // Letters, digits, and single spaces, apostrophes or hyphens between them.
-export const PILOT_NAME_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9 '-]*[A-Za-z0-9])?$/;
-export const PILOT_NAME_REPEATED_SEPARATOR = /([ '-])\1/;
+export const PILOT_NAME_PATTERN = /^[A-Za-z0-9]+(?:[ '-][A-Za-z0-9]+)*$/;
 
 // The placeholder handle a new account gets (src/lib/auth.js).
 export const PLACEHOLDER_HANDLE_PATTERN = /^pilot-[0-9a-f]{12}$/i;
@@ -28,14 +27,13 @@ export const PLACEHOLDER_HANDLE_PATTERN = /^pilot-[0-9a-f]{12}$/i;
 export const RESERVED_PILOT_NAMES = Object.freeze([
   'admin', 'moderator', 'system', 'eotha', 'firstmate', 'aegis', 'vanguard', 'syndicate', 'unknown', 'redacted', 'unregistered'
 ]);
-// Refused anywhere in the name once separators are stripped. Only terms that ordinary names do not spell by accident.
+// Refused anywhere inside one word of the name. Only terms that ordinary names do not spell by accident.
 export const PROFANE_FRAGMENTS = Object.freeze([
-  'fuck', 'shit', 'cunt', 'bitch', 'nigger', 'nigga', 'faggot', 'asshole', 'arsehole', 'cocksucker', 'dickhead', 'pedophile',
+  'fuck', 'shithead', 'cunt', 'bitch', 'nigger', 'nigga', 'faggot', 'asshole', 'arsehole', 'cocksucker', 'dickhead', 'pedophile',
   'paedophile', 'hitler'
 ]);
-// Refused as a word of the name, or as the whole of it: these are spelled inside ordinary names (Cassius, Hancock,
-// Aspen Isaacs, Andrew Horne).
+// Refused only as a whole word of the name: these are spelled inside ordinary names (Cassius, Hancock, Yoshitaka).
 export const PROFANE_WORDS = Object.freeze([
-  'anal', 'anus', 'arse', 'ass', 'bastard', 'chink', 'cock', 'coon', 'cum', 'dick', 'fag', 'gook', 'kike', 'kkk', 'nazi', 'penis',
-  'piss', 'porn', 'pussy', 'rape', 'rapist', 'retard', 'sex', 'slut', 'spic', 'tit', 'tits', 'twat', 'vagina', 'wank', 'wanker', 'whore'
+  'anal', 'anus', 'arse', 'ass', 'bastard', 'chink', 'cock', 'coon', 'cum', 'fag', 'gook', 'kkk', 'nazi', 'penis', 'piss',
+  'porn', 'pussy', 'rape', 'rapist', 'retard', 'sex', 'shit', 'slut', 'spic', 'tits', 'twat', 'vagina', 'wank', 'wanker', 'whore'
 ]);

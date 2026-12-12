@@ -14,7 +14,7 @@ const pilotSchema = {
       gender: oneOf(PORTRAIT_OPTIONS.gender),
       portrait: {
         type: 'object',
-        required: ['gender', 'bodyType', 'age', 'skin', 'eyes', 'hair', 'accessories'],
+        required: ['gender', 'bodyType', 'age', 'skin', 'eyes', 'hair', 'accessories', 'clothes'],
         properties: {
           gender: oneOf(PORTRAIT_OPTIONS.gender),
           bodyType: oneOf(PORTRAIT_OPTIONS.bodyType),
@@ -33,9 +33,9 @@ const pilotSchema = {
           accessories: { type: 'array', maxItems: PORTRAIT_OPTIONS.accessories.length, items: oneOf(PORTRAIT_OPTIONS.accessories) },
           clothes: {
             type: 'object',
+            required: ['color'],
             properties: { style: oneOf(PORTRAIT_OPTIONS.clothesStyle), color: oneOf(PORTRAIT_OPTIONS.clothesColor) }
-          },
-          clothesColor: oneOf(PORTRAIT_OPTIONS.clothesColor)
+          }
         }
       }
     }
@@ -47,7 +47,7 @@ const MESSAGES = {
   pilot_name_chars: 'A pilot name is letters and numbers, with single spaces, apostrophes or hyphens between them.',
   pilot_name_reserved: 'That name is reserved.',
   pilot_name_profane: 'That name is not allowed.',
-  pilot_portrait_invalid: 'The portrait needs a clothes color and the same gender as the pilot.',
+  pilot_portrait_invalid: 'The portrait needs the same gender as the pilot.',
   pilot_already_named: 'This pilot already has a name.'
 };
 const refuse = (reply, status, code) => reply.code(status).send({ error: code, message: MESSAGES[code] });
@@ -74,26 +74,25 @@ export default async function onboardingRoutes(fastify) {
     return pilotView(player);
   });
 
-  // Names the pilot, once: the name, gender preference and portrait are fixed from then on. The starter captain and the
-  // ship take the name too.
+  // Names the pilot, once: the name, gender preference and portrait are fixed from then on. The starter captain takes the
+  // name too.
   fastify.post('/onboarding/pilot', { schema: pilotSchema, config: { docked: 'none' } }, async (request, reply) => {
     const { gender } = request.body;
     const pilotName = normalizePilotName(request.body.pilotName);
     const refused = pilotNameRefusal(pilotName);
     if (refused) return refuse(reply, 400, refused);
     const portrait = frozenPortrait(request.body.portrait);
-    if (!portrait || portrait.gender !== gender) return refuse(reply, 400, 'pilot_portrait_invalid');
+    if (portrait.gender !== gender) return refuse(reply, 400, 'pilot_portrait_invalid');
 
     const playerId = request.user.sub;
     const named = await prisma.$transaction(async (tx) => {
-      const ship = await lockActiveShip(tx, request.user);
+      await lockActiveShip(tx, request.user);
       const { count } = await tx.player.updateMany({
         where: { id: playerId, pilotNamedAt: null },
         data: { pilotName, pilotGender: gender, pilotPortrait: portrait, pilotNamedAt: new Date() }
       });
       if (count !== 1) return false;
       await tx.captain.updateMany({ where: { playerId, originType: 'STARTER' }, data: { name: pilotName } });
-      await tx.spaceship.update({ where: { id: ship.id }, data: { callsign: pilotName } });
       return true;
     });
     if (!named) return refuse(reply, 409, 'pilot_already_named');

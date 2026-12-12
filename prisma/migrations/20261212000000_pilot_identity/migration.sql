@@ -9,8 +9,6 @@ ALTER TABLE "Player"
 UPDATE "Player" SET "pilotName" = 'Bob', "pilotNamedAt" = NOW() AT TIME ZONE 'UTC';
 -- A starter captain's name was copied from the account handle; a promoted crew member keeps theirs.
 UPDATE "Captain" SET "name" = 'Bob' WHERE "originType" = 'STARTER';
--- Ships named after a generated placeholder handle.
-UPDATE "Spaceship" SET "callsign" = 'Bob' WHERE "callsign" ~* '^Pilot-[0-9a-f]{12}$';
 
 -- A pilot's name is private until hailed, so station sighting logs no longer keep any name.
 ALTER TABLE "StationSightingRecord"
