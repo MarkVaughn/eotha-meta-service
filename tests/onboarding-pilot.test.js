@@ -21,7 +21,7 @@ describe('pilot name rules', () => {
   });
 
   test('accepts ordinary names, including ones that spell a blocked word inside them', () => {
-    for (const name of ['Bob', 'Kaelen Vance', "Mae O'Brien", 'Jean-Luc', 'Rook 77', 'Cassius', 'Hancock', 'Aspen Isaacs', 'Andrew Horne', 'Ash Ito', 'Josh Ito', 'Dick Grayson', 'Yoshitaka', 'Yoshitomo']) {
+    for (const name of ['Bob', 'Kaelen Vance', "Mae O'Brien", 'Jean-Luc', 'Rook 77', 'Rook 455', 'Unit 7175', 'Cassius', 'Hancock', 'Aspen Isaacs', 'Andrew Horne', 'Ash Ito', 'Josh Ito', 'Dick Grayson', 'Yoshitaka', 'Yoshitomo']) {
       assert.equal(pilotNameRefusal(name), null, name);
     }
   });

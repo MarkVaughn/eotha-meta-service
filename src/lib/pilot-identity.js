@@ -29,7 +29,7 @@ export function pilotNameRefusal(name) {
   const whole = readings(words.join(''));
   if (PLACEHOLDER_HANDLE_PATTERN.test(name) || whole.some((text) => RESERVED_PILOT_NAMES.includes(text))) return 'pilot_name_reserved';
   // A number tacked onto a word ("Ass 99", "Ass99") does not hide it.
-  const spoken = words.flatMap((word) => [...readings(word), ...readings(word.replace(/\d+$/, ''))]);
+  const spoken = words.filter((word) => /[a-z]/i.test(word)).flatMap((word) => [...readings(word), ...readings(word.replace(/\d+$/, ''))]);
   if (spoken.some((text) => PROFANE_WORDS.includes(text) || PROFANE_FRAGMENTS.some((term) => text.includes(term)))) {
     return 'pilot_name_profane';
   }
