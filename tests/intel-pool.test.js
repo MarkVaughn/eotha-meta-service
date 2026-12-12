@@ -245,7 +245,7 @@ describe('GET /game/intel/pool: the dock\'s sightings', () => {
     const pilot = await newPilot('Intel');
     const receipt = dockedReceipt(pilot);
     const hourStart = currentHour() * HOUR_MS;
-    const at = (ms) => ({ stationEntityId: receipt.dockedEntityId, shipName: `Ship-${ms}`, captainName: 'Capt', hullTier: 3, weaponTier: 4, shieldTier: 2, undockedAt: new Date(hourStart - ms) });
+    const at = (ms) => ({ stationEntityId: receipt.dockedEntityId, hullTier: 3, weaponTier: 4, shieldTier: 2, undockedAt: new Date(hourStart - ms) });
     const minutes = (m) => m * 60_000;
     await app.prisma.stationSightingRecord.createMany({
       data: [
@@ -256,7 +256,8 @@ describe('GET /game/intel/pool: the dock\'s sightings', () => {
       ]
     });
     const { sightings } = json(await pool(pilot, receipt));
-    assert.deepEqual(sightings.map((s) => s.ship_name), [`Ship-${minutes(20)}`, `Ship-${minutes(120)}`]);
+    assert.deepEqual(sightings.map((s) => s.undocked_at_ms), [hourStart - minutes(20), hourStart - minutes(120)]);
+    for (const s of sightings) assert.equal(s.captain_name, '');
     assert.deepEqual(Object.keys(sightings[0]).sort(), [
       'captain_name', 'flying_colors', 'hull_tier', 'is_stealthed', 'shield_tier', 'ship_name', 'sighting_id', 'undocked_at_ms', 'weapon_tier'
     ]);
@@ -269,13 +270,13 @@ describe('GET /game/intel/pool: the dock\'s sightings', () => {
     const receipt = dockedReceipt(pilot);
     await app.prisma.stationSightingRecord.create({
       data: {
-        stationEntityId: receipt.dockedEntityId, shipName: 'Hidden-Ship', captainName: 'Hidden-Captain', hullTier: 3, weaponTier: 4,
+        stationEntityId: receipt.dockedEntityId, hullTier: 3, weaponTier: 4,
         shieldTier: 2, isStealthed: true, undockedAt: new Date(currentHour() * HOUR_MS - 20 * 60_000)
       }
     });
     const res = await pool(pilot, receipt);
     assert.deepEqual(json(res).sightings.map((s) => s.ship_name), ['Unregistered Vessel']);
-    assert.ok(!res.body.includes('Hidden-'), res.body);
+    assert.equal(json(res).sightings[0].captain_name, '');
     await app.prisma.stationSightingRecord.deleteMany({ where: { stationEntityId: receipt.dockedEntityId } });
   });
 });

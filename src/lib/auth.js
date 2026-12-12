@@ -66,7 +66,7 @@ export function createAuth({ prisma, secret, baseURL, sessionTtlSeconds, onAccou
         google: {
           clientId: google.clientId,
           clientSecret: google.clientSecret,
-          // A callsign is public in the game and unique; never derive it from the Google profile name.
+          // A callsign is a unique handle other services see; never derive it from the Google profile name.
           mapProfileToUser: () => ({ name: `Pilot-${randomBytes(6).toString('hex')}` })
         }
       }
