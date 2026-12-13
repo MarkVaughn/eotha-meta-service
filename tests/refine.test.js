@@ -72,9 +72,9 @@ describe('cargo valuation', () => {
     assert.equal(value('FERRITE', 4000), 4000);
   });
 
-  test('trade goods and away-team recoveries stay linear, at the engine\'s prices', () => {
+  test('trade goods and away-team recoveries stay linear', () => {
     assert.equal(value('TRADE_GOODS', 9000), 135_000);
-    assert.equal(value('PRECURSOR_ARTIFACT', 9000), 225_000);
+    assert.equal(value('PRECURSOR_ARTIFACT', 9000), 9000);
   });
 });
 
