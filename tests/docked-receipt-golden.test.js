@@ -38,7 +38,7 @@ describe('the contracts golden DockedReceipt fixtures', () => {
   test('are the V5 set this suite was written for', () => {
     assert.equal(golden.format, 'eotha.rtse.v1.docked-receipt-v5-golden');
     assert.equal(golden.signing_domain, 'EOTHA_DOCKED_RECEIPT_V5');
-    assert.deepEqual(vectors.map((v) => v.name), ['full-v5', 'independent', 'empty-catalog', 'refiner']);
+    assert.deepEqual(vectors.map((v) => v.name), ['full-v5', 'independent', 'empty-catalog', 'refiner', 'ore-offers']);
     assert.ok(golden.invalid_bodies.length > 0);
   });
 });
@@ -56,6 +56,13 @@ describe('dockedReceiptSchema against the contracts body schema', () => {
     assert.deepEqual(
       [...dockedReceiptSchema.properties.outfittingStock.items.required].sort(),
       [...bodySchema.definitions.OutfittingStock.required].sort()
+    );
+  });
+
+  test('requires the ore offer fields the contract requires', () => {
+    assert.deepEqual(
+      [...dockedReceiptSchema.properties.oreOffers.items.required].sort(),
+      [...bodySchema.definitions.DockOreOffer.required].sort()
     );
   });
 
@@ -147,6 +154,18 @@ describe('verifyDockedReceipt on the golden signed receipts', () => {
     assert.equal(verifyDockedReceipt(without(refiner, 'refinerYieldBp'), publicKey), false);
     const plain = vectors.find((v) => v.name === 'full-v5').meta_service_body;
     assert.equal(verifyDockedReceipt({ ...clone(plain), refinerYieldBp: 6000 }, publicKey), false);
+  });
+
+  test('a changed, reordered or dropped ore offer does not verify', () => {
+    const body = vectors.find((v) => v.name === 'ore-offers').meta_service_body;
+    const [first, second] = body.oreOffers;
+    for (const oreOffers of [
+      [{ ...first, priceMillicreditsPerM3: 1 }, second], [{ ...first, unitsMilli: first.unitsMilli + 1 }, second],
+      [second, first], [first], []
+    ]) {
+      assert.equal(verifyDockedReceipt({ ...clone(body), oreOffers }, publicKey), false, JSON.stringify(oreOffers));
+    }
+    assert.equal(verifyDockedReceipt(without(body, 'oreOffers'), publicKey), false);
   });
 
   test('a different key does not verify a golden receipt', () => {

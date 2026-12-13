@@ -1,10 +1,9 @@
-import { randomUUID } from 'node:crypto';
 import { CARGO_MAX_LOTS, LIQUID_RESOURCE_TYPES, LIQUID_STORAGE_MIN_CARGO_TIER, isMinedResource } from '../../config/cargo.js';
-import { CARGO_LOT_RESOURCE_TYPE_MAX_LENGTH, currentLease, holdView, usedM3 } from '../../lib/cargo.js';
-import { dockedGateRefusal } from '../../lib/docked-gate.js';
-import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
+import { CARGO_LOT_RESOURCE_TYPE_MAX_LENGTH, currentLease, usedM3 } from '../../lib/cargo.js';
+import { dockedCargoRefusal, releaseHold } from '../../lib/docked-cargo.js';
+import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { mergeLots, planRefine } from '../../lib/refine.js';
-import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { lockActiveShip, toLoadout } from '../../lib/ship.js';
 
 // `dockedReceipt` is optional in the schemas so that the routes answer its absence with the coded 403.
 const dropOffSchema = {
@@ -53,27 +52,8 @@ export default async function refineRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
-  // The refusal proving `request` is not from a pilot docked and served, as `[status, body]`, or null.
-  const dockRefusal = async (request, nowMs) => {
-    const { dockedReceipt } = request.body;
-    if (!dockedReceipt) {
-      return [403, { error: 'Using a refiner requires a current docked receipt from the engine.', code: 'docked_receipt_required' }];
-    }
-    const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, nowMs, log: request.log });
-    if (refused) return [403, refused];
-    return dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
-  };
-
-  // The hold as `lots` in a new lease after `previous`, and the token carrying it. Signed inside the transaction: if
-  // building the answer fails, everything done with it rolls back.
-  const releaseHold = async (tx, request, ship, previous, lots) => {
-    const lease = await tx.cargoLease.create({
-      data: { id: randomUUID(), playerId: request.user.sub, generation: (previous?.generation ?? 0) + 1, lots }
-    });
-    const { ship_attributes: shipAttributes } = toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
-    const token = await reissueToken(fastify, request, shipAttributes, ship.factions, { cargo: { lease_id: lease.id, lots: lease.lots } }, tx);
-    return { cargo: holdView(lease), token };
-  };
+  const dockRefusal = (request, nowMs) =>
+    dockedCargoRefusal(fastify, request, { missing: 'Using a refiner requires a current docked receipt from the engine.', nowMs });
 
   // The pilot's jobs not yet collected, at every station.
   fastify.get('/cargo/refine', { config: { docked: 'none' } }, async (request) => {
@@ -125,7 +105,7 @@ export default async function refineRoutes(fastify) {
           readyAt: new Date(nowMs + plan.durationMs)
         }
       });
-      return { job: jobView(job), credits, ...await releaseHold(tx, request, ship, previous, plan.remaining) };
+      return { job: jobView(job), credits, ...await releaseHold(fastify, tx, request, ship, previous, plan.remaining) };
     });
     if (outcome.refusal) return reply.code(outcome.refusal[0]).send(outcome.refusal[1]);
     return outcome;
@@ -164,7 +144,7 @@ export default async function refineRoutes(fastify) {
         return refuse(409, 'The hold has no room for the refined cargo.', 'cargo_hold_full');
       }
       await tx.refineJob.update({ where: { id: job.id }, data: { collectedAt: new Date(nowMs) } });
-      return { job: jobView(job), ...await releaseHold(tx, request, ship, previous, lots) };
+      return { job: jobView(job), ...await releaseHold(fastify, tx, request, ship, previous, lots) };
     });
     if (outcome.refusal) return reply.code(outcome.refusal[0]).send(outcome.refusal[1]);
     return outcome;
