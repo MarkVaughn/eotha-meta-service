@@ -13,6 +13,7 @@ import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
+import { quirkCredits } from '../../config/pilot-quirks.js';
 
 const PLANET_CHART_PAYOUT = 500;
 const SYSTEM_CHART_PAYOUT = 2500;
@@ -141,7 +142,7 @@ export default async function chartsRoutes(fastify) {
   const recordWithXp = (request, xp, create) => prisma.$transaction(async (tx) => {
     const { captain, traits } = await lockActiveShip(tx, request.user);
     await create(tx);
-    return awardCaptainXp(tx, captain, xp, { traits });
+    return awardCaptainXp(tx, captain, quirkCredits(xp, traits, 'researchXpMult'), { traits });
   });
 
   // Registering a chart and claiming a system are not docked services: they take no docked receipt, and the client
@@ -285,7 +286,6 @@ export default async function chartsRoutes(fastify) {
       return reply.code(400).send({ error: 'Provide exactly one of planetId or systemH3.' });
     }
     const isPlanet = planetId !== undefined;
-    const rewardCredits = isPlanet ? PLANET_CHART_PAYOUT : SYSTEM_CHART_PAYOUT;
 
     const model = isPlanet ? prisma.planetChart : prisma.systemChart;
     const where = isPlanet ? { playerId, planetId } : { playerId, systemH3 };
@@ -300,6 +300,7 @@ export default async function chartsRoutes(fastify) {
       // Guarded on soldAt so a chart pays out at most once.
       const { count } = await txModel.updateMany({ where: { ...where, soldAt: null }, data: { soldAt: new Date() } });
       if (count !== 1) return null;
+      const rewardCredits = quirkCredits(isPlanet ? PLANET_CHART_PAYOUT : SYSTEM_CHART_PAYOUT, ship.traits, 'chartPayoutMult');
       const payroll = await payrollCrewOf(tx, playerId, ship);
       const payout = deductCrewRevenueShare(payroll, ship.traits, rewardCredits, { deferred: deferCrewPay });
       const player = await tx.player.update({
@@ -311,14 +312,14 @@ export default async function chartsRoutes(fastify) {
         settlement: { kind: SETTLEMENT.CHART_SALE, chart: isPlanet ? 'PLANET' : 'SYSTEM' }, payout, deferred: deferCrewPay
       });
       const dock = await recordCrewDock(tx, { ...ship, crew: settled.crew }, dockedReceipt, { payoutSettled: true });
-      return { payout, newBalance: player.credits, settled, ship: dock.ship, docking: dock.docking };
+      return { rewardCredits, payout, newBalance: player.credits, settled, ship: dock.ship, docking: dock.docking };
     });
     if (sale === null) return reply.code(409).send({ error: 'Chart has already been sold.' });
     // Morale moved: the token carries the crew as it now stands.
     const moved = sale.settled.effects.length > 0 || sale.docking.applied;
     return {
       sold: true,
-      rewardCredits,
+      rewardCredits: sale.rewardCredits,
       newBalance: sale.newBalance,
       ...sale.payout,
       docking: sale.docking,

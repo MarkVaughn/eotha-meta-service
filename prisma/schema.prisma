@@ -27,6 +27,9 @@ model Player {
   // later change to its rolls cannot change a saved face. Null for players from before pilot setup.
   pilotPortrait Json?
   pilotNamedAt  DateTime?
+  // Whether other pilots may hail this one (the `player_hails` token claim). Set by POST /game/settings/player-hails.
+  playerHails   Boolean      @default(true)
+  onboarding    PlayerOnboarding?
   emailVerified Boolean      @default(false)
   image        String?
   // True until the guest links a real account; email is then a placeholder.
@@ -249,6 +252,9 @@ model Spaceship {
   playerId   String                @db.Uuid
   player     Player                @relation(fields: [playerId], references: [id], onDelete: Cascade)
   callsign   String
+  // The tail of the ship's call sign (src/lib/callsign.js), unique and kept for the life of the ship: faction and hull
+  // changes only move the prefix and class. Null only on a ship from before call signs that has not been read since.
+  registrationTail String?         @unique
   active     Boolean               @default(true)
   // Passengers currently aboard; bounded by the life support's passenger_capacity (never above it).
   passengersAboard Int             @default(0)
@@ -1015,6 +1021,8 @@ model StationSightingRecord {
   shieldTier      Int
   flyingColors    String?
   isStealthed     Boolean  @default(false)
+  // The call sign the ship flew as it left; null when masked, and on rows from before call signs.
+  shipCallsign    String?
   undockedAt      DateTime @default(now())
 
   @@index([stationEntityId, undockedAt])
@@ -1033,4 +1041,26 @@ model PilotShipState {
   dockedStationId String? // station_entity_id as a lowercase hyphenated UUID
   dockedSystemH3  String?
   dockedAtMs      BigInt? // engine Unix ms the docking completed
+}
+
+// A pilot's story and starter missions (src/lib/onboarding.js). One row per pilot, created when the pilot is named; players
+// from before the story have it as COMPLETED_LEGACY. `backstory` is generated once from `backstorySeed`
+// (src/lib/backstory.js) and never regenerated; `claimedMilestones` lists the one-time rewards already granted.
+model PlayerOnboarding {
+  playerId          String    @id @db.Uuid
+  player            Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  status            String    // ONBOARDING_STATUS (src/config/onboarding.js)
+  motivation        String?
+  pilotQuirkId      String?
+  backstorySeed     String?
+  spawnFactionId    String?   // alpha, beta, gamma or independent
+  backstory         Json?
+  claimedMilestones Json      @default("[]")
+  // When the starter missions began: a step counts only what the pilot did from then on.
+  startedAt         DateTime?
+  m6NavigatorCrewId String?   @db.Uuid
+  // Set by the first expedition settled during M7.
+  m7SiteClaimedAt   DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 }

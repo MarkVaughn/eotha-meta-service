@@ -6,6 +6,7 @@ import { crewMemberView } from '../../lib/crew.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { innStayCredits, nextStayAtMs, restCrew } from '../../lib/inn.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { quirkCredits } from '../../config/pilot-quirks.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400. `stationId`, when sent, is the dock
@@ -129,11 +130,11 @@ export default async function captainRoutes(fastify) {
     if (notDocked) return reply.code(notDocked[0]).send(notDocked[1]);
     const { dockedReceipt } = request.body;
     const playerId = request.user.sub;
-    const costCredits = innStayCredits(dockedReceipt);
 
     const outcome = await prisma.$transaction(async (tx) => {
       const nowMs = Date.now();
       const locked = await lockActiveShip(tx, request.user);
+      const costCredits = quirkCredits(innStayCredits(dockedReceipt), locked.traits, 'innCostMult');
       const { credits: heldCredits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
       const { ship, docking } = await recordCrewDock(tx, locked, dockedReceipt);
       const nextRestAtMs = await nextStayAtMs(tx, ship, dockedReceipt);
@@ -142,7 +143,7 @@ export default async function captainRoutes(fastify) {
       if (paid.count !== 1) throw new StayRefused({ code: 'insufficient_credits', cost_credits: costCredits, credits: heldCredits });
       const rested = await restCrew(tx, ship, dockedReceipt, nowMs);
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-      return { ...rested, docking, credits, nowMs };
+      return { ...rested, docking, credits, nowMs, costCredits };
     }).catch((error) => {
       if (error instanceof StayRefused) return { refused: error.refused };
       throw error;
@@ -152,7 +153,7 @@ export default async function captainRoutes(fastify) {
     const { ship } = outcome;
     const loadout = toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
     return {
-      cost_credits: costCredits,
+      cost_credits: outcome.costCredits,
       credits: outcome.credits,
       rested_at_ms: outcome.nowMs,
       next_rest_at_ms: outcome.nextStayAtMs,

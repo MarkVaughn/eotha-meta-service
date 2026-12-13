@@ -11,6 +11,7 @@ import {
   normalizeQuality
 } from './outfitting.js';
 import { LIFE_SUPPORT_BERTHS_BY_TIER, crewCapabilityFlags, engineerJuryRigTypes, innateJuryRigTypes, crewResists, crewShipEffects, innateShipEffects } from './crew.js';
+import { quirkCredits } from './pilot-quirks.js';
 
 export const COMPONENT_TYPES = [
   'HULL', 'RADAR', 'CARGO', 'STEALTH', 'SHIELDS', 'WEAPONS', 'ENERGY', 'COMMS', 'ENGINES', 'LIFE_SUPPORT', 'SENSORS', 'LANDER', 'HARVESTER'
@@ -74,12 +75,13 @@ export function repairCreditsPerPct(componentType, tier) {
 /**
  * What POST /ship/repair charges a `componentType` at `tier` and `healthPct` now: `repairCreditsPerPct` credits per
  * missing point and `repairCost` credits to restore it to 100. An absent part (Tier 0) is never repaired, so both are 0.
- * The loadout quotes these per component and the repair route charges `repairCost`, so the quote is the charge.
+ * The loadout quotes these per component and the repair route charges `repairCost`, so the quote is the charge. A pilot
+ * quirk among `traits` takes its share off `repairCost`.
  */
-export function repairQuote(componentType, tier, healthPct) {
+export function repairQuote(componentType, tier, healthPct, traits = []) {
   if (!(tier > 0)) return { repairCreditsPerPct: 0, repairCost: 0 };
   const creditsPerPct = repairCreditsPerPct(componentType, tier);
-  return { repairCreditsPerPct: creditsPerPct, repairCost: repairCost(healthPct, creditsPerPct) };
+  return { repairCreditsPerPct: creditsPerPct, repairCost: quirkCredits(repairCost(healthPct, creditsPerPct), traits, 'repairCostMult') };
 }
 
 // Components a ship has unless one is installed: a missing or invalid entry means none (Tier 0), not Tier 1.

@@ -3,6 +3,7 @@
 // src/lib/customs.js. The engine rolls the inspection and signs the capture; everything below is the
 // meta-service's side of it.
 import { CREW_CLASSES, DISGRUNTLED_MORALE_THRESHOLD, NOMINAL_MORALE_THRESHOLD, QUIRKS, RANKS, effectiveMorale, effectiveMoraleMult } from './crew.js';
+import { PILOT_QUIRKS, quirkMult } from './pilot-quirks.js';
 
 const round6 = (value) => Math.round(value * 1e6) / 1e6;
 const MINUTE_MS = 60_000;
@@ -152,7 +153,7 @@ function leakOf(member) {
  */
 export function crewCustomsMults(crew = [], traits = []) {
   const members = crew.filter(working);
-  let shield = traits.reduce((sum, id) => sum + (CAPTAIN_INSPECT_SHIELD[id] ?? 0), 0);
+  let shield = traits.reduce((sum, id) => sum + (CAPTAIN_INSPECT_SHIELD[id] ?? PILOT_QUIRKS[id]?.inspectShield ?? 0), 0);
   let discount = 0;
   for (const member of members) {
     const quirkKey = QUIRKS[member.quirkId]?.key;
@@ -169,6 +170,6 @@ export function crewCustomsMults(crew = [], traits = []) {
   const [lo, hi] = EVASION_MULT_RANGE;
   return {
     customs_evasion_mult: round6(Math.min(hi, Math.max(lo, 1 - shield + leak))),
-    bribe_cost_mult: round6(1 - Math.min(MAX_BRIBE_DISCOUNT, discount))
+    bribe_cost_mult: round6((1 - Math.min(MAX_BRIBE_DISCOUNT, discount)) * quirkMult(traits, 'bribeCostMult'))
   };
 }

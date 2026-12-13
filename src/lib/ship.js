@@ -12,6 +12,8 @@ import { activeCrewOf } from './crew.js';
 import { factionsClaim } from './reputation.js';
 import { activeMissionClaim } from './active-mission.js';
 import { combatClaims } from './combat-orders.js';
+import { claimRegistrationTail } from './callsign.js';
+import { IDENTITY_CLAIM_KEYS, identityClaims } from './identity-claims.js';
 import env from '../config/env.js';
 
 // Inside transaction `tx`: the per-player advisory lock, held until the transaction ends.
@@ -48,10 +50,15 @@ export async function lockActiveShip(tx, user) {
     data: {
       playerId,
       callsign: user.callsign,
+      registrationTail: await claimRegistrationTail(tx),
       components: { create: defaultComponents().map(({ type, tier, healthPct }) => ({ type, tier, healthPct })) }
     },
     include: { components: true }
   });
+  if (!ship.registrationTail) {
+    ship.registrationTail = await claimRegistrationTail(tx);
+    await tx.spaceship.update({ where: { id: ship.id }, data: { registrationTail: ship.registrationTail } });
+  }
   // Every ship carries a harvester, free. One fitted out before there were harvesters gets its tier 1 row here (as the
   // harvester_component migration does), so it counts against the hull budget like any other component.
   if (!hasHarvester(ship)) {
@@ -63,12 +70,12 @@ export async function lockActiveShip(tx, user) {
 
 // lockActiveShip's result for a request that only reads it: no pilot lock and no transaction, so it never holds a
 // pool connection while it waits behind the pilot's writes. Each query sees what was last committed, so a write landing
-// midway can show in part; never decide a write from this. A pilot still missing the ship, its harvester or the captain
-// gets them through lockActiveShip, under the lock, so they are created only once.
+// midway can show in part; never decide a write from this. A pilot still missing the ship, its call sign tail, its
+// harvester or the captain gets them through lockActiveShip, under the lock, so they are created only once.
 export async function readActiveShip(prisma, user) {
   const playerId = user.sub;
   const ship = await findActiveShip(prisma, playerId);
-  const captain = ship && hasHarvester(ship) ? await prisma.captain.findUnique({ where: { playerId } }) : null;
+  const captain = ship?.registrationTail && hasHarvester(ship) ? await prisma.captain.findUnique({ where: { playerId } }) : null;
   if (!captain) return prisma.$transaction((tx) => lockActiveShip(tx, user));
   return withPilotContext(prisma, playerId, ship, captain);
 }
@@ -84,7 +91,7 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
     return { type, tier: found?.tier ?? fallbackTier, quality: normalizeQuality(found?.quality), healthPct: found?.healthPct ?? 100 };
   });
   const shipAttributes = computeShipAttributes(list, passengersAboard, traits, crew);
-  const priced = list.map((c) => ({ ...c, ...repairQuote(c.type, c.tier, c.healthPct) }));
+  const priced = list.map((c) => ({ ...c, ...repairQuote(c.type, c.tier, c.healthPct, traits) }));
   return { ship_id: shipId, components: priced, ship_attributes: shipAttributes };
 }
 
@@ -98,12 +105,14 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // and so are `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` (combatClaims, only with
 // COMBAT_ENABLED), so the crew orders follow every change to the crew, the components or the captain, and a disabled
 // ship's restore countdown every combat settlement.
+// The identity claims (identityClaims: call sign, hull tier, pilot, hail setting, M7) are read fresh the same way.
 // A caller still inside a transaction passes it as `db`: reading through the shared client there would need a second
 // pool connection while the first is held.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}, db = fastify.prisma) {
   const {
-    iat, iss, cargo, active_mission, ship_id, combat, engines_offline_until_ms, engines_offline_started_at_ms, ...claims
+    iat, iss, cargo, active_mission, ship_id, combat, engines_offline_until_ms, engines_offline_started_at_ms, ...carried
   } = request.user;
+  const claims = Object.fromEntries(Object.entries(carried).filter(([key]) => !IDENTITY_CLAIM_KEYS.includes(key)));
   const mission = await activeMissionClaim(db, request.user.sub);
   const authority = await db.player.findUnique({
     where: { id: request.user.sub },
@@ -113,6 +122,7 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
     ...claims, ship_attributes: shipAttributes, factions, ...extraClaims,
     authority_revision: Number(authority?.authorityRevision ?? 0),
     ...(await shipIdClaim(db, request.user.sub)),
+    ...(await identityClaims(db, request.user.sub, shipAttributes)),
     ...(env.COMBAT_ENABLED && await combatClaims(db, request.user.sub)),
     ...(mission && { active_mission: mission })
   });
@@ -121,7 +131,7 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
 // `db` is the Prisma client or an open transaction. The `ship_id` claim of a session token: the id of the pilot's
 // active ship (the `ShipLoadout.ship_id` GET /ship/loadout answers with), which the engine holds an AwayCrewManifest's
 // `ship_id` against. Empty, so the token carries no such claim, for a pilot whose ship row does not exist yet: it is
-// created the first time the ship is locked, and every token reissued after that carries it.
+// created the first time the ship is locked (every login does), and every token reissued after that carries it.
 export async function shipIdClaim(db, playerId) {
   const ship = await db.spaceship.findFirst({ where: { playerId, active: true }, orderBy: { createdAt: 'asc' }, select: { id: true } });
   return ship ? { ship_id: ship.id } : {};

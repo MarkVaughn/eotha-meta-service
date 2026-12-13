@@ -31,6 +31,7 @@ import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-rece
 import { landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
 import { standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { quirkSum } from '../../config/pilot-quirks.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400.
@@ -262,7 +263,7 @@ export default async function shipRoutes(fastify, opts) {
         to: { tier: targetTier, quality: qualityGrade },
         tierCost: (from, to) => upgradeCost(from, to, componentType),
         starter,
-        discount,
+        discount: discount + quirkSum(ship.traits, 'outfitDiscount'),
         hostileMult
       }).price;
       const { count } = await tx.player.updateMany({
@@ -323,7 +324,7 @@ export default async function shipRoutes(fastify, opts) {
     const outcome = await withActiveShip(request, async (tx, ship) => {
       const damaged = ship.components.filter((c) => c.tier > 0 && c.healthPct < 100 && (!componentTypes || componentTypes.includes(c.type)));
       if (damaged.length === 0) return fail(409, 'Nothing needs repair.', { code: 'nothing_to_repair' });
-      const repaired = damaged.map((c) => ({ type: c.type, healthBefore: c.healthPct, cost: repairQuote(c.type, c.tier, c.healthPct).repairCost }));
+      const repaired = damaged.map((c) => ({ type: c.type, healthBefore: c.healthPct, cost: repairQuote(c.type, c.tier, c.healthPct, ship.traits).repairCost }));
       const cost = repaired.reduce((sum, r) => sum + r.cost, 0);
 
       const { count } = await tx.player.updateMany({

@@ -171,7 +171,7 @@ describe('Sign in with Google: new and returning players', () => {
     const profile = newProfile();
     const session = await signInWithGoogle(profile);
 
-    assert.deepEqual(Object.keys(session).sort(), ['created', 'expiresIn', 'gateway_ws_url', 'player', 'refreshToken', 'token']);
+    assert.deepEqual(Object.keys(session).sort(), ['created', 'expiresIn', 'gateway_ws_url', 'onboarding', 'player', 'refreshToken', 'token']);
     assert.equal(session.created, true);
     assert.equal(session.player.anonymous, false);
     assert.match(session.player.callsign, /^Pilot-[0-9a-f]{12}$/, 'the callsign is never taken from the Google profile');

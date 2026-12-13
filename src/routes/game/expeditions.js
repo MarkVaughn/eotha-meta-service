@@ -21,6 +21,7 @@ import { lastExpeditionResult, recordExpeditionRefusal } from '../../lib/expedit
 import { LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
+import { recordOnboardingExpedition } from '../../lib/onboarding.js';
 
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
 const int32 = { type: 'integer', minimum: -2_147_483_648, maximum: 2_147_483_647 };
@@ -351,6 +352,9 @@ export default async function expeditionRoutes(fastify) {
             completedAt
           }
         });
+
+        // A site settled during onboarding M7 is the one it asked for.
+        await recordOnboardingExpedition(tx, playerId);
 
         // The token carries the crew and standings as they now stand.
         ship = { ...ship, crew: await activeCrewOf(tx, ship.id), factions: await factionsClaim(tx, playerId) };

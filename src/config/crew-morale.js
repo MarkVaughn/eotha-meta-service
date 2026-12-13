@@ -27,6 +27,7 @@ import {
   effectiveMorale,
   loyaltyTo
 } from './crew.js';
+import { quirkCredits, quirkMult } from './pilot-quirks.js';
 
 export const MORALE_BANDS = Object.freeze({
   INSPIRED: 'INSPIRED',
@@ -167,10 +168,12 @@ export function settleUtilization(member, settlement, ctx, { deferred, traits })
 
 /**
  * The seniority XP a utilized member earns from a mission that awarded the Captain `captainXp`: the
- * quirk's multiplier, and a LOYALIST's `homeXpMult` on top when `settlement` is for its home faction.
+ * quirk's multiplier, a LOYALIST's `homeXpMult` on top when `settlement` is for its home faction, and the pilot quirk
+ * among the captain's `traits`.
  */
-export const seniorityXpGain = (member, captainXp, settlement = {}) =>
-  Math.round(captainXp * (QUIRKS[member.quirkId]?.xpMult ?? 1) * (loyalty(member, settlement) === 'HOME' ? QUIRKS[member.quirkId].homeXpMult : 1));
+export const seniorityXpGain = (member, captainXp, settlement = {}, traits = []) =>
+  Math.round(captainXp * (QUIRKS[member.quirkId]?.xpMult ?? 1) * (loyalty(member, settlement) === 'HOME' ? QUIRKS[member.quirkId].homeXpMult : 1)
+    * quirkMult(traits, 'crewXpMult'));
 
 /**
  * How a change to the pilot's standings moves one crew member's morale (Factions F6): `factionDeltas` is
@@ -224,13 +227,13 @@ export const addSeniorityXp = (xp, gain) => Math.min(MAX_SENIORITY_XP, xp + gain
 export const nextRank = (rank) => RANKS[RANKS.indexOf(rank) + 1] ?? null;
 
 /** What promoting `member` into the next rank costs at a station lounge (the quirk moves the fee), or null. */
-export function promotionTerms(member) {
+export function promotionTerms(member, traits = []) {
   const to = nextRank(member.rank);
   if (!to) return null;
   return {
     toRank: to,
     requiredXp: CREW_TRAINING_XP_REQ[to],
-    feeCredits: Math.round(CREW_TRAINING_FEE_CREDITS[to] * (QUIRKS[member.quirkId]?.feeMult ?? 1))
+    feeCredits: quirkCredits(CREW_TRAINING_FEE_CREDITS[to] * (QUIRKS[member.quirkId]?.feeMult ?? 1), traits, 'trainingFeeMult')
   };
 }
 

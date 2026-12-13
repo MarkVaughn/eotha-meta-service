@@ -1,6 +1,7 @@
 // Captain progression: the leveling curve, the XP each verified claim awards and the 18-trait catalog.
 // Pure data and functions; the database side is src/lib/captain.js.
 import { hasSpeedBonus } from './missions.js';
+import { PILOT_QUIRKS } from './pilot-quirks.js';
 export const MAX_CAPTAIN_LEVEL = 10;
 export const TOTAL_TRAITS_DEFINED = 18;
 // Points already spent in a branch before its Tier II traits, and its Tier III capstone, can be unlocked.
@@ -187,7 +188,7 @@ export const doctrineTierLimit = (retirementTier) =>
 
 // The Captain XP multiplier of the doctrines among `effectIds`.
 export const doctrineXpMult = (effectIds) =>
-  effectIds.reduce((mult, id) => mult * (LEGACY_DOCTRINES[id]?.xpMult ?? 1), 1);
+  effectIds.reduce((mult, id) => mult * (LEGACY_DOCTRINES[id]?.xpMult ?? PILOT_QUIRKS[id]?.xpMult ?? 1), 1);
 
 // Trait ids from a stored `unlockedTraits` value, unknown or repeated entries dropped.
 export function knownTraits(value) {
@@ -230,7 +231,7 @@ const round6 = (value) => Math.round(value * 1e6) / 1e6;
 export function traitCrewTerms(traitIds) {
   const terms = { crewSlots: 0, wageMult: 1, signingMult: 1, startMorale: 0, moraleDecayMult: 1 };
   for (const id of traitIds) {
-    const crew = TRAITS[id]?.crew ?? LEGACY_DOCTRINES[id]?.crew ?? {};
+    const crew = TRAITS[id]?.crew ?? LEGACY_DOCTRINES[id]?.crew ?? PILOT_QUIRKS[id]?.crew ?? {};
     terms.crewSlots += crew.crewSlots ?? 0;
     terms.wageMult *= crew.wageMult ?? 1;
     terms.signingMult *= crew.signingMult ?? 1;
@@ -241,7 +242,7 @@ export function traitCrewTerms(traitIds) {
 }
 
 // The ship effects of `traitIds` as `[attribute, { mult } | { add }]` entries.
-export const traitShipEffects = (traitIds) => traitIds.flatMap((id) => Object.entries(TRAITS[id]?.ship ?? LEGACY_DOCTRINES[id]?.ship ?? {}));
+export const traitShipEffects = (traitIds) => traitIds.flatMap((id) => Object.entries(TRAITS[id]?.ship ?? LEGACY_DOCTRINES[id]?.ship ?? PILOT_QUIRKS[id]?.ship ?? {}));
 
 // Folds `effects` (`[attribute, { mult } | { add }]` entries, from the traits and the crew) into
 // `attributes` (mutated and returned), multipliers before additions so an addition is never scaled.

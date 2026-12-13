@@ -395,13 +395,14 @@ describe('the ship a manifest is bound to', () => {
     return json(res).token;
   };
 
-  test('the session token carries the active ship id once the ship exists, and every reissued token does', async () => {
+  test('the session token carries the active ship id from the first sign-in, and every reissued token does', async () => {
     const p = await newPilot('ShipClaim');
-    // Signed in before the ship row existed: the token names no ship.
-    assert.equal(app.jwt.verify(p.token).ship_id, undefined);
+    // The sign-in created the ship, so its token already names it.
+    const shipId = app.jwt.verify(p.token).ship_id;
+    assert.ok(shipId);
 
-    const manifest = await manifestOf(p); // locks the ship, which creates it
-    const shipId = await shipIdOf(p);
+    const manifest = await manifestOf(p);
+    assert.equal(await shipIdOf(p), shipId);
     assert.equal(manifest.ship_id, shipId);
     assert.equal(app.jwt.verify(await login(p)).ship_id, shipId);
 

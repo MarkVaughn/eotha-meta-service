@@ -46,11 +46,13 @@ import { fromStoredOffer, toActiveMission } from '../../lib/active-mission.js';
 import { withColorsBonus } from '../../config/factions.js';
 import {
   LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, isMissionSponsor, missionFaction, standingsOf,
-  withCrewReputationBonus, withCrewRivalHarmCut
+  withCrewReputationBonus, withCrewRivalHarmCut,
+  withQuirkReputationBonus
 } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleCustomsSeizure } from '../../lib/penalty-settlement.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
+import { quirkCredits, quirkMult } from '../../config/pilot-quirks.js';
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
@@ -224,6 +226,11 @@ const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
 const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
 
 const isGather = (offer) => offer.type === 'MISSION_TYPE_GATHER';
+// The mission types whose XP a charting and research pilot quirk raises.
+const RESEARCH_TYPES = ['MISSION_TYPE_CHARTING', 'MISSION_TYPE_RESEARCH'];
+// The pilot quirk term that raises a payout of `type`; a type without one is paid as signed.
+const payoutTermOf = (type) => (type === 'MISSION_TYPE_CONVOY_ESCORT' ? 'combatPayoutMult'
+  : ['MISSION_TYPE_PASSAGE', 'MISSION_TYPE_RESCUE_PASSAGE'].includes(type) ? 'passagePayoutMult' : null);
 const CARGO_SUFFIX = ['leaseId', 'sessionId', 'cargoSeq', 'remaining'];
 
 export default async function missionsRoutes(fastify) {
@@ -708,7 +715,8 @@ export default async function missionsRoutes(fastify) {
         // beyond the signed reward are paid (and shared with the crew) like the rest of it.
         const clandestineBonus = covert && !claim.wasDetected && bribe === 0
           ? clandestineBonusCredits(ship.crew, claim.rewardCredits, active.offer.clandestine_bonus_credits ?? 0) : 0;
-        const rewardCredits = claim.rewardCredits + clandestineBonus;
+        // A pilot quirk raises the payout of its mission types, on top of what the engine signed.
+        const rewardCredits = quirkCredits(claim.rewardCredits + clandestineBonus, ship.traits, payoutTermOf(active.offer.type));
         await tx.completedMission.create({
           data: { playerId, missionId, factionId: factionId ?? '', rewardCredits, reputationChange: factionId ? claim.reputationChange : 0 }
         });
@@ -736,7 +744,8 @@ export default async function missionsRoutes(fastify) {
           ? Math.round(claim.reputationChange * BRIBE_SAVED_REP_MULTIPLIER) : claim.reputationChange;
         // The Flying Colors bonus is for a clean run: a bribed one (design-factions 4.3) has no C_colors factor.
         const colored = bribe > 0 ? signedReputation : withColorsBonus(signedReputation, factionId, ship.factions.active_colors);
-        const reputationChange = factionId ? withCrewReputationBonus(colored, ship.crew, factionId) : 0;
+        const crewed = factionId ? withCrewReputationBonus(colored, ship.crew, factionId) : 0;
+        const reputationChange = covert ? crewed : withQuirkReputationBonus(crewed, ship.traits);
         const reason = bribe > 0 ? LEDGER_REASONS.COMPLETE_BRIBED
           : covert
             ? (claim.wasDetected ? LEDGER_REASONS.COMPLETE_COVERT_DETECTED : LEDGER_REASONS.COMPLETE_COVERT_CLEAN)
@@ -752,7 +761,7 @@ export default async function missionsRoutes(fastify) {
         }
         // A survivor passage's origin is the wreck, no dock with a board to cool down.
         if (!isAcceptedInFlight(active.offer.type)) {
-          const cooldownMs = Math.round(MISSION_COOLDOWN_MS * (1 - doctorCooldownReduction(ship.crew)));
+          const cooldownMs = Math.round(MISSION_COOLDOWN_MS * (1 - doctorCooldownReduction(ship.crew)) * quirkMult(ship.traits, 'cooldownMult'));
           await startCooldown(tx, playerId, stationId, Date.now(), cooldownMs);
         }
         const passengersAboard = unboarded(ship, active.offer.required_berths);
@@ -760,7 +769,8 @@ export default async function missionsRoutes(fastify) {
         const standings = await standingsOf(tx, playerId);
         const factions = await factionsClaim(tx, playerId);
         // Captain XP rides on the payout record above: a replayed claim never reaches this line.
-        const captain = await awardCaptainXp(tx, ship.captain, missionXp(active.offer, claim), { missionCompleted: true, traits: ship.traits });
+        const researched = RESEARCH_TYPES.includes(active.offer.type) ? quirkMult(ship.traits, 'researchXpMult') : 1;
+        const captain = await awardCaptainXp(tx, ship.captain, Math.round(missionXp(active.offer, claim) * researched), { missionCompleted: true, traits: ship.traits });
         // Morale and seniority follow the settlement; the token below carries the crew as it now stands.
         // The speed bonus is earned when the claim paid above the offered reward, not counting the clean
         // covert bonus the engine adds after the speed and late terms. A type without one cannot earn it,

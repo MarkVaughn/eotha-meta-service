@@ -26,7 +26,7 @@ const leave = async (pilot, station, at = Date.now() - 2000) => {
 };
 
 describe('station sighting log', () => {
-  test('records an undock with the ship\'s tiers and colors, and no name or account', async () => {
+  test('records an undock with the ship\'s tiers, colors and call sign, and no name or account', async () => {
     const pilot = await newPilot('Sight');
     const station = freshStation();
     await setTier(pilot, 'WEAPONS', 3);
@@ -40,7 +40,8 @@ describe('station sighting log', () => {
     assert.equal(record.isStealthed, false);
     const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
     const captain = await app.prisma.captain.findUnique({ where: { playerId: pilot.id } });
-    assert.ok(!Object.values(record).includes(ship.callsign), 'no ship name is stored');
+    assert.equal(record.shipCallsign, `α-LP-${ship.registrationTail}`);
+    assert.ok(!Object.values(record).includes(ship.callsign), 'no account handle is stored');
     assert.ok(!Object.values(record).includes(captain.name), 'no captain name is stored');
     assert.ok(!Object.values(record).includes(pilot.id), 'no account id is stored');
     assert.ok(!('playerId' in record));
@@ -60,6 +61,7 @@ describe('station sighting log', () => {
     const stored = await rows(station);
     assert.equal(stored.length, 2);
     assert.equal(stored.filter((row) => row.isStealthed).length, 1);
+    assert.equal(stored.find((row) => row.isStealthed).shipCallsign, null, 'a masked ship\'s call sign is not stored');
   });
 
   test('does not log a replayed receipt twice', async () => {
@@ -112,20 +114,23 @@ describe('station sighting log', () => {
     assert.equal((await sightingsForPool(app.prisma, station, hour)).length, 2);
   });
 
-  test('names no captain, and calls a plain ship unidentified and a stealthed one unregistered', async () => {
+  test('names no captain, shows a plain ship by its call sign and a stealthed one as unregistered', async () => {
     const station = freshStation();
     const hour = currentHour();
     const at = (minutes) => new Date(hour * HOUR_MS - minutes * 60_000);
     const row = { stationEntityId: station, hullTier: 3, weaponTier: 4, shieldTier: 2, flyingColors: 'alpha' };
     await app.prisma.stationSightingRecord.createMany({
       data: [
-        { ...row, isStealthed: false, undockedAt: at(20) },
-        { ...row, isStealthed: true, undockedAt: at(30) }
+        { ...row, isStealthed: false, shipCallsign: 'α-MP-4K9R', undockedAt: at(20) },
+        { ...row, isStealthed: true, shipCallsign: 'α-MP-7Q2X', undockedAt: at(30) },
+        // Logged before ships had call signs.
+        { ...row, isStealthed: false, undockedAt: at(40) }
       ]
     });
-    const [plain, masked] = await sightingsForPool(app.prisma, station, hour);
+    const [plain, masked, old] = await sightingsForPool(app.prisma, station, hour);
     const shown = (s) => [s.ship_name, s.captain_name, s.hull_tier, s.weapon_tier, s.shield_tier, s.flying_colors, s.is_stealthed];
-    assert.deepEqual(shown(plain), ['Unidentified Vessel', '', 3, 4, 2, 'alpha', false]);
+    assert.deepEqual(shown(plain), ['α-MP-4K9R', '', 3, 4, 2, 'alpha', false]);
+    assert.equal(old.ship_name, 'Unidentified Vessel');
     assert.deepEqual(shown(masked), ['Unregistered Vessel', '', 3, 4, 2, 'alpha', true]);
   });
 });

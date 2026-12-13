@@ -47,6 +47,7 @@ import {
 } from '../config/crew-morale.js';
 import { isCovert, isLegacyRow } from './mission-offer.js';
 import { missionFaction } from './reputation.js';
+import { quirkMult } from '../config/pilot-quirks.js';
 
 // Why a ship cannot take a crew member aboard, or a pilot hire one. `code` is the structured reason
 // (lowercased, it is also the `error` of a refused request).
@@ -235,7 +236,7 @@ export function crewMemberView(member, traits = []) {
       slots: engineerJuryRigSlots(member),
       active: member.status === CREW_STATUS.ACTIVE && !member.detained && effectiveMorale(member) >= NOMINAL_MORALE_THRESHOLD && engineerJuryRigSlots(member) > 0
     } }),
-    promotion: promotionTerms(member),
+    promotion: promotionTerms(member, traits),
     capabilities: capabilitiesView(member),
     homeFactionId: member.homeFactionId,
     hiredAtStationId: member.hiredAtStationId,
@@ -292,9 +293,12 @@ export function deductCrewRevenueShare(crew, traits, grossCredits, { deferred = 
 // The credits a payout of `signedCredits` is raised by, never past MAX_REWARD_CREDITS in all.
 const cappedBonus = (signedCredits, bonus) => Math.max(0, Math.min(bonus, MAX_REWARD_CREDITS - signedCredits));
 
-/** The credits the active `crew`'s Quartermaster adds to an ore sale the engine signed for `signedCredits`. */
-export const oreSaleBonusCredits = (crew, signedCredits) =>
-  cappedBonus(signedCredits, Math.round(signedCredits * crewPerk(crew, CREW_PERK.ORE_SALE_BONUS)));
+/**
+ * The credits the active `crew`'s Quartermaster and the pilot quirk among `traits` add to an ore sale the engine signed
+ * for `signedCredits`.
+ */
+export const oreSaleBonusCredits = (crew, signedCredits, traits = []) =>
+  cappedBonus(signedCredits, Math.round(signedCredits * (crewPerk(crew, CREW_PERK.ORE_SALE_BONUS) + quirkMult(traits, 'oreSaleMult') - 1)));
 
 /**
  * The credits the active `crew` add to a clean covert mission whose signed offer carries
@@ -424,7 +428,7 @@ export async function recordCombatDuty(tx, ship, settlement, crewXp) {
   const effects = [];
   for (const member of working) {
     if (!isUtilized(member.crewClass, settlement, ctx, member.id)) continue;
-    const seniorityXp = crewXp > 0 ? addSeniorityXp(member.seniorityXp, seniorityXpGain(member, crewXp, settlement)) : member.seniorityXp;
+    const seniorityXp = crewXp > 0 ? addSeniorityXp(member.seniorityXp, seniorityXpGain(member, crewXp, settlement, ship.traits)) : member.seniorityXp;
     if (seniorityXp === member.seniorityXp && member.unutilizedStreak === 0) continue;
     await tx.crewMember.update({ where: { id: member.id }, data: { seniorityXp, unutilizedStreak: 0 } });
     effects.push({
@@ -478,7 +482,7 @@ export async function recordCrewSettlement(tx, ship, payroll, { settlement, payo
       effect.unutilizedStreak = unutilizedStreak;
       if (used.quirkEffects) effect.quirkEffects = used.quirkEffects;
       if (used.utilized && captainXp > 0) {
-        seniorityXp = addSeniorityXp(seniorityXp, seniorityXpGain(member, captainXp, settlement));
+        seniorityXp = addSeniorityXp(seniorityXp, seniorityXpGain(member, captainXp, settlement, ship.traits));
         effect.seniorityXpGained = seniorityXp - member.seniorityXp;
       }
     }

@@ -4,8 +4,9 @@
 #   exploration.js   standalone copy of eotha/rtse/v1/exploration
 #   territory.js     standalone copy of eotha/internal/v1/territory
 #   penalty/         relative-import closure of eotha/internal/v1/penalty_delivery and ship_state (stale files are removed)
+#   callsigns.js, factions.js  the ship call sign helpers and the faction registry they import
 #   commodities.json base commodity prices, copied unchanged
-# and copies the DockedReceipt golden fixtures and ship state vectors from testdata/ to tests/fixtures/contracts/ unchanged.
+# and copies the DockedReceipt golden fixtures, ship state and call sign vectors from testdata/ to tests/fixtures/contracts/ unchanged.
 # Records the checkout's commit in contracts.ref, which the drift check regenerates from, so commit contracts first.
 # Skips quietly if the checkout is absent.
 set -euo pipefail
@@ -29,7 +30,7 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 contracts_compile "$CONTRACTS" "$OUT"
 
-for entry in "$CONTRACTS_EXPLORATION_ENTRY" "$CONTRACTS_TERRITORY_ENTRY" "$CONTRACTS_PENALTY_ENTRY" "$CONTRACTS_SHIP_STATE_ENTRY"; do
+for entry in "$CONTRACTS_EXPLORATION_ENTRY" "$CONTRACTS_TERRITORY_ENTRY" "$CONTRACTS_PENALTY_ENTRY" "$CONTRACTS_SHIP_STATE_ENTRY" "$CONTRACTS_CALLSIGN_ENTRY"; do
   if [ ! -f "$OUT/$entry" ]; then
     echo "sync-contracts: compilation produced no $entry." >&2
     exit 1
@@ -74,6 +75,13 @@ while IFS= read -r rel; do
     "// Vendored from eotha-contracts commit $SHA (PenaltyDelivery contracts). DO NOT EDIT; regenerate with scripts/sync-contracts.sh."
 done <<< "$expected"
 echo "sync-contracts: wrote $(printf '%s\n' "$expected" | wc -l | tr -d ' ') files under $VENDOR/penalty"
+
+callsign_files="$(node "$TOOLS" closure "$OUT" "$CONTRACTS_CALLSIGN_ENTRY")"
+while IFS= read -r rel; do
+  vendor "$OUT/$rel" "$VENDOR/$rel" \
+    "// Vendored from eotha-contracts commit $SHA (ship call signs). DO NOT EDIT; regenerate with scripts/sync-contracts.sh."
+  echo "sync-contracts: wrote $VENDOR/$rel"
+done <<< "$callsign_files"
 
 cp "$CONTRACTS/$CONTRACTS_COMMODITIES" "$VENDOR/$CONTRACTS_COMMODITIES"
 echo "sync-contracts: wrote $VENDOR/$CONTRACTS_COMMODITIES"
