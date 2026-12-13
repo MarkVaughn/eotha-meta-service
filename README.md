@@ -802,7 +802,7 @@ Each installed component has a quality grade (`ShipComponentRecord.quality`: `CH
 
 ## Captain progression
 
-Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits, named after the pilot) the first time the pilot logs in or its ship is next locked by any game route, so pilots from before captains need no backfill. `Captain` is a new table: existing databases pick it up with `pnpm exec prisma db push`, which only creates the table, its unique index and its foreign key.
+Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits; named by the [pilot name](#pilot-identity), or the account handle until one is set) the first time the pilot logs in or its ship is next locked by any game route, so pilots from before captains need no backfill. `Captain` is a new table: existing databases pick it up with `pnpm exec prisma db push`, which only creates the table, its unique index and its foreign key.
 
 **XP** is awarded only inside the transaction that records a verified engine-signed claim, so a replayed or concurrent duplicate, which that record refuses, earns nothing, and nothing the client sends sets it. Values are in `src/config/captain.js`:
 
