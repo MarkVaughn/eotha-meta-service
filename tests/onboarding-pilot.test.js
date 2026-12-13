@@ -48,7 +48,10 @@ describe('POST /game/onboarding/pilot', () => {
     assert.equal(res.statusCode, 200, res.body);
     const { expression, ...saved } = portrait();
     const expected = { needsPilotSetup: false, pilotName: 'Kaelen Vance', gender: 'female', portrait: saved };
-    assert.deepEqual(json(res), expected);
+    const { onboarding, token, ...view } = json(res);
+    assert.deepEqual(view, expected);
+    assert.equal(onboarding.status, 'STORY_STANCE');
+    assert.equal(app.jwt.verify(token).pilot_name, 'Kaelen Vance');
     assert.deepEqual(json(await read(pilot)), expected);
 
     const captain = await app.prisma.captain.findUnique({ where: { playerId: pilot.id } });

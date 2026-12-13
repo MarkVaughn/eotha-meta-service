@@ -72,6 +72,7 @@ import {
 } from './penalty-settlement.js';
 import { LEDGER_REASONS, adjustReputation, factionsClaim } from './reputation.js';
 import { SETTLEMENT_TRANSACTION } from '../config/database.js';
+import { quirkCredits } from '../config/pilot-quirks.js';
 
 export const COMBAT_OUTCOME_DOMAIN = Buffer.from('EOTHA_COMBAT_OUTCOME_V1', 'ascii'); // 23 bytes
 
@@ -776,7 +777,8 @@ async function revealGuildYard(tx, playerId, claim) {
 async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested }) {
   // The pay first, so a defeat that also earned siege relief can pay its tow out of it.
   const payroll = await payrollCrewOf(tx, playerId, ship);
-  const payout = deductCrewRevenueShare(payroll, ship.traits, claim.rewardCredits);
+  const rewardCredits = quirkCredits(claim.rewardCredits, ship.traits, 'combatPayoutMult');
+  const payout = deductCrewRevenueShare(payroll, ship.traits, rewardCredits);
   const netCredits = await creditCapped(tx, playerId, payout.netCredits);
 
   const captain = claim.captainXp > 0
@@ -843,7 +845,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     towFeeCredits: defeat?.towFeeCredits ?? 0,
     enginesOfflineStartedAtMs: defeat?.enginesOfflineStartedAtMs ?? 0,
     enginesOfflineUntilMs: defeat?.enginesOfflineUntilMs ?? 0,
-    grossCredits: claim.rewardCredits,
+    grossCredits: rewardCredits,
     crewShareCredits: payout.crewShareCredits,
     netCredits,
     crewPayouts: payout.crewPayouts,

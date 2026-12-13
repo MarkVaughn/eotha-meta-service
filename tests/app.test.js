@@ -250,12 +250,9 @@ describe('dev login starting credits', () => {
     const first = await devLogin(callsign);
     // Forget the marker as a pre-grant pilot would, then drain the balance by upgrading.
     await server.prisma.player.update({ where: { id: first.player.id }, data: { devCreditsGrantedAt: null, credits: 0 } });
-    await server.prisma.spaceship.create({
-      data: {
-        playerId: first.player.id,
-        callsign,
-        components: { create: [{ type: 'ENGINES', tier: 2 }] }
-      }
+    // The sign-in created the ship; upgrade it.
+    await server.prisma.shipComponentRecord.updateMany({
+      where: { spaceship: { playerId: first.player.id }, type: 'ENGINES' }, data: { tier: 2 }
     });
     await devLogin(callsign);
     const after = await row(first.player.id);

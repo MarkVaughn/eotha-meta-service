@@ -45,6 +45,8 @@ const sessionResponse = {
     expiresIn: { type: 'integer' },
     gateway_ws_url: { type: 'string' },
     created: { type: 'boolean' },
+    // Where the pilot stands in the story (src/lib/onboarding.js onboardingView).
+    onboarding: { type: 'object', additionalProperties: true },
     player: {
       type: 'object',
       properties: {

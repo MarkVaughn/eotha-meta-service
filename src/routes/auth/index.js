@@ -3,11 +3,11 @@ import env from '../../config/env.js';
 import { DEV_LOGIN_EMAIL_DOMAIN, DEV_STARTING_CREDITS } from '../../config/dev.js';
 import { computeShipAttributes, defaultComponents } from '../../config/components.js';
 import { normalizeQuality } from '../../config/outfitting.js';
-import { activeDoctrineIdsOf, effectIdsFor, ensureCaptain } from '../../lib/captain.js';
-import { activeCrewOf } from '../../lib/crew.js';
 import { applyDevSeed } from '../../lib/dev-seed.js';
 import { convertGuest } from '../../lib/identity.js';
-import { factionsClaim } from '../../lib/reputation.js';
+import { identityClaims } from '../../lib/identity-claims.js';
+import { onboardingOf } from '../../lib/onboarding.js';
+import { readActiveShip } from '../../lib/ship.js';
 import { activeMissionClaim } from '../../lib/active-mission.js';
 import { combatClaimsFor } from '../../lib/combat-orders.js';
 import { hashPassword, verifyPassword, UNUSABLE_PASSWORD_HASH } from '../../lib/password.js';
@@ -30,12 +30,12 @@ export default async function authRoutes(fastify, opts) {
   // development convenience only. ALLOW_UNATTESTED_SIGNIN does not turn it on.
   const unverifiedEmailEnabled = opts.unverifiedEmail ?? env.NODE_ENV === 'development';
 
-  // Embed current ship attributes (Tier 1 defaults if the pilot has no ship yet), with the captain's
-  // traits, the pilot's Legacy Doctrines and the crew aboard folded in, the pilot's factions claim and (with
-  // COMBAT_ENABLED) the combat claims; a pilot without a captain gets its Level 1
-  // starter here. The claims are exactly what the RTSE validates; `ttlSeconds` only overrides the
-  // default token lifetime, and `location` (where the client reports it is) only places a harbor
-  // the player does not have yet.
+  // Embed current ship attributes, with the captain's traits, the pilot's Legacy Doctrines, pilot quirk and the crew
+  // aboard folded in, the pilot's factions claim, the identity claims (call sign, pilot, hail setting) and (with
+  // COMBAT_ENABLED) the combat claims; a pilot without a ship or captain gets the default ship and its Level 1
+  // starter here, so the first token already names the ship and its call sign. The claims are exactly what the RTSE
+  // validates; `ttlSeconds` only overrides the default token lifetime, and `location` (where the client reports it is)
+  // only places a harbor the player does not have yet.
   async function signSession(player, { ttlSeconds, location } = {}) {
     // Guests and Google players are created without a harbor; every session gets one, so the token
     // carries the real home harbor rather than the fallback.
@@ -44,17 +44,12 @@ export default async function authRoutes(fastify, opts) {
       const territory = opts.territory ?? fastify.territory;
       player = { ...player, harbor: await ensureHarbor(prisma, player.id, location, { territory, log: fastify.log }) };
     }
-    const ship = await prisma.spaceship.findFirst({
-      where: { playerId: player.id, active: true },
-      orderBy: { createdAt: 'asc' },
-      include: { components: true }
-    });
-    const components = ship?.components?.length
+    const ship = await readActiveShip(prisma, { sub: player.id, callsign: player.callsign });
+    const components = ship.components.length
       ? ship.components.map(({ type, tier, quality, healthPct }) => ({ type, tier, quality: normalizeQuality(quality), healthPct }))
       : defaultComponents();
-    const captain = await ensureCaptain(prisma, player.id, player.callsign);
-    const crew = ship ? await activeCrewOf(prisma, ship.id) : [];
-    const shipAttributes = computeShipAttributes(components, ship?.passengersAboard, effectIdsFor(captain, await activeDoctrineIdsOf(prisma, player.id)), crew);
+    const { captain, crew } = ship;
+    const shipAttributes = computeShipAttributes(components, ship.passengersAboard, ship.traits, crew);
     const mission = await activeMissionClaim(prisma, player.id);
     const claims = {
       ...(mission && { active_mission: mission }),
@@ -62,9 +57,10 @@ export default async function authRoutes(fastify, opts) {
       callsign: player.callsign,
       home_h3: player.harbor?.h3Index || "881f1d4887fffff",
       ship_attributes: shipAttributes,
-      // The ship an AwayCrewManifest is bound to; absent until the pilot's ship row exists (see shipIdClaim).
-      ...(ship && { ship_id: ship.id }),
-      factions: await factionsClaim(prisma, player.id),
+      // The ship an AwayCrewManifest is bound to.
+      ship_id: ship.id,
+      factions: ship.factions,
+      ...(await identityClaims(prisma, player.id, shipAttributes)),
       authority_revision: Number(player.authorityRevision ?? 0),
       // The crew orders and bonuses a fight runs on, and a disabled ship's engine restore (src/lib/combat-orders.js).
       ...(env.COMBAT_ENABLED && combatClaimsFor({ ship, crew, captain }))
@@ -80,6 +76,7 @@ export default async function authRoutes(fastify, opts) {
   async function issueSession(player, refreshToken, location) {
     const { token, harbor } = await signSession(player, { location });
     return {
+      onboarding: await onboardingOf(prisma, player.id),
       token,
       refreshToken,
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,

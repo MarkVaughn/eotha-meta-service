@@ -9,6 +9,7 @@ import {
   traitPointsForLevel
 } from '../config/captain.js';
 import { ENGINEER_JURY_RIG_TYPES, engineerJuryRigSlots, innateEffectId } from '../config/crew.js';
+import { PILOT_QUIRKS, isPilotQuirk } from '../config/pilot-quirks.js';
 
 // `db` is the Prisma client or an open transaction. Returns the pilot's Captain, creating the Level 1
 // starter if there is none yet, named by the pilot's own name, or `callsign` before they have one. The
@@ -37,11 +38,12 @@ export async function activeDoctrineIdsOf(db, playerId) {
 }
 
 // The effect ids computeShipAttributes, the wage terms and the XP award read as the captain's
-// `traits`: its unlocked trait ids, the pilot's active Legacy Doctrines `doctrineIds` and, for a
-// captain promoted from the crew, its innate class (innateEffectId).
+// `traits`: its unlocked trait ids, the pilot's active Legacy Doctrines `doctrineIds`, a starter
+// captain's pilot quirk and, for a captain promoted from the crew, its innate class (innateEffectId).
 export function effectIdsFor(captain, doctrineIds = []) {
   const innate = innateEffectId(captain);
-  return [...captainTraits(captain), ...doctrineIds, ...(innate ? [innate] : [])];
+  const pilotQuirk = isPilotQuirk(captain?.quirkId) ? [captain.quirkId] : [];
+  return [...captainTraits(captain), ...doctrineIds, ...pilotQuirk, ...(innate ? [innate] : [])];
 }
 
 // The component types an innate Engineer captain has selected to overdrive, as stored.
@@ -65,6 +67,7 @@ export function captainView(captain) {
         selectedComponentTypes: jurySelection(captain)
       } })
     } }),
+    ...(isPilotQuirk(captain.quirkId) && { pilotQuirk: { id: captain.quirkId, name: PILOT_QUIRKS[captain.quirkId].name } }),
     level,
     xp: captain.xp,
     xpForLevel: LEVEL_XP[level - 1],

@@ -406,7 +406,7 @@ export default async function crewRoutes(fastify) {
       if (!member) return { refused: { code: 'crew_not_found' } };
       const refused = promotionRefusal(member);
       if (refused) return { refused };
-      const { toRank, feeCredits } = promotionTerms(member);
+      const { toRank, feeCredits } = promotionTerms(member, ship.traits);
       // Guarded decrement, so concurrent spends cannot overdraw; the rank change rolls back with it.
       const paid = await tx.player.updateMany({
         where: { id: playerId, credits: { gte: feeCredits } },

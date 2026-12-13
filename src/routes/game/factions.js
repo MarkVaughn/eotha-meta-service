@@ -7,6 +7,7 @@ import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
 import { activeMiningPermits, grantMiningPermit, permitView, redeemedMiningPermit } from '../../lib/mining-permits.js';
+import { redeemTraineePermit } from '../../lib/onboarding.js';
 import { miningViolationSchema, verifyMiningViolation } from '../../lib/mining-violation.js';
 import { factionsClaim, renounceParagon, standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
@@ -225,11 +226,13 @@ export default async function factionsRoutes(fastify) {
       if (redeemed) return { ship, permit: redeemed, cost: 0, replayed: true };
       const standing = ship.factions[factionId];
       const activeColors = ship.factions.active_colors;
-      const cost = miningPermitCost(standing, factionId, activeColors);
+      let cost = miningPermitCost(standing, factionId, activeColors);
       if (cost === null) return { refused: { code: 'permit_denied_hostile', faction_id: factionId, standing, tier: standingTier(standing) } };
       if (activeColors != null && activeColors === rivalFaction(factionId)) {
         return { refused: { code: 'permit_denied_enemy_colors', faction_id: factionId, active_colors: activeColors } };
       }
+      // Onboarding M1 gives a new pilot's first permit free.
+      if (cost > 0 && await redeemTraineePermit(tx, playerId)) cost = 0;
       if (cost > 0) {
         const { count } = await tx.player.updateMany({ where: { id: playerId, credits: { gte: cost } }, data: { credits: { decrement: cost } } });
         if (count !== 1) {

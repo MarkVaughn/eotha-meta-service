@@ -1,0 +1,53 @@
+{
+  "format": [
+    { "faction": "independent", "hull_tier": 1, "kind": "player", "tail": "4K9R", "call_sign": "δ-LP-4K9R", "ascii": "d-LP-4K9R" },
+    { "faction": "independent", "hull_tier": 2, "kind": "player", "tail": "4K9R", "call_sign": "δ-SP-4K9R", "ascii": "d-SP-4K9R" },
+    { "faction": "alpha", "hull_tier": 2, "kind": "player", "tail": "4K9R", "call_sign": "α-SP-4K9R", "ascii": "a-SP-4K9R" },
+    { "faction": "alpha", "hull_tier": 3, "kind": "npc", "tail": "7R1N", "call_sign": "α-MN-7R1N", "ascii": "a-MN-7R1N" },
+    { "faction": "beta", "hull_tier": 2, "kind": "npc", "tail": "4W7N", "call_sign": "β-SN-4W7N", "ascii": "b-SN-4W7N" },
+    { "faction": "gamma", "hull_tier": 4, "kind": "player", "tail": "4B9R", "call_sign": "γ-HP-4B9R", "ascii": "g-HP-4B9R" },
+    { "faction": "", "hull_tier": 5, "kind": "npc", "tail": "5W1X", "call_sign": "δ-CN-5W1X", "ascii": "d-CN-5W1X" }
+  ],
+  "format_invalid": [
+    { "faction": "delta", "hull_tier": 1, "kind": "player", "tail": "4K9R" },
+    { "faction": "alpha", "hull_tier": 0, "kind": "player", "tail": "4K9R" },
+    { "faction": "alpha", "hull_tier": 6, "kind": "player", "tail": "4K9R" },
+    { "faction": "alpha", "hull_tier": 1, "kind": "player", "tail": "4k9r" },
+    { "faction": "alpha", "hull_tier": 1, "kind": "player", "tail": "ABCD" },
+    { "faction": "alpha", "hull_tier": 1, "kind": "player", "tail": "1234" },
+    { "faction": "alpha", "hull_tier": 1, "kind": "player", "tail": "4I9R" },
+    { "faction": "alpha", "hull_tier": 1, "kind": "player", "tail": "4O9R" },
+    { "faction": "alpha", "hull_tier": 1, "kind": "player", "tail": "4K9" },
+    { "faction": "alpha", "hull_tier": 1, "kind": "player", "tail": "4K9RA" }
+  ],
+  "parse": [
+    { "input": "α-MP-4K9R", "call_sign": "α-MP-4K9R" },
+    { "input": "a-MP-4K9R", "call_sign": "α-MP-4K9R" },
+    { "input": "A-mp-4k9r", "call_sign": "α-MP-4K9R" },
+    { "input": "alpha-MP-4K9R", "call_sign": "α-MP-4K9R" },
+    { "input": "AEG-MP-4K9R", "call_sign": "α-MP-4K9R" },
+    { "input": "VAN-SN-4W7N", "call_sign": "β-SN-4W7N" },
+    { "input": "g-hp-4b9r", "call_sign": "γ-HP-4B9R" },
+    { "input": "VEI-HP-4B9R", "call_sign": "γ-HP-4B9R" },
+    { "input": "d-HN-9N4D", "call_sign": "δ-HN-9N4D" },
+    { "input": "Delta-HN-9N4D", "call_sign": "δ-HN-9N4D" },
+    { "input": "ind-HN-9N4D", "call_sign": "δ-HN-9N4D" },
+    { "input": "  δ-CN-5W1X\n", "call_sign": "δ-CN-5W1X" }
+  ],
+  "parse_invalid": [
+    "",
+    "Unregistered Vessel",
+    "Α-MP-4K9R",
+    "λ-MP-4K9R",
+    "α-MP",
+    "α-MP-4K9R-1",
+    "α-M-4K9R",
+    "α-XP-4K9R",
+    "α-MX-4K9R",
+    "α-MPP-4K9R",
+    "α-MP-ABCD",
+    "α-MP-4I9R",
+    "α-MP-ſK9R",
+    "αMP4K9R"
+  ]
+}
