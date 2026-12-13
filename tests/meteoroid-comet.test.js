@@ -33,10 +33,10 @@ describe('commodity base prices', () => {
   test('value the meteoroid and comet commodities in the export toll', () => {
     const origin = { origin_system_h3: '8828308281fffff', origin_faction_id: 'alpha', customs_status: 'DOMESTIC_OR_FREE' };
     const options = { systemH3: '8828308281fffff', factionId: 'alpha', standing: 0, activeColors: null };
-    // 10 m3 of pure grade 0 ore is worth ten times its base price.
+    // 10 m3 of pure grade 0 ore is worth 25 times its base price: the price curve is 2.5 at 100% purity.
     for (const type of ['IRON', 'NICKEL', 'WATER', 'LIQUID_OXYGEN', 'LIQUID_HYDROGEN']) {
       const lots = [{ resource_type: type, units_milli: 10_000, grade: 0, purity_bp: 10_000, ...origin }];
-      assert.equal(planExportClearance(lots, options).valueCredits, 10 * commodities[type].base_price, type);
+      assert.equal(planExportClearance(lots, options).valueCredits, 25 * commodities[type].base_price, type);
     }
   });
 

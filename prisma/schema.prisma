@@ -88,6 +88,7 @@ model Player {
   activeColorsFactionId String?
   cargoLeases  CargoLease[]
   cargoSales   CargoSale[]
+  refineJobs   RefineJob[]
   cargoLosses  CargoLossLedger[]
   patrolFines  PatrolFineLedger[]
   planetCharts PlanetChart[]
@@ -643,6 +644,26 @@ model CargoLease {
   updatedAt  DateTime @updatedAt
 
   @@unique([playerId, generation])
+}
+
+// Ore dropped off at a station's refiner (POST /game/cargo/refine, src/lib/refine.js). `inputLots` left the hold at
+// drop-off, when the fee was charged and `outputLots` were fixed from the yield the engine signed in the docked receipt.
+// They join the hold when the pilot collects them there, at `readyAt` or later. Lots are in CargoLease.lots form.
+model RefineJob {
+  id          String    @id @default(uuid()) @db.Uuid
+  playerId    String    @db.Uuid
+  player      Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  stationId   String    @db.Uuid
+  systemH3    String    @db.VarChar(15)
+  yieldBp     Int
+  inputLots   Json
+  outputLots  Json
+  feeCredits  Int
+  createdAt   DateTime  @default(now())
+  readyAt     DateTime
+  collectedAt DateTime?
+
+  @@index([playerId, collectedAt])
 }
 
 // Cargo an NPC took from the pilot, as the engine delivered it itself (eotha-contracts 1.39.0 CargoLossClaim, a

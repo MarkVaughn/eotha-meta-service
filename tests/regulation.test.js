@@ -148,10 +148,10 @@ describe('regulation tables', () => {
     const poached = lot({ origin_system_h3: '8828308281fffff', origin_faction_id: 'alpha', customs_status: 'PERMITTED_UNDECLARED_EXPORT' });
     const options = { systemH3: '8828308281fffff', factionId: 'alpha', standing: 0, activeColors: null };
     const plan = planExportClearance([poached], options);
-    assert.deepEqual([plan.cleared, plan.valueCredits, plan.tollBp, plan.tollCredits], [1, 360, 1200, 43]);
+    assert.deepEqual([plan.cleared, plan.valueCredits, plan.tollBp, plan.tollCredits], [1, 385, 1200, 46]);
     assert.equal(plan.lots[0].customs_status, 'EXPORT_CLEARED');
-    assert.equal(planExportClearance([poached], { ...options, standing: 150 }).tollCredits, 22);
-    assert.equal(planExportClearance([poached], { ...options, standing: 450 }).tollCredits, 11);
+    assert.equal(planExportClearance([poached], { ...options, standing: 150 }).tollCredits, 23);
+    assert.equal(planExportClearance([poached], { ...options, standing: 450 }).tollCredits, 12);
     assert.equal(planExportClearance([poached], { ...options, standing: 800 }).tollCredits, 0);
     // Already cleared, poached, other systems, other factions and legacy lots (no provenance) are left alone.
     const untouched = [
@@ -166,11 +166,11 @@ describe('regulation tables', () => {
     assert.deepEqual(none.lots, untouched);
     const mixed = planExportClearance([...untouched, poached, lot({ ...poached })], options);
     assert.equal(mixed.cleared, 2);
-    assert.equal(mixed.tollCredits, 86);
+    assert.equal(mixed.tollCredits, 92);
     // Ore the engine stamps DOMESTIC_OR_FREE (mined under a permit or an exemption) clears like the undeclared kind.
     const legal = lot({ origin_system_h3: '8828308281fffff', origin_faction_id: 'alpha', customs_status: 'DOMESTIC_OR_FREE' });
     const cleared = planExportClearance([legal, ...untouched], options);
-    assert.deepEqual([cleared.cleared, cleared.valueCredits, cleared.tollCredits], [1, 360, 43]);
+    assert.deepEqual([cleared.cleared, cleared.valueCredits, cleared.tollCredits], [1, 385, 46]);
     assert.equal(cleared.lots[0].customs_status, 'EXPORT_CLEARED');
     assert.deepEqual(cleared.lots.slice(1), untouched);
     // Legal ore of an independent system or of another faction's system is not this dock's to clear.
@@ -803,9 +803,9 @@ describe('POST /game/cargo/clear-export', () => {
     const res = await clearExport(pilot, dockedAt(pilot, randomUUID(), 'alpha'));
     assert.equal(res.statusCode, 200, res.body);
     const body = json(res);
-    // 10 + 20 units of grade 4, 80% purity, at 25 each: 360 + 720 = 1080; 12% is 129.6.
-    assert.deepEqual([body.cleared_lots, body.value_credits, body.toll_bp, body.toll_credits, body.credits], [2, 1080, 1200, 130, 370]);
-    assert.equal(await creditsOf(pilot), 370);
+    // 10 + 20 units of grade 4, 80% purity (curve factor 0.856), at 25 each: 385.19 + 770.39 = 1155.58; 12% is 138.67.
+    assert.deepEqual([body.cleared_lots, body.value_credits, body.toll_bp, body.toll_credits, body.credits], [2, 1156, 1200, 139, 361]);
+    assert.equal(await creditsOf(pilot), 361);
     assert.deepEqual(body.cargo.lots.map((l) => l.customs_status), ['EXPORT_CLEARED', 'EXPORT_CLEARED', 'UNLICENSED_POACHED']);
     assert.notEqual(body.cargo.lease_id, session.leaseId);
     assert.equal(body.cargo.generation, 2);
@@ -827,14 +827,14 @@ describe('POST /game/cargo/clear-export', () => {
     const res = await clearExport(pilot, dockedAt(pilot, randomUUID(), 'alpha'));
     assert.equal(res.statusCode, 200, res.body);
     const body = json(res);
-    assert.deepEqual([body.cleared_lots, body.value_credits, body.toll_credits, body.credits], [1, 360, 43, 457]);
+    assert.deepEqual([body.cleared_lots, body.value_credits, body.toll_credits, body.credits], [1, 385, 46, 454]);
     assert.deepEqual(body.cargo.lots.map((l) => l.customs_status), ['EXPORT_CLEARED', 'UNLICENSED_POACHED']);
     assert.deepEqual((await holdOf(pilot)).lots, body.cargo.lots);
     // Cleared once: the same dock has nothing more to clear, and the poached lot is never cleared by the toll.
     const again = await clearExport(pilot, dockedAt(pilot, randomUUID(), 'alpha'));
     assert.equal(again.statusCode, 409, again.body);
     assert.equal(codeOf(again), 'nothing_to_clear');
-    assert.equal(await creditsOf(pilot), 457);
+    assert.equal(await creditsOf(pilot), 454);
   });
 
   test('poached ore is not cleared by the toll and answers nothing_to_clear', async () => {
@@ -868,8 +868,8 @@ describe('POST /game/cargo/clear-export', () => {
     assert.equal(await app.prisma.cargoLease.count({ where: { playerId: pilot.id } }), 1);
     const retry = await clearExport(pilot, receipt);
     assert.equal(retry.statusCode, 200, retry.body);
-    assert.equal(json(retry).toll_credits, 43);
-    assert.equal(await creditsOf(pilot), 457);
+    assert.equal(json(retry).toll_credits, 46);
+    assert.equal(await creditsOf(pilot), 454);
     assert.equal(app.jwt.verify(json(retry).token).cargo.lease_id, json(retry).cargo.lease_id);
   });
 
@@ -888,7 +888,7 @@ describe('POST /game/cargo/clear-export', () => {
   });
 
   test('the toll follows standing and the flown colors', async () => {
-    for (const [standing, colors, toll] of [[0, null, 43], [150, null, 22], [450, null, 11], [800, null, 0], [520, 'alpha', 0], [-150, null, 43], [-600, null, 43]]) {
+    for (const [standing, colors, toll] of [[0, null, 46], [150, null, 23], [450, null, 12], [800, null, 0], [520, 'alpha', 0], [-150, null, 46], [-600, null, 46]]) {
       const pilot = await newPilot('Tier');
       await setStanding(pilot, 'alpha', standing);
       if (colors) await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: colors } });
@@ -903,19 +903,19 @@ describe('POST /game/cargo/clear-export', () => {
 
   test('an unaffordable toll is refused 402 at the boundary and the hold stays as it was', async () => {
     const pilot = await newPilot('Short');
-    await setCredits(pilot, 42);
+    await setCredits(pilot, 45);
     const session = await stockHold(pilot, [CLEARABLE]);
     const receipt = dockedAt(pilot, randomUUID(), 'alpha');
     const res = await clearExport(pilot, receipt);
     assert.equal(res.statusCode, 402, res.body);
     assert.equal(codeOf(res), 'toll_unaffordable');
-    assert.equal(json(res).toll_credits, 43);
-    assert.equal(await creditsOf(pilot), 42);
+    assert.equal(json(res).toll_credits, 46);
+    assert.equal(await creditsOf(pilot), 45);
     const hold = await holdOf(pilot);
     assert.equal(hold.lease_id, session.leaseId);
     assert.equal(hold.lots[0].customs_status, 'PERMITTED_UNDECLARED_EXPORT');
     assert.equal(await app.prisma.cargoLease.count({ where: { playerId: pilot.id } }), 1);
-    await setCredits(pilot, 43);
+    await setCredits(pilot, 46);
     assert.equal((await clearExport(pilot, receipt)).statusCode, 200);
     assert.equal(await creditsOf(pilot), 0);
   });

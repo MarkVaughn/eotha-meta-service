@@ -219,6 +219,72 @@
         "securityLevel": 0,
         "stationRooms": []
       }
+    },
+    {
+      "name": "refiner",
+      "description": "A THRIVING MINING orbital station with a refiner yielding 0.68 (6800), signed after the room list. The other vectors have no refiner: field 17 is absent from their wire, signing bytes and body.",
+      "fields": {
+        "pilot_id": "pilot-1",
+        "docked_entity_id": "07070707070747078707070707070707",
+        "system_h3": "8828308281fffff",
+        "docked_at_ms": "1791811000000",
+        "issued_at_ms": "1791811012345",
+        "nonce": "abababababababababababababababab",
+        "signature": "0cc9995bb7cb8051836ce70951e3ab7a386480107a7dd3ada4ca223fbba9ff74f87c04ce6d26d1c4e5c8b4f447f51048d915a7b2462f2934883ff77a1521ca05",
+        "controlling_faction_id": "",
+        "outfitting_stock": [
+          {
+            "component_type": 1,
+            "max_tier": 3
+          }
+        ],
+        "stocked_quality_mask": 4,
+        "artisan_max_tier": 0,
+        "dock_class": 1,
+        "dockable_kind": 2,
+        "wealth": 1,
+        "security_level": 3,
+        "station_rooms": [
+          1,
+          2,
+          4
+        ],
+        "refiner_yield_bp": 6800
+      },
+      "wire_hex": "0a0770696c6f742d311210070707070707470787070707070707071a0f38383238333038323831666666666620c0ad8882933428f98d898293343210abababababababababababababababab3a400cc9995bb7cb8051836ce70951e3ab7a386480107a7dd3ada4ca223fbba9ff74f87c04ce6d26d1c4e5c8b4f447f51048d915a7b2462f2934883ff77a1521ca054a04080110035004600168027001780382010301020488019035",
+      "wire_base64": "CgdwaWxvdC0xEhAHBwcHBwdHB4cHBwcHBwcHGg84ODI4MzA4MjgxZmZmZmYgwK2IgpM0KPmNiYKTNDIQq6urq6urq6urq6urq6urqzpADMmZW7fLgFGDbOcJUeOrejhkgBB6fdOtpMoiP7up/3T4fATObSbRxOXItPRH9RBI2RWnskYvKTSIP/d6FSHKBUoECAEQA1AEYAFoAnABeAOCAQMBAgSIAZA1",
+      "signing_bytes_hex": "454f5448415f444f434b45445f524543454950545f56350700000070696c6f742d31070707070707470787070707070707070f000000383832383330383238316666666666c0164230a1010000f9464230a1010000abababababababababababababababab0000000001000000010000000300000004000000000000000100000002000000010000000300000003000000010000000200000004000000901a0000",
+      "signing_bytes_length": 161,
+      "signature_hex": "0cc9995bb7cb8051836ce70951e3ab7a386480107a7dd3ada4ca223fbba9ff74f87c04ce6d26d1c4e5c8b4f447f51048d915a7b2462f2934883ff77a1521ca05",
+      "signature_base64": "DMmZW7fLgFGDbOcJUeOrejhkgBB6fdOtpMoiP7up/3T4fATObSbRxOXItPRH9RBI2RWnskYvKTSIP/d6FSHKBQ==",
+      "meta_service_body": {
+        "pilotId": "pilot-1",
+        "dockedEntityId": "07070707-0707-4707-8707-070707070707",
+        "systemH3": "8828308281fffff",
+        "dockedAtMs": 1791811000000,
+        "issuedAtMs": 1791811012345,
+        "nonce": "q6urq6urq6urq6urq6urqw==",
+        "signature": "DMmZW7fLgFGDbOcJUeOrejhkgBB6fdOtpMoiP7up/3T4fATObSbRxOXItPRH9RBI2RWnskYvKTSIP/d6FSHKBQ==",
+        "controllingFactionId": "",
+        "outfittingStock": [
+          {
+            "componentType": 1,
+            "maxTier": 3
+          }
+        ],
+        "stockedQualityMask": 4,
+        "artisanMaxTier": 0,
+        "dockClass": 1,
+        "dockableKind": 2,
+        "wealth": 1,
+        "securityLevel": 3,
+        "stationRooms": [
+          1,
+          2,
+          4
+        ],
+        "refinerYieldBp": 6800
+      }
     }
   ],
   "invalid_bodies": [

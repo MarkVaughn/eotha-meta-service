@@ -38,7 +38,7 @@ describe('the contracts golden DockedReceipt fixtures', () => {
   test('are the V5 set this suite was written for', () => {
     assert.equal(golden.format, 'eotha.rtse.v1.docked-receipt-v5-golden');
     assert.equal(golden.signing_domain, 'EOTHA_DOCKED_RECEIPT_V5');
-    assert.deepEqual(vectors.map((v) => v.name), ['full-v5', 'independent', 'empty-catalog']);
+    assert.deepEqual(vectors.map((v) => v.name), ['full-v5', 'independent', 'empty-catalog', 'refiner']);
     assert.ok(golden.invalid_bodies.length > 0);
   });
 });
@@ -137,6 +137,17 @@ describe('verifyDockedReceipt on the golden signed receipts', () => {
       }
     });
   }
+
+  test('a changed, dropped or added refiner yield does not verify', () => {
+    const refiner = vectors.find((v) => v.name === 'refiner').meta_service_body;
+    const yieldBp = refiner.refinerYieldBp;
+    for (const refinerYieldBp of [yieldBp === 7500 ? 7499 : yieldBp + 1, 4999, 7501]) {
+      assert.equal(verifyDockedReceipt({ ...clone(refiner), refinerYieldBp }, publicKey), false, String(refinerYieldBp));
+    }
+    assert.equal(verifyDockedReceipt(without(refiner, 'refinerYieldBp'), publicKey), false);
+    const plain = vectors.find((v) => v.name === 'full-v5').meta_service_body;
+    assert.equal(verifyDockedReceipt({ ...clone(plain), refinerYieldBp: 6000 }, publicKey), false);
+  });
 
   test('a different key does not verify a golden receipt', () => {
     const other = createPublicKey({

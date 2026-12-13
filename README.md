@@ -47,6 +47,7 @@ eotha-meta-service/
 │   │   ├── cargo.js            # Cargo lease rules (lot limit), base ore prices and liquid storage
 │   │   ├── database.js         # Pool size, per-pilot request cap and transaction time limits
 │   │   ├── dev.js              # Development-login starting credits
+│   │   ├── refine.js           # Refining rules: regolith metals, output purities, fee and time per m3
 │   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew, the guild shipyard berth fee, its permit's hour, renew window and skew
 │   │   ├── env.js              # Environment validation via Zod
 │   │   ├── expedition.js       # Away-team expedition claim bounds (outcome tiers, away-team size, morale, lot and reputation limits) and the crew manifest lifetime and clock skew
@@ -93,6 +94,7 @@ eotha-meta-service/
 │   │   ├── mission-offer.js    # Verifies the engine's signed mission offers
 │   │   ├── undock-receipt.js   # Verifies the engine's signed undock receipts (EOTHA_UNDOCK_RECEIPT_V1) and their freshness
 │   │   ├── pilot-requests.js   # Counts each pilot's requests in flight, for the per-pilot cap
+│   │   ├── refine.js           # What a refiner drop-off takes and yields; stowing its output in a hold
 │   │   ├── refresh-tokens.js   # Refresh rotation with reuse detection
 │   │   ├── reputation.js       # Standings under the caps, the reputation ledger, the factions claim
 │   │   ├── sightings.js        # Per-station departure ring buffer and the engine's hour-start snapshot of it
@@ -123,6 +125,7 @@ eotha-meta-service/
 │   │       ├── intel.js        # Station Intel pool and gather routes, and the guild shipyard leads
 │   │       ├── onboarding.js   # The pilot's own name and portrait, story, starter missions and hail setting
 │   │       ├── npc.js          # NPC ransom and merchant trade settlement routes
+│   │       ├── refine.js       # Timed refine jobs: drop off, list, collect
 │   │       └── schema.js       # Session route schemas
 │   └── app.js                  # Fastify server entry point
 ├── tests/
@@ -373,6 +376,12 @@ All Protected. See [Cargo persistence and sales](#cargo-persistence-and-sales).
   - Body `{ saleRecord }`: an engine-signed `SaleRecord` (V3, lots carrying their provenance). Credits its `totalCredits`, less the [amnesty](#regulated-mining-and-ore-trade-factions-stage-f5) on poached ore sold at home and plus the active Quartermaster's [ore sale bonus](#crew), once and stores its `remaining` hold, in one transaction. Returns `{ credits, total_credits, grossCredits, crewShareCredits, netCredits, crewPayouts, lots, replayed }` and, with a Quartermaster aboard, `oreSaleBonusCredits`; `credits` is the new balance, `lots` the stored hold and `total_credits` the gross credited (the signed total and the bonus); the crew, active and on standby, take their [revenue share](#crew) of it, so the pilot is credited `netCredits = grossCredits - crewShareCredits` (`crewPayouts` lists each member's part). A replay of the same record answers `200` with the first sale's bonus and split (`oreSaleBonusCredits`, `grossCredits`, `crewShareCredits`, `netCredits`), the current balance and `replayed: true`, and pays nothing. With a docked receipt for the sale's station the answer also carries `amnestyCredits` and `domesticReputation` when non-zero (see [Regulated mining and ore trade](#regulated-mining-and-ore-trade-factions-stage-f5)). `403 docked_receipt_required` / `docked_receipt_wrong_station` (poached ore of a faction's system sold without a receipt for that very station), `403 sale_record_invalid`, `409 cargo_superseded` (the ore stays in the stored hold), `409 cargo_lease_unknown`, `409 credit_overflow` (nothing changes; the record stays creditable), `409 sale_nonce_conflict` (another pilot's sale already used the nonce), `503 CLAIM_KEY_NOT_CONFIGURED`.
 - `POST /game/cargo/clear-export`
   - Body `{ dockedReceipt }`: a current docked receipt for a station of a faction's system. Pays the export toll on the stored ore mined in that system under that faction whose status is `DOMESTIC_OR_FREE` (mined legally, which the engine stamps under a permit or exemption) or `PERMITTED_UNDECLARED_EXPORT` (poached ore is left untouched), and marks it `EXPORT_CLEARED`; see [Regulated mining and ore trade](#regulated-mining-and-ore-trade-factions-stage-f5). Returns `{ success, system_h3, faction_id, cleared_lots, value_credits, toll_bp, toll_credits, credits, cargo, token }`, the cleared hold being a new cargo lease the token carries. `403 docked_receipt_required` / `docked_receipt_invalid` / `station_locked_out`, `409 export_not_regulated` (an independent dock), `409 nothing_to_clear`, `402 toll_unaffordable` (nothing changes).
+- `POST /game/cargo/refine`
+  - Body `{ dockedReceipt, resourceTypes }`: drops every lot of those resource types off at the dock's refiner and charges the fee; see [Refining](#refining). Returns `{ job, credits, cargo, token }`. `403 docked_receipt_required` / `docked_receipt_invalid` / `docked_receipt_expired` / `station_locked_out`, `409 no_refiner`, `409 not_refinable`, `409 nothing_to_refine`, `402 refine_fee_unaffordable` (with `fee_credits` and `credits`). A refusal changes nothing.
+- `GET /game/cargo/refine`
+  - `{ jobs }`: the pilot's uncollected jobs at every station, soonest ready first, each `{ job_id, station_id, system_h3, yield_bp, input_lots, output_lots, fee_credits, created_at_ms, ready_at_ms }`.
+- `POST /game/cargo/refine/collect`
+  - Body `{ dockedReceipt, jobId }`: moves a finished job's output into the hold. Returns `{ job, cargo, token }`. `404 refine_job_not_found`, `409 refine_job_collected`, `409 refine_wrong_station` (with `station_id`), `409 refine_not_ready` (with `ready_at_ms` and `remaining_ms`), `409 cargo_hold_full`, `409 liquid_storage_required`, and the docked receipt refusals above.
 
 ### NPC credit ransoms, merchant trade and rescue rewards
 All Protected. See [NPC settlement](#npc-settlement).
@@ -704,6 +713,14 @@ The verifiers (`src/lib/cargo.js`) mirror the signing layouts and fixed vectors 
 A sale is credited at most once, by its nonce (`CargoSale.nonce` is unique); the credit uses the same overflow guard as mission payouts. The client answers a `409 cargo_superseded` by flushing what it still holds, leasing again and reconnecting. A sale that never reached this service leaves the ore in the stored hold, which the next lease restores: the pilot keeps the ore or the credits, never both and never neither.
 
 The hold belongs to the pilot (one active ship). A pilot with no lease has an empty hold, and session-only cargo from before this change is not imported. `CargoLease` and `CargoSale` are new tables, so existing databases pick them up with `pnpm exec prisma db push`, which only creates tables, indexes and foreign keys.
+
+### Refining
+
+Only the engine says whether a dock has a refiner and how good it is: `dockedReceipt.refinerYieldBp` (5000 to 7500, signed; eotha-contracts 1.53.0), which only some `MINING` docks carry. Any mined resource can be refined, wherever it came from (`MINED_CATEGORIES` in `src/config/cargo.js`); trade goods, artifacts and other away-team recoveries that are not mined resources cannot.
+
+A drop-off takes whole lots. Each yields `round(units_milli x yield x purity)` (`src/lib/refine.js`): moon regolith becomes its metal at 85 % purity (or keeps a higher purity), and every other mined resource comes out at 97 %. A lot already at 97 % or more, or whose output rounds to 0, stays in the hold. Grade and provenance are kept, so refined cargo has the origin and customs status of its ore. The fee is 1 credit per m3 of raw input, rounded up over the drop-off, and the job takes 30 s per m3. The output is fixed at drop-off and collected at the same station, whole, once; the pilot need not stay docked in between.
+
+Both calls change the stored hold, so each issues a new lease and a token carrying it, as `clear-export` does: relay the last manifest first, then reconnect to the engine with the returned token.
 
 ### Engine-delivered cargo losses
 
@@ -1045,7 +1062,7 @@ The engine knows where a ship mines and what the ore is; this service owns the w
 
 **Mining violations.** When a Patrol Alert fills, the engine signs a `MiningViolationNotice` and the client relays it with `POST /game/factions/mining-violation`. The faction governing the system takes 10 standing (through the usual caps, ledger reason `MINING_VIOLATION`) and the pilot's transponder is flagged for a mandatory customs inspection for an hour (`Player.customsFlaggedFactionId` / `customsFlaggedUntil`, the later of any running flag and an hour from now), signed into `factions.customs_flagged_until_ms` and `customs_flagged_faction_id`. A second faction citing the pilot while the first citation runs clears the faction (null), so the pilot is cited at every faction's docks until the hour ends. A notice never expires on a clock: its nonce is applied once (`MiningViolation`); a replay changes nothing and answers the first result with the current standings. A notice dated more than a minute ahead of this service's clock is refused. The alert meter itself lives in the engine; only the citation is persisted.
 
-**Export toll.** `POST /game/cargo/clear-export` charges, on the stored ore mined in the dock's system under its governing faction with status `DOMESTIC_OR_FREE` or `PERMITTED_UNDECLARED_EXPORT` (poached ore is never cleared by the toll; the amnesty or seizure applies to it), a share of its baseline market value (`units x base price x purity x (1 + grade x 0.2)`, the base price from `commodities.json` and 10 for a resource it does not list, computed exactly and rounded once): 12 % by default, 6 % Friendly, 3 % Trusted, none for a Paragon or a pilot flying the faction's colors. The cleared lots become `EXPORT_CLEARED` in a new cargo lease generation (the response's token carries it in `cargo`), so the engine session of the old lease cannot overwrite the paid clearance with its next record.
+**Export toll.** `POST /game/cargo/clear-export` charges, on the stored ore mined in the dock's system under its governing faction with status `DOMESTIC_OR_FREE` or `PERMITTED_UNDECLARED_EXPORT` (poached ore is never cleared by the toll; the amnesty or seizure applies to it), a share of its baseline market value (`units x base price x f x (1 + grade x 0.2)`, computed exactly and rounded once; for a mined resource `f` is the price curve `p x (1 + 1.5 x ((p - 0.5) / 0.5)^6)` of purity `p`, linear below 50 %, and for trade goods and away-team recoveries it is `p`; the base price is from `commodities.json`, the engine's price for an away-team recovery it does not list, and 10 for anything else): 12 % by default, 6 % Friendly, 3 % Trusted, none for a Paragon or a pilot flying the faction's colors. The cleared lots become `EXPORT_CLEARED` in a new cargo lease generation (the response's token carries it in `cargo`), so the engine session of the old lease cannot overwrite the paid clearance with its next record.
 
 **Domestic sales and the amnesty.** The sale record signs each lot's provenance but not the station's system or faction, so those come from a docked receipt for the sale's own station. Ore mined in the station's system under its faction sold as `DOMESTIC_OR_FREE` earns the faction one standing per 50 units, at most 6 a sale; the part short of a point is kept in `PlayerReputation.domesticOreRemainder` and what a capped sale exceeds is dropped (ledger reason `DOMESTIC_ORE_SALE`, no crew or colors multiplier). `UNLICENSED_POACHED` ore (or any status this service does not know) sold at home is not seized: twice the permit the pilot should have bought plus a 10 % surcharge on the permit's price comes off the proceeds, so settling late always costs more than buying the permit up front (Friendly 315, Neutral 840, Unfriendly 1890; the denied tier goes by standing only, so Hostile and Nemesis pay the Unfriendly price; a pilot flying the rival's colors pays the 2700 credit [rival colors fine](#rival-colors-enforcement) instead, whatever its standing), never more than the proceeds, and nothing if the pilot holds a running permit for the system. The amnesty comes off before the Quartermaster bonus and the crew share. Poached ore of a faction's system sold without a docked receipt for that station is refused (`403 docked_receipt_required` / `docked_receipt_wrong_station`), so leaving the receipt out cannot dodge the fee; a replay of a credited sale needs none and answers the first sale's amnesty and standing.
 
@@ -1206,7 +1223,7 @@ A step counts what the pilot did since `M0` was completed:
 
 | Step | On record | Reward |
 | :--- | :--- | :--- |
-| `M1` | 15 m³ of Ferrite aboard or sold | 75 XP. While `M1_ACTIVE`, the first mining permit that costs anything is free |
+| `M1` | 15 m³ of Ferrite or iron regolith (`REGOLITH_IRON`) in total aboard, sold or left at a refiner | 75 XP. While `M1_ACTIVE`, the first mining permit that costs anything is free |
 | `M2` | a cargo sale | 300 cr, 75 XP |
 | `M3` | a Tier 2 or better hull | 50 XP |
 | `M4` | a paid inn stay | |

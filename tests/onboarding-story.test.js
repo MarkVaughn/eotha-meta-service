@@ -196,6 +196,26 @@ describe('onboarding', () => {
     await post(pilot, 'motivation', { motivation }, 409);
   });
 
+  test('M1 counts ferrite and iron regolith, held or left at a refiner', async () => {
+    const pilot = await begun('Regolith');
+    const advance = (status) => post(pilot, 'advance', { step: 'M1' }, status);
+    const lot = (resource_type, units_milli) => ({ resource_type, units_milli, grade: 1, purity_bp: 6500 });
+    const job = (collectedAt, inputLots) => app.prisma.refineJob.create({
+      data: {
+        playerId: pilot.id, stationId: randomUUID(), systemH3: '8828308281fffff', yieldBp: 6000, inputLots,
+        outputLots: [], feeCredits: 0, readyAt: new Date(), collectedAt
+      }
+    });
+    await app.prisma.cargoLease.create({
+      data: { id: randomUUID(), playerId: pilot.id, generation: 1, lots: [lot('REGOLITH_IRON', 5000), lot('REGOLITH_SILICON', 20_000)] }
+    });
+    await job(new Date(), [lot('REGOLITH_IRON', 5000), lot('FERRITE', 9000)]);
+    // Collected ferrite is back in the hold or sold, so the job no longer counts it: 10 of 15 m3.
+    await advance(409);
+    await job(null, [lot('FERRITE', 5000)]);
+    assert.equal((await advance()).onboarding.status, 'M2_ACTIVE');
+  });
+
   test('completes each mission only once it is on record, and grants its reward once', async () => {
     const pilot = await begun('Chain');
     await setCredits(pilot, 0);

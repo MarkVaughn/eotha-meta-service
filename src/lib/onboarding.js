@@ -2,7 +2,7 @@
 // backstory, offers only the stances and motivations it allows, completes a step only when what the pilot did is on
 // record, and grants each reward once (claimedMilestones).
 import {
-  M1_ORE_TYPE, M1_ORE_UNITS_MILLI, M1_PERMIT_CLAIM, M3_HULL_TIER, ONBOARDING_STATUS, ONBOARDING_STEPS, SKIPPABLE_STATUSES,
+  M1_ORE_TYPES, M1_ORE_UNITS_MILLI, M1_PERMIT_CLAIM, M3_HULL_TIER, ONBOARDING_STATUS, ONBOARDING_STEPS, SKIPPABLE_STATUSES,
   STANCE_REP_CLAIM
 } from '../config/onboarding.js';
 import { PILOT_QUIRKS } from '../config/pilot-quirks.js';
@@ -114,15 +114,24 @@ export async function skipOnboarding(tx, playerId) {
 }
 
 const unitsOf = (lots) => (Array.isArray(lots) ? lots : [])
-  .reduce((sum, lot) => sum + (lot.resource_type === M1_ORE_TYPE ? lot.units_milli : 0), 0);
+  .reduce((sum, lot) => sum + (M1_ORE_TYPES.includes(lot.resource_type) ? lot.units_milli : 0), 0);
+
+// The M1 ore a refine job took out of the hold that neither the hold nor a sale shows. Ferrite comes back as ferrite, so
+// it counts here only until it is collected; regolith comes back as IRON, which does not count, so it always does.
+const refinedUnitsOf = (job) => unitsOf(job.collectedAt
+  ? job.inputLots.filter((lot) => lot.resource_type.startsWith('REGOLITH_'))
+  : job.inputLots);
 
 // Whether what each step asks for is on record since the missions began. `ship` is lockActiveShip's result.
 const DONE = Object.freeze({
   M0: () => true,
-  // Ore mined and still aboard, or already sold.
+  // Ore mined and still aboard, already sold, or left at a refiner.
   M1: async (tx, playerId, row) => {
     const sales = await tx.cargoSale.findMany({ where: { playerId, creditedAt: { gte: row.startedAt } }, select: { items: true } });
-    const held = unitsOf((await currentLease(tx, playerId))?.lots);
+    const jobs = await tx.refineJob.findMany({
+      where: { playerId, createdAt: { gte: row.startedAt } }, select: { inputLots: true, collectedAt: true }
+    });
+    const held = unitsOf((await currentLease(tx, playerId))?.lots) + jobs.reduce((sum, job) => sum + refinedUnitsOf(job), 0);
     return sales.reduce((sum, sale) => sum + unitsOf(sale.items), held) >= M1_ORE_UNITS_MILLI;
   },
   M2: async (tx, playerId, row) =>

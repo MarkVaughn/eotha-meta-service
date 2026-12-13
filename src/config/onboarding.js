@@ -40,8 +40,8 @@ export const SKIPPABLE_STATUSES = Object.freeze([
 
 export const M1_PERMIT_CLAIM = 'M1_PERMIT_WAIVER';
 export const STANCE_REP_CLAIM = 'STANCE_REP_APPLIED';
-// What M1 asks the pilot to mine.
-export const M1_ORE_TYPE = 'FERRITE';
+// What M1 asks the pilot to mine: any of these, added together.
+export const M1_ORE_TYPES = Object.freeze(['FERRITE', 'REGOLITH_IRON']);
 export const M1_ORE_UNITS_MILLI = 15_000;
 // What M3 asks the pilot to fit.
 export const M3_HULL_TIER = 2;

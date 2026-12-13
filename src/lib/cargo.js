@@ -152,6 +152,12 @@ export const provenanceOf = (stored) => ({
 // Volume of a stored hold in m3.
 export const usedM3 = (lots) => lots.reduce((sum, lot) => sum + lot.units_milli, 0) / 1000;
 
+// A lease (or none) as the routes answer with it.
+export const holdView = (lease) => {
+  const lots = lease?.lots ?? [];
+  return { lease_id: lease?.id ?? null, generation: lease?.generation ?? 0, lots, used_m3: usedM3(lots) };
+};
+
 // The pilot's current lease (the highest generation), or null before the first.
 export const currentLease = (db, playerId) =>
   db.cargoLease.findFirst({ where: { playerId }, orderBy: { generation: 'desc' } });

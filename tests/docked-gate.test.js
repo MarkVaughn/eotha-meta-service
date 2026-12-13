@@ -14,7 +14,7 @@ const GATED = [
   'POST /game/crew/board', 'POST /game/crew/hire', 'POST /game/crew/dismiss', 'POST /game/crew/standby', 'POST /game/crew/activate',
   'POST /game/crew/jury-rig', 'POST /game/crew/promote', 'POST /game/crew/treat-trauma', 'POST /game/crew/shore-leave',
   'POST /game/crew/pay-arrears',
-  'POST /game/cargo/clear-export',
+  'POST /game/cargo/clear-export', 'POST /game/cargo/refine', 'POST /game/cargo/refine/collect',
   'POST /game/factions/colors', 'POST /game/factions/renounce-paragon', 'POST /game/factions/mining-permit',
   'GET /game/intel/pool', 'POST /game/intel/gather',
   'POST /game/missions/accept', 'POST /game/missions/abandon', 'POST /game/missions/disembark', 'POST /game/missions/complete',
