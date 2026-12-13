@@ -1,13 +1,25 @@
-import { basePriceOf } from '../config/cargo.js';
+import { basePriceOf, isMinedResource } from '../config/cargo.js';
 import { CUSTOMS_STATUS, exportTollBp, isClearableStatus } from '../config/regulation.js';
 import { provenanceOf } from './cargo.js';
 
-// units * base_price * purity * (1 + grade * 0.2), the engine's `item_value`, of a stored lot as the exact
-// fraction `numerator / VALUE_DENOMINATOR` credits: units_milli / 1000 * price * purity_bp / 10 000 * (5 + grade) / 5.
-const VALUE_DENOMINATOR = 1000n * 10_000n * 5n;
+// The purity factor of a stored lot as the exact fraction `numerator / FACTOR_DENOMINATOR`. A mined resource follows the
+// price curve f(p) = p * (1 + 1.5 * ((p - 0.5) / 0.5)^6), p = purity_bp / 10 000, linear below p = 0.5 (eotha-contracts
+// 1.53.0, the engine's `purity_price_factor`); any other cargo is priced at p itself. With d = purity_bp - 5000,
+// f = purity_bp * (2 * 5000^6 + 3 * d^6) / (10 000 * 2 * 5000^6).
+const BEND = 2n * 5000n ** 6n;
+const FACTOR_DENOMINATOR = 10_000n * BEND;
+const factorNumerator = (lot) => {
+  const bp = BigInt(lot.purity_bp);
+  const d = isMinedResource(lot.resource_type) && bp > 5000n ? bp - 5000n : 0n;
+  return bp * (BEND + 3n * d ** 6n);
+};
+
+// units * base_price * factor(purity) * (1 + grade * 0.2), the engine's `item_value`, of a stored lot as the exact
+// fraction `numerator / VALUE_DENOMINATOR` credits: units_milli / 1000 * price * factor * (5 + grade) / 5.
+const VALUE_DENOMINATOR = 1000n * FACTOR_DENOMINATOR * 5n;
 const lotValueNumerator = (lot) =>
   BigInt(lot.units_milli) * BigInt(basePriceOf(lot.resource_type))
-  * BigInt(lot.purity_bp) * BigInt(5 + lot.grade);
+  * factorNumerator(lot) * BigInt(5 + lot.grade);
 
 // `numerator / denominator` rounded half up.
 const roundDiv = (numerator, denominator) => (2n * numerator + denominator) / (2n * denominator);

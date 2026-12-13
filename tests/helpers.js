@@ -166,7 +166,8 @@ export const ALL_STATION_ROOMS = Object.freeze(Array.from({ length: 9 }, (_, i) 
  * `componentType`, as the engine signs it), `stockedQualityMask` or `artisanMaxTier` to narrow it. The default profile
  * is a comfortable colony orbital station (an infirmary, landers up to tier 3), high-security in faction space and
  * null-security in independent space, as the engine signs them; override any of the four to dock elsewhere. The default
- * dock has all nine rooms; override `stationRooms` (ascending, as the engine signs it) for fewer. The bytes are assembled
+ * dock has all nine rooms; override `stationRooms` (ascending, as the engine signs it) for fewer. The dock has no
+ * refiner; give `refinerYieldBp` for one. The bytes are assembled
  * here, not with src/lib/docked-receipt.js, so the verifier is checked against an independent
  * encoder. `overrides` replace any field before signing; pass `signer` to sign with another key.
  * `pilot` is a newPilot() result, a guest session, or a bare player id.
@@ -225,7 +226,8 @@ export function dockedReceipt(pilot, overrides = {}, signer = rtseKey) {
     u32(receipt.wealth),
     u32(receipt.securityLevel),
     u32(receipt.stationRooms.length),
-    ...receipt.stationRooms.map((room) => u32(room))
+    ...receipt.stationRooms.map((room) => u32(room)),
+    ...(receipt.refinerYieldBp === undefined ? [] : [u32(receipt.refinerYieldBp)])
   ]);
   return { ...receipt, signature: overrides.signature ?? sign(null, payload, signer).toString('base64') };
 }

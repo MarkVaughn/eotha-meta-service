@@ -6,9 +6,9 @@ import {
   applyCargoWrite,
   cargoManifestSchema,
   currentLease,
+  holdView,
   saleRecordSchema,
   toStoredLots,
-  usedM3,
   verifyCargoManifest,
   verifySaleRecord
 } from '../../lib/cargo.js';
@@ -53,11 +53,6 @@ const STATION_PROOF_REFUSALS = Object.freeze({
 });
 
 const OVERFLOW = Symbol('credit-overflow');
-
-const holdView = (lease) => {
-  const lots = lease?.lots ?? [];
-  return { lease_id: lease?.id ?? null, generation: lease?.generation ?? 0, lots, used_m3: usedM3(lots) };
-};
 
 // The fencing position and hold an engine record carries, as `applyCargoWrite` takes it.
 const writeOf = (record, lots) => ({ leaseId: record.leaseId, sessionId: record.sessionId, seq: record.seq, lots });

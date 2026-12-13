@@ -59,6 +59,18 @@ function hasCanonicalCatalog({ outfittingStock, stockedQualityMask, artisanMaxTi
   return true;
 }
 
+// The yields a refiner can have, in basis points (contracts 1.53.0).
+export const REFINER_YIELD_BP = Object.freeze({ min: 5000, max: 7500 });
+
+// `refinerYieldBp` is signed only when the dock has a refiner, so an unset one adds no bytes.
+const refinerYield = ({ refinerYieldBp }) => {
+  if (refinerYieldBp === undefined) return [];
+  if (!Number.isInteger(refinerYieldBp) || refinerYieldBp < REFINER_YIELD_BP.min || refinerYieldBp > REFINER_YIELD_BP.max) {
+    throw new Error('refinerYieldBp must be 5000 to 7500.');
+  }
+  return [u32(refinerYieldBp)];
+};
+
 // Whether `receipt`'s room list is in the one form the engine signs: LocationType numbers, each a u32, strictly
 // ascending (so none repeats) and none UNSPECIFIED (0). A number this service does not know is allowed: it is signed
 // like any other, and `stationRooms` ignores it.
@@ -77,8 +89,9 @@ function hasCanonicalRooms({ stationRooms }) {
 // hyphenated UUID), systemH3, dockedAtMs, issuedAtMs, nonce (base64, 16 bytes),
 // controllingFactionId ('' or a faction key), outfittingStock ([{ componentType, maxTier }] as enum numbers,
 // strictly ascending), stockedQualityMask, artisanMaxTier, dockClass, dockableKind, wealth, securityLevel (enum
-// numbers), stationRooms (LocationType numbers, strictly ascending) }. Throws on a malformed id, nonce, catalog, dock
-// profile or room list; `verifyDockedReceipt` is the caller that never does.
+// numbers), stationRooms (LocationType numbers, strictly ascending), refinerYieldBp (5000 to 7500, only at a dock with
+// a refiner) }. Throws on a malformed id, nonce, catalog, dock profile, room list or refiner yield; `verifyDockedReceipt`
+// is the caller that never does.
 export function canonicalDockedReceiptPayload(receipt) {
   const entityId = Buffer.from(receipt.dockedEntityId.replaceAll('-', ''), 'hex');
   const nonce = Buffer.from(receipt.nonce, 'base64');
@@ -102,7 +115,8 @@ export function canonicalDockedReceiptPayload(receipt) {
     u32(receipt.artisanMaxTier),
     ...DOCK_PROFILE_FIELDS.map((field) => u32(receipt[field])),
     u32(receipt.stationRooms.length),
-    ...receipt.stationRooms.map(u32)
+    ...receipt.stationRooms.map(u32),
+    ...refinerYield(receipt)
   ]);
 }
 
@@ -176,6 +190,8 @@ export const dockedReceiptSchema = {
     // The dock's rooms (V5): LocationType enum numbers, never their names, strictly ascending; [] when the engine names
     // no rooms. 0 (UNSPECIFIED) is never signed.
     stationRooms: { type: 'array', maxItems: MAX_STATION_ROOMS, items: { type: 'integer', minimum: 1, maximum: 0xffffffff } },
+    // The dock's refiner (contracts 1.53.0): its yield in basis points, sent only when the dock has one.
+    refinerYieldBp: { type: 'integer', minimum: REFINER_YIELD_BP.min, maximum: REFINER_YIELD_BP.max },
     signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN }
   }
 };
