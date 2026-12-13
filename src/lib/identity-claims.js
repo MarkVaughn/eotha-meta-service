@@ -1,9 +1,9 @@
 // The session token claims that tell the engine who flies the ship (eotha-contracts "Session token claims"). Every token
 // issued or reissued carries them with their current values; the engine replaces the earlier ones with these.
+import { ONBOARDING_STATUS } from '../config/onboarding.js';
 import { playerCallSign } from './callsign.js';
 
 export const PORTRAIT_KIT_VERSION = 'p1';
-export const ONBOARDING_M7_STATUS = 'M7_ACTIVE';
 
 // The claims rebuilt on every reissue, never copied from the caller's token.
 export const IDENTITY_CLAIM_KEYS = Object.freeze([
@@ -51,6 +51,6 @@ export async function identityClaims(db, playerId, shipAttributes) {
     ...(player.pilotGender && { pilot_gender: player.pilotGender }),
     ...(player.pilotPortrait && { pilot_portrait: portraitClaim(player.pilotPortrait) }),
     player_hails: player.playerHails,
-    onboarding_m7: player.onboarding?.status === ONBOARDING_M7_STATUS && !player.onboarding.m7SiteClaimedAt
+    onboarding_m7: player.onboarding?.status === ONBOARDING_STATUS.M7_ACTIVE && !player.onboarding.m7SiteClaimedAt
   };
 }
