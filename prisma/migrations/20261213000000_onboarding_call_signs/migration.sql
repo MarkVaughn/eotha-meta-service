@@ -20,7 +20,7 @@ CREATE TABLE "PlayerOnboarding" (
     "backstory" JSONB,
     "claimedMilestones" JSONB NOT NULL DEFAULT '[]',
     "startedAt" TIMESTAMP(3),
-    "m6NavigatorCrewId" UUID,
+    "chartingCompletedAt" TIMESTAMP(3),
     "m7SiteClaimedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,

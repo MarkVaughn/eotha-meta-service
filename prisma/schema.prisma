@@ -1047,20 +1047,21 @@ model PilotShipState {
 // from before the story have it as COMPLETED_LEGACY. `backstory` is generated once from `backstorySeed`
 // (src/lib/backstory.js) and never regenerated; `claimedMilestones` lists the one-time rewards already granted.
 model PlayerOnboarding {
-  playerId          String    @id @db.Uuid
-  player            Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  status            String    // ONBOARDING_STATUS (src/config/onboarding.js)
-  motivation        String?
-  pilotQuirkId      String?
-  backstorySeed     String?
-  spawnFactionId    String?   // alpha, beta, gamma or independent
-  backstory         Json?
-  claimedMilestones Json      @default("[]")
+  playerId            String    @id @db.Uuid
+  player              Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  status              String    // ONBOARDING_STATUS (src/config/onboarding.js)
+  motivation          String?
+  pilotQuirkId        String?
+  backstorySeed       String?
+  spawnFactionId      String?   // alpha, beta, gamma or independent
+  backstory           Json?
+  claimedMilestones   Json      @default("[]")
   // When the starter missions began: a step counts only what the pilot did from then on.
-  startedAt         DateTime?
-  m6NavigatorCrewId String?   @db.Uuid
+  startedAt           DateTime?
+  // Set by the first charting mission settled since `startedAt`.
+  chartingCompletedAt DateTime?
   // Set by the first expedition settled during M7.
-  m7SiteClaimedAt   DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  m7SiteClaimedAt     DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }

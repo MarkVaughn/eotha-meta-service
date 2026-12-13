@@ -76,15 +76,13 @@ export const FATE_WEIGHTS = Object.freeze({
 });
 export const SUSPECTS = Object.freeze([['alpha', 30], ['beta', 30], ['pirates', 20], ['unknown', 20]]);
 
-export const FLIGHT_CAREERS = Object.freeze(['PILOT', 'SCOUT', 'MINER']);
-const ALL_FATES = FATES;
 const exceptFates = (...excluded) => FATES.filter((fate) => !excluded.includes(fate));
 
 // A career fits a relative only if it allows the relation, the age and the fate; its weight then doubles in a spawn
-// faction it is `biased` to and for a `likely` fate. A pilot lost without trace flew for a living (FLIGHT_CAREERS).
+// faction it is `biased` to and for a `likely` fate. A pilot lost without trace flew for a living.
 export const CAREERS = Object.freeze({
-  PILOT: { fates: ALL_FATES, biased: ['alpha', 'gamma'] },
-  SCOUT: { fates: ALL_FATES, biased: ['beta', 'gamma', 'independent'], likely: ['MISSING_LOST'] },
+  PILOT: { fates: FATES, biased: ['alpha', 'gamma'] },
+  SCOUT: { fates: FATES, biased: ['beta', 'gamma', 'independent'], likely: ['MISSING_LOST'] },
   MINER: { fates: exceptFates('CIVILIAN_CASUALTY'), biased: ['beta', 'independent'] },
   TRADER: { fates: exceptFates('MISSING_LOST'), biased: ['gamma', 'beta', 'independent'] },
   RIGGER: { fates: exceptFates('MISSING_LOST', 'PIRATES'), biased: ['alpha', 'beta', 'independent'] },

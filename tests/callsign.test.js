@@ -42,7 +42,7 @@ describe('call sign tails', () => {
 
   test('refuses a tail that is malformed or spells something', () => {
     assert.equal(isCleanTail('4K9R'), true);
-    for (const tail of ['ABCD', '1234', 'A55X', '4SS2', 'SH1T', '5EX2', '1488', 'KKK7', '4K9', '4K9I']) {
+    for (const tail of ['ABCD', '1234', 'A55X', '4SS2', 'SH1T', '5EX2', '1488', 'KKK7', 'CUN7', '4K9', '4K9I']) {
       assert.equal(isCleanTail(tail), false, tail);
     }
   });

@@ -1210,8 +1210,8 @@ A step counts what the pilot did since `M0` was completed:
 | `M2` | a cargo sale | 300 cr, 75 XP |
 | `M3` | a Tier 2 or better hull | 50 XP |
 | `M4` | a paid inn stay | |
-| `M5` | a charting mission held, or a planet chart registered | |
-| `M6` | a planet chart sold and a mission completed | a Novice Navigator, aboard or on Harbor Standby, no signing bonus |
+| `M5` | a charting mission held, or already completed | |
+| `M6` | a charting mission completed (no chart sale needed) | a Novice Navigator, aboard or on Harbor Standby, no signing bonus |
 | `M7` | an expedition settled during `M7_ACTIVE` | 75 XP |
 
 While `M7_ACTIVE` and before that expedition, the token claim `onboarding_m7` is `true`.

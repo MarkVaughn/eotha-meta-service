@@ -130,14 +130,11 @@ const DONE = Object.freeze({
   M3: (tx, playerId, row, ship) => (ship.components.find((c) => c.type === 'HULL')?.tier ?? 1) >= M3_HULL_TIER,
   M4: async (tx, playerId, row, ship) =>
     await tx.crewShoreLeave.count({ where: { spaceshipId: ship.id, lastInnStayAtMs: { gte: BigInt(row.startedAt.getTime()) } } }) > 0,
-  // The charting contract taken, or the chart it asks for already registered.
-  M5: async (tx, playerId, row) =>
-    (await tx.playerMission.findMany({ where: { playerId }, select: { offer: true } }))
-      .some(({ offer }) => offer?.type === 'MISSION_TYPE_CHARTING')
-    || await tx.planetChart.count({ where: { playerId, discoveredAt: { gte: row.startedAt } } }) > 0,
-  M6: async (tx, playerId, row) =>
-    await tx.planetChart.count({ where: { playerId, soldAt: { gte: row.startedAt } } }) > 0
-    && await tx.completedMission.count({ where: { playerId, completedAt: { gte: row.startedAt } } }) > 0,
+  // A charting mission held, or already completed.
+  M5: async (tx, playerId, row) => row.chartingCompletedAt !== null
+    || (await tx.playerMission.findMany({ where: { playerId }, select: { offer: true } }))
+      .some(({ offer }) => offer?.type === 'MISSION_TYPE_CHARTING'),
+  M6: (tx, playerId, row) => row.chartingCompletedAt !== null,
   M7: (tx, playerId, row) => row.m7SiteClaimedAt !== null
 });
 
@@ -184,12 +181,10 @@ export async function advanceOnboarding(tx, playerId, ship, step, now = new Date
 
   const claimed = claimsOf(row);
   const granted = {};
-  let navigatorId;
   if (reward.claim && !claimed.includes(reward.claim)) {
     if (reward.navigator) {
       const navigator = await hireNavigator(tx, playerId, ship);
       if (!navigator) return { refused: 'onboarding_crew_roster_full' };
-      navigatorId = navigator.id;
       granted.crewId = navigator.id;
     }
     if (reward.credits) {
@@ -205,12 +200,18 @@ export async function advanceOnboarding(tx, playerId, ship, step, now = new Date
     data: {
       status: next,
       claimedMilestones: [...new Set([...claimed, ...(reward.claim ? [reward.claim] : [])])],
-      ...(step === 'M0' && { startedAt: now }),
-      ...(navigatorId && { m6NavigatorCrewId: navigatorId })
+      ...(step === 'M0' && { startedAt: now })
     }
   });
   return { granted };
 }
+
+/** A charting mission settled since the missions began is the one M5 and M6 ask for. */
+export const recordOnboardingCharting = (tx, playerId, now = new Date()) =>
+  tx.playerOnboarding.updateMany({
+    where: { playerId, startedAt: { not: null }, chartingCompletedAt: null },
+    data: { chartingCompletedAt: now }
+  });
 
 /** An expedition settled during M7 is the site it asked for. */
 export const recordOnboardingExpedition = (tx, playerId, now = new Date()) =>

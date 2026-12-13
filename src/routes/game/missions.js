@@ -53,6 +53,7 @@ import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleCustomsSeizure } from '../../lib/penalty-settlement.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { quirkCredits, quirkMult } from '../../config/pilot-quirks.js';
+import { recordOnboardingCharting } from '../../lib/onboarding.js';
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
@@ -720,6 +721,7 @@ export default async function missionsRoutes(fastify) {
         await tx.completedMission.create({
           data: { playerId, missionId, factionId: factionId ?? '', rewardCredits, reputationChange: factionId ? claim.reputationChange : 0 }
         });
+        if (active.offer.type === 'MISSION_TYPE_CHARTING') await recordOnboardingCharting(tx, playerId);
         // The crew aboard take their share of the reward; the pilot is credited the rest.
         // Guarded increment; throwing rolls back the mission delete and payout record.
         const payroll = await payrollCrewOf(tx, playerId, ship);

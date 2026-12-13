@@ -2,12 +2,14 @@
 // This service owns the player ship's tail (Spaceship.registrationTail); the prefix follows the colors the pilot flies and
 // the class the hull tier, so only the tail is stored.
 import { randomInt } from 'node:crypto';
-import { PROFANE_WORDS } from '../config/pilot.js';
+import { PROFANE_FRAGMENTS, PROFANE_WORDS } from '../config/pilot.js';
 import { CALL_SIGN_TAIL_ALPHABET, CALL_SIGN_TAIL_LENGTH, formatCallSign, isCallSignTail } from './contracts/callsigns.js';
 
 // The digits read as letters when a tail is checked for a word it spells.
 const LEET = Object.freeze({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' });
-const BLOCKED_WORDS = Object.freeze([...PROFANE_WORDS.filter((word) => word.length <= CALL_SIGN_TAIL_LENGTH), 'dik', 'fuk', 'nig', 'tit']);
+const BLOCKED_WORDS = Object.freeze([
+  ...[...PROFANE_WORDS, ...PROFANE_FRAGMENTS].filter((word) => word.length <= CALL_SIGN_TAIL_LENGTH), 'dik', 'fuk', 'nig', 'tit'
+]);
 const BLOCKED_NUMBERS = Object.freeze(['1488']);
 const TAIL_ATTEMPTS = 32;
 
