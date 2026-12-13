@@ -53,6 +53,7 @@ eotha-meta-service/
 │   │   ├── factions.js         # Faction ids, standing caps (clampStandingsWithCaps), Flying Colors rules
 │   │   ├── guild.js            # The mercenary guild's id, its ban scope on the enforcement projection and the ban ladder
 │   │   ├── intel.js            # Station Intel: hour epoch, budget, price list, clearance bands, redaction field whitelists, sighting ring constants
+│   │   ├── pilot.js            # Pilot identity: client portrait tables, name rules and blocklists
 │   │   ├── missions.js         # Mission player rules (per-type limits, cooldown, abandon terms, late cutoff, payout cap, offer clock skew)
 │   │   ├── npc.js              # NPC settlement constants: payment window, trade sides, voucher kinds
 │   │   └── patterns.js         # Shapes of engine identifiers (H3 cells, station ids, UUIDs)
@@ -83,6 +84,7 @@ eotha-meta-service/
 │   │   ├── hostage.js          # Hostage state of an abandoned passage: accrued penalty, drop-off place, base penalty
 │   │   ├── identity.js         # Guest -> linked player conversion
 │   │   ├── intel.js            # Station Intel clearance, hourly budget and gather response item view
+│   │   ├── pilot-identity.js   # Pilot name validation and the frozen portrait
 │   │   ├── intel-offer.js      # Verifies and validates an engine-signed intel item a client relays (EOTHA_INTEL_OFFER_V1)
 │   │   ├── intel-voucher.js    # Signs intel unlock vouchers (EOTHA_MISSION_VOUCHER_V1) with the service's voucher key
 │   │   ├── mission-claim.js    # Verifies the engine's signed mission completion claims
@@ -119,6 +121,7 @@ eotha-meta-service/
 │   │       ├── factions.js     # Docked Flying Colors toggle and Paragon renouncement
 │   │       ├── index.js        # Game session allocation routes
 │   │       ├── intel.js        # Station Intel pool and gather routes, and the guild shipyard leads
+│   │       ├── onboarding.js   # The pilot's own name, gender preference and portrait, set once at sign up
 │   │       ├── npc.js          # NPC ransom and merchant trade settlement routes
 │   │       └── schema.js       # Session route schemas
 │   └── app.js                  # Fastify server entry point
@@ -410,6 +413,14 @@ All Protected. See [Station Intel](#station-intel).
   - Body `{ claim }`, the `GuildYardLeadClaim` the engine returned in `IntelDetailResponse.guild_yard_lead` for a gathered guild shipyard lead, as proto-JSON (camelCase, `issuedAtMs` a decimal string or number, the signature base64). Needs no docking. Keeps the lead for the pilot for good (see [Guild shipyard leads](#guild-shipyard-leads)) and returns `{ lead: { station_id, system_h3, source, learned_at_ms }, is_new }`; a lead to a shipyard the pilot already knows, by either way, changes nothing and answers the lead the pilot holds with `is_new: false`. `400 guild_yard_lead_malformed` for a body that is not the shape of one; `403 guild_yard_lead_invalid` when it is not signed by the engine's claim key, or (with `problem`) breaks the contract's rules: an empty `pilot_id` or `intel_id`, another pilot's `pilot_id`, a `station_id` that is not a lowercase hyphenated UUID or a `system_h3` that is not 15 characters of lowercase hex; `503 CLAIM_KEY_NOT_CONFIGURED`.
 - `GET /game/intel/guild-yards`
   - `{ guild_yards: [{ station_id, system_h3, source, learned_at_ms }] }`: every guild shipyard the pilot holds a lead to, the earliest learned first. `source` is `INTEL` or `MERCY_PLEA`.
+
+### Pilot identity
+The name, gender preference and portrait a pilot chooses at sign up, after signing in. Both routes are the calling pilot's own; no route tells one player another's name. The name is not unique and is separate from the account handle (`callsign`). Players from before this are named `Bob` (`gender` and `portrait` `null`) and are never asked.
+- **`GET /game/onboarding/pilot`** → `{ needsPilotSetup, pilotName, gender, portrait }`, the last three `null` while `needsPilotSetup` is true.
+- **`POST /game/onboarding/pilot`**
+  - Body `{ pilotName, gender, portrait }`. `gender` is `female`, `male` or `nonbinary`. `portrait` is the client's portrait attributes `{ gender, bodyType, age, skin, eyes, hair: { style, color, facial }, accessories, clothes: { style?, color } }`, each from the client's closed tables (`src/config/pilot.js`), with the same `gender`; `clothes.color` is required, and other fields such as `expression` are dropped. It is saved as sent and never changes.
+  - The name is trimmed with inner whitespace collapsed, then: 3 to 20 characters (`pilot_name_length`); letters and digits with single spaces, apostrophes or hyphens between them (`pilot_name_chars`); not reserved (`pilot_name_reserved`); not profane (`pilot_name_profane`). All `400`, as is `pilot_portrait_invalid`; `409 pilot_already_named` once set.
+  - Also names the starter captain (one created later takes the name too) and answers as the `GET` does. Ship callsigns are unchanged.
 
 ### Captain
 All Protected. See [Captain progression](#captain-progression).
@@ -791,7 +802,7 @@ Each installed component has a quality grade (`ShipComponentRecord.quality`: `CH
 
 ## Captain progression
 
-Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits, named after the pilot) the first time the pilot logs in or its ship is next locked by any game route, so pilots from before captains need no backfill. `Captain` is a new table: existing databases pick it up with `pnpm exec prisma db push`, which only creates the table, its unique index and its foreign key.
+Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits; named by the [pilot name](#pilot-identity), or the account handle until one is set) the first time the pilot logs in or its ship is next locked by any game route, so pilots from before captains need no backfill. `Captain` is a new table: existing databases pick it up with `pnpm exec prisma db push`, which only creates the table, its unique index and its foreign key.
 
 **XP** is awarded only inside the transaction that records a verified engine-signed claim, so a replayed or concurrent duplicate, which that record refuses, earns nothing, and nothing the client sends sets it. Values are in `src/config/captain.js`:
 
@@ -977,7 +988,7 @@ The meta-service half of the unified Station Intel and Mission Pool (eotha-contr
 - **Clearance.** The pilot's standing with the dock's controlling faction picks a band: Syndicate Tap (low-sec docks only, tips and leads), Probationary (tips, +25% on prices), Civilian (tips, leads, sites, sightings, resource deposits, drifting bodies, pirate warnings, raider hideouts, guild shipyard leads), Registered Operative, Security Level 3 and Admiralty (all categories); Nemesis standing is refused. Flying Colors of that faction at standing 500 or more reads as Admiralty. A free drifting body call-out is read by every band that is not refused, Syndicate Tap and Probationary included. Any other item whose category the band cannot read is `404` to gather; one the band reads but whose own `required_standing` is unmet answers `403 clearance_too_low`. `GET /game/intel/pool` sends the pilot's band's terms (`surcharge_pct`, `readable_categories`, `free_readable_categories`) from the same table (`CLEARANCES` in `src/config/intel.js`) that gathering enforces.
 - **Budget.** 3 gathers per pilot per hour, account-wide (not per dock), plus 1 for an Adept and 2 for a Master Comms Officer, at most 6. Free ambient items cost a point too, never credits; the 2 free items per dock make the rumor tier free. An already gathered item can be gathered again for nothing, within its hour.
 - **Vouchers.** Gathering any item (tip, lead, faction call, site, sighting, resource deposit, drifting body, pirate warning, raider hideout or guild shipyard lead) records a `PlayerMissionUnlock` (4 hours, keyed by pilot and intel id; an expired unspent one is renewed with a new nonce) and returns a voucher signed with the service's own voucher key (`EOTHA_MISSION_VOUCHER_V1`, `INTEL_VOUCHER_PRIVATE_KEY_FILE`), never the login or claim key. The signed fields are `issuer_key_id`, `pilot_id` (the JWT `sub`), `mission_id` (always `""`), `intel_id` (the lead the engine echoes as the classified offer's `intel_lead_id`), `category` (the item's, 1 to 10), `station_entity_id`, `system_h3`, `issued_at_ms`, `expires_at_ms` (4 hours on) and a 16-byte random `nonce`; `signature` is the base64 Ed25519 signature over them in the contract's layout, and the response sends bytes as base64 and the station as a UUID. The engine signs a classified `MissionOffer` whose `intel_lead_id` and 16-byte `unlock_voucher_nonce` are the last signed fields, and `POST /game/missions/accept` spends the unlock for that lead and nonce, recording the offer's mission on it (a mission redeems through one unlock only). Only the unlock of a mission lead or faction call (category 2 or 3) can be spent that way.
-- **Sightings.** `POST /game/ship/undock`, or a ship state report applying the receipt within 15 minutes of the cast-off, logs each departure in a per-station ring buffer (`StationSightingRecord`, newest 10, at most 4 hours old): ship name, captain name, hull/weapon/shield tier and Flying Colors; never an account id. A ship with stealth rating 0.4 or more (or with Cold Drift aboard) is logged masked, and served with no ship or captain name; one with 0.8 (a tier 5 cloak) not at all. `GET /game/intel/pool` returns the departures that were 15 minutes to 4 hours old when the hour began, so the list is stable for its whole hour. Getting them to the engine is not wired: `GetStationIntelPoolRequest` carries no sightings, so until the contract grows a field for them the engine builds sighting items without this log.
+- **Sightings.** `POST /game/ship/undock`, or a ship state report applying the receipt within 15 minutes of the cast-off, logs each departure in a per-station ring buffer (`StationSightingRecord`, newest 10, at most 4 hours old): hull/weapon/shield tier and Flying Colors; no pilot, captain or ship name (a [pilot's name](#pilot-identity) is private until hailed) and never an account id. Every departure is served with an empty captain name and `Unidentified Vessel` as its ship name. A ship with stealth rating 0.4 or more (or with Cold Drift aboard) is logged masked, and served as `Unregistered Vessel`; one with 0.8 (a tier 5 cloak) not at all. `GET /game/intel/pool` returns the departures that were 15 minutes to 4 hours old when the hour began, so the list is stable for its whole hour. Getting them to the engine is not wired: `GetStationIntelPoolRequest` carries no sightings, so until the contract grows a field for them the engine builds sighting items without this log.
 - **Guild shipyard leads.** See [Guild shipyard leads](#guild-shipyard-leads).
 - **Deviations to know about.** The proof of docking is the usual 5-minute docked receipt, not the 30 seconds the proto comment suggests, and it travels as JSON in the `receipt` query parameter of the GET. `is_locked` is an additive field. `PlayerMissionUnlock` also keeps the intel id, category, system, nonce and expiry the voucher needs, and its `missionId` is null until the unlock is redeemed. A voucher's expiry is not cut at the weekly sector reset. Captain traits and crew quirks that change intel (design §5) are not wired yet.
 

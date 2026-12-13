@@ -2,6 +2,7 @@ import {
   CLOAKED_STEALTH_RATING,
   INTEL_HOUR_MS,
   MASKED_SHIP_NAME,
+  UNNAMED_SHIP_NAME,
   MASKED_STEALTH_RATING,
   SIGHTING_DELAY_MS,
   SIGHTING_WINDOW_MS,
@@ -16,8 +17,8 @@ const tierOf = (components, type) => components.find((component) => component.ty
  * Inside a transaction: logs the departure of `ship` (a lockActiveShip result, its crew as it left) from `stationId` at
  * `undockedAtMs` in the station's ring buffer, then prunes the buffer to its newest STATION_SIGHTING_CAP departures
  * within SIGHTING_WINDOW_MS. A ship flying with stealth rating 0.40 or more, or with Cold Drift aboard, is logged masked;
- * one under an active tier 5 cloak (rating 0.80) leaves no record. Returns whether a record was written. Only in-game names and
- * tiers are stored, never an account identity.
+ * one under an active tier 5 cloak (rating 0.80) leaves no record. Returns whether a record was written. Only tiers and
+ * colors are stored: no name (a pilot's is private until hailed) and no account identity.
  */
 export async function logDeparture(tx, { ship, stationId, undockedAtMs, nowMs = Date.now() }) {
   const attributes = computeShipAttributes(ship.components, ship.passengersAboard, ship.traits, ship.crew);
@@ -26,8 +27,6 @@ export async function logDeparture(tx, { ship, stationId, undockedAtMs, nowMs = 
   await tx.stationSightingRecord.create({
     data: {
       stationEntityId: stationId,
-      shipName: ship.callsign,
-      captainName: ship.captain.name,
       hullTier: tierOf(ship.components, 'HULL'),
       weaponTier: tierOf(ship.components, 'WEAPONS'),
       shieldTier: tierOf(ship.components, 'SHIELDS'),
@@ -50,8 +49,8 @@ export async function logDeparture(tx, { ship, stationId, undockedAtMs, nowMs = 
  * were at least 15 minutes old when the hour began and at most 4 hours old then, newest first. Reading the log as of the
  * hour's start keeps the pool the same for the whole hour, whatever leaves the dock meanwhile.
  *
- * The rows also reach the pilot through GET /game/intel/pool, so a masked departure is masked here: no ship or captain
- * name. Its tiers and the colors it flew stay.
+ * The rows also reach other pilots through GET /game/intel/pool, and no name is theirs to learn before a hail: every
+ * ship is UNNAMED_SHIP_NAME (a masked one MASKED_SHIP_NAME) and no captain is named.
  */
 export async function sightingsForPool(db, stationId, hourEpoch) {
   const hourStartMs = hourEpoch * INTEL_HOUR_MS;
@@ -65,8 +64,8 @@ export async function sightingsForPool(db, stationId, hourEpoch) {
   });
   return rows.map((row) => ({
     sighting_id: row.id,
-    ship_name: row.isStealthed ? MASKED_SHIP_NAME : row.shipName,
-    captain_name: row.isStealthed ? '' : row.captainName,
+    ship_name: row.isStealthed ? MASKED_SHIP_NAME : UNNAMED_SHIP_NAME,
+    captain_name: '',
     hull_tier: row.hullTier,
     weapon_tier: row.weaponTier,
     shield_tier: row.shieldTier,

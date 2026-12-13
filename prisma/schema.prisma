@@ -19,6 +19,14 @@ model Player {
   // and dev-login pilots cannot sign in with a password.
   passwordHash String        @default("!")
   callsign     String        @unique
+  // The pilot's in-world name, apart from the account handle above and not unique. No other player learns it before
+  // hailing this pilot. Set once by POST /game/onboarding/pilot; players from before it are "Bob". Null until then.
+  pilotName     String?
+  pilotGender   String?
+  // The frozen portrait attributes (src/config/pilot.js PORTRAIT_OPTIONS), in the shape the client draws from, so a
+  // later change to its rolls cannot change a saved face. Null for players from before pilot setup.
+  pilotPortrait Json?
+  pilotNamedAt  DateTime?
   emailVerified Boolean      @default(false)
   image        String?
   // True until the guest links a real account; email is then a placeholder.
@@ -997,13 +1005,11 @@ model PlayerMissionUnlock {
 
 // The ring buffer behind the pool's player ship sightings: the last departures logged at each station, written when
 // a signed undock receipt is first applied within its relay window (src/lib/departure.js). Only the newest STATION_SIGHTING_CAP rows per station
-// are kept, and none older than the sighting window; both are pruned as a new row is written. Holds in-game names
-// and coarse ship tiers only, never an account identity.
+// are kept, and none older than the sighting window; both are pruned as a new row is written. Holds coarse ship
+// tiers and colors only: no pilot, captain or ship name, and never an account identity.
 model StationSightingRecord {
   id              String   @id @default(uuid()) @db.Uuid
   stationEntityId String   // lowercase hyphenated UUID
-  shipName        String
-  captainName     String
   hullTier        Int
   weaponTier      Int
   shieldTier      Int

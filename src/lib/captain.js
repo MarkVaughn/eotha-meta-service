@@ -11,12 +11,14 @@ import {
 import { ENGINEER_JURY_RIG_TYPES, engineerJuryRigSlots, innateEffectId } from '../config/crew.js';
 
 // `db` is the Prisma client or an open transaction. Returns the pilot's Captain, creating the Level 1
-// starter (named after the pilot) if there is none yet. The insert skips an existing row instead of
-// failing on it, so a concurrent first login cannot abort the caller's transaction.
-export async function ensureCaptain(db, playerId, name) {
+// starter if there is none yet, named by the pilot's own name, or `callsign` before they have one. The
+// insert skips an existing row instead of failing on it, so a concurrent first login cannot abort the
+// caller's transaction.
+export async function ensureCaptain(db, playerId, callsign) {
   const existing = await db.captain.findUnique({ where: { playerId } });
   if (existing) return existing;
-  await db.captain.createMany({ data: [{ playerId, name }], skipDuplicates: true });
+  const { pilotName } = await db.player.findUnique({ where: { id: playerId }, select: { pilotName: true } });
+  await db.captain.createMany({ data: [{ playerId, name: pilotName ?? callsign }], skipDuplicates: true });
   return db.captain.findUnique({ where: { playerId } });
 }
 

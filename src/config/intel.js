@@ -35,6 +35,7 @@ export const SIGHTING_WINDOW_MS = 4 * INTEL_HOUR_MS;
 export const SIGHTING_DELAY_MS = 15 * 60_000;
 export const MASKED_STEALTH_RATING = 0.4;
 export const MASKED_SHIP_NAME = 'Unregistered Vessel';
+export const UNNAMED_SHIP_NAME = 'Unidentified Vessel';
 export const CLOAKED_STEALTH_RATING = 0.8;
 
 // `IntelCategory` numbers; the engine signs the number and the voucher binds it.
