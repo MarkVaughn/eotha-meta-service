@@ -3,12 +3,10 @@ import fp from 'fastify-plugin';
 import env from '../config/env.js';
 
 const INTERNAL_PREFIX = '/internal/';
-// Probes answer on both listeners.
-const SHARED_ROUTES = new Set(['/health', '/ready']);
 
 /**
  * With INTERNAL_PORT set, the engine's control plane (/internal/...) has a listener of its own: it serves those routes
- * and the probes, and the public listener answers 404 for them. Unset, this registers nothing and every route stays on
+ * and nothing else, and the public listener answers 404 for them. Unset, this registers nothing and every route stays on
  * the public listener. Decorates `fastify.listenInternal`, to call once the server is ready.
  *
  * Register it after the prisma plugin (its close hook then runs first, so requests in flight still have the database)
@@ -34,8 +32,7 @@ async function internalListenerPlugin(fastify, opts) {
   // Decided on the matched route, not the request's path, so no spelling of a URL gets round it.
   fastify.addHook('onRequest', (request, reply, done) => {
     const route = request.routeOptions.url;
-    if (route === undefined || SHARED_ROUTES.has(route)
-      || route.startsWith(INTERNAL_PREFIX) === arrivedInternally.has(request.raw)) {
+    if (route === undefined || route.startsWith(INTERNAL_PREFIX) === arrivedInternally.has(request.raw)) {
       done();
       return;
     }

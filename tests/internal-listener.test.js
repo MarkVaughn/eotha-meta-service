@@ -17,7 +17,7 @@ before(async () => {
 });
 after(async () => {
   await closeApp();
-  await assert.rejects(fetch(`${internalUrl}/health`), 'the internal listener closes with the server');
+  await assert.rejects(fetch(`${internalUrl}${AUTHORITY}`), 'the internal listener closes with the server');
 });
 
 const get = async (base, path, headers = internalRtseHeaders) => {
@@ -43,10 +43,11 @@ describe('internal listener', () => {
     }
   });
 
-  test('serves no public route, only the probes', async () => {
+  test('serves no public route and no probe', async () => {
     assert.equal((await get(internalUrl, '/.well-known/jwks.json')).status, 404);
     assert.equal((await get(internalUrl, '/game/credits')).status, 404);
-    assert.equal((await get(internalUrl, '/health')).status, 200);
+    assert.equal((await get(internalUrl, '/health')).status, 404);
+    assert.equal((await get(internalUrl, '/ready')).status, 404);
     assert.equal((await get(publicUrl, '/health')).status, 200);
     assert.equal((await get(publicUrl, '/.well-known/jwks.json')).status, 200);
   });

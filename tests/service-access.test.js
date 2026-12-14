@@ -15,9 +15,9 @@ const decodePart = (token, index) => JSON.parse(Buffer.from(token.split('.')[ind
 const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 // A token built by hand, so a claim can be left out or be wrong.
-function forge(claims, { key = loginKey, kid = app.jwks.keys[0].kid } = {}) {
+function forge(claims, { key = loginKey, header = { kid: app.jwks.keys[0].kid } } = {}) {
   const exp = Math.floor(Date.now() / 1000) + 60;
-  const input = `${part({ alg: 'EdDSA', typ: 'JWT', kid })}.${part({ iss: 'eotha.meta-service', exp, ...claims })}`;
+  const input = `${part({ alg: 'EdDSA', typ: 'JWT', ...header })}.${part({ iss: 'eotha.meta-service', exp, ...claims })}`;
   return `${input}.${sign(null, Buffer.from(input), key).toString('base64url')}`;
 }
 
@@ -70,7 +70,8 @@ describe('session token claims', () => {
     assert.equal(await whoami(server, forge({ sub, iss: 'someone-else' })), 401);
     assert.equal(await whoami(server, forge({ sub, iss: undefined })), 401);
     assert.equal(await whoami(server, forge({ sub, exp: undefined })), 401);
-    assert.equal(await whoami(server, forge({ sub }, { kid: 'unlisted' })), 401);
+    assert.equal(await whoami(server, forge({ sub }, { header: { kid: 'unlisted' } })), 401);
+    assert.equal(await whoami(server, forge({ sub }, { header: {} })), 401);
   });
 
   test('with the audience on, a token names this service and the engine', async () => {
@@ -109,8 +110,8 @@ describe('login key list', () => {
     const next = newKeyDir();
     const server = await buildServer({ keysDir, publicKeyFiles: [join(next.dir, 'public.pem')] });
     const [signing, listed] = server.jwks.keys;
-    assert.equal(await whoami(server, forge({ sub: 'p' }, { key: next.privateKey, kid: listed.kid })), 200);
-    assert.equal(await whoami(server, forge({ sub: 'p' }, { key: next.privateKey, kid: signing.kid })), 401);
+    assert.equal(await whoami(server, forge({ sub: 'p' }, { key: next.privateKey, header: { kid: listed.kid } })), 200);
+    assert.equal(await whoami(server, forge({ sub: 'p' }, { key: next.privateKey, header: { kid: signing.kid } })), 401);
   });
 
   test('startup fails on a listed file that is not an Ed25519 public key', async () => {

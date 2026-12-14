@@ -154,7 +154,7 @@ async function securityPlugin(fastify, opts) {
   // service when it names an audience, and of the session use when it names a use. Tokens signed before `token_use`
   // existed have none.
   const verifySessionToken = (token) => {
-    const { kid: named = kid } = JSON.parse(Buffer.from(token.split('.')[0], 'base64url'));
+    const { kid: named } = JSON.parse(Buffer.from(token.split('.')[0], 'base64url'));
     const key = verificationKeys.get(named);
     if (!key) throw new Error('unknown signing key');
     const claims = named === kid ? fastify.jwt.verify(token) : fastify.jwt.verify(token, { key });

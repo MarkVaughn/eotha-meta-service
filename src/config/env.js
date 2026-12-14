@@ -12,7 +12,7 @@ const envSchema = z.object({
   KEYS_DIR: z.string().default('keys'),
   HOST: z.string().default('0.0.0.0'),
   // A second listener for the engine's control plane (/internal/...). Set, the public port stops serving those routes
-  // and this one serves nothing else (plus /health and /ready). Unset, they stay on the public port.
+  // and this one serves nothing else. Unset, they stay on the public port.
   INTERNAL_PORT: optionalString(z.coerce.number().int().min(1).max(65535)),
   // Address the internal listener binds to. Unset: HOST.
   INTERNAL_HOST: optionalString(z.string().min(1)),
@@ -68,12 +68,16 @@ const envSchema = z.object({
   // Development workload credential for the private RTSE control plane. Production can use the
   // mTLS fingerprint allowlist instead; neither accepts a player bearer token.
   INTERNAL_RTSE_CREDENTIAL: optionalString(z.string().min(32)),
+  // A second value the internal routes accept, so the engine's credential can be rotated.
+  INTERNAL_RTSE_CREDENTIAL_SECONDARY: optionalString(z.string().min(32)),
+  // What this service presents to the engine. Unset: INTERNAL_RTSE_CREDENTIAL.
+  INTERNAL_RTSE_OUTBOUND_CREDENTIAL: optionalString(z.string().min(32)),
   // Comma-separated SHA-256 client-certificate fingerprints. mTLS is checked from the verified
   // TLS socket rather than a forwarded header, so it is safe to enable at the service boundary.
   INTERNAL_RTSE_MTLS_FINGERPRINTS: optionalString(z.string().min(1)),
   // Base URL of the engine's private internal listener (its RTSE_INTERNAL_PORT, never the public gateway), such as
   // http://eotha-rtse:9090. A new player's harbor asks it which factions control the spawn cell and its neighbors,
-  // presenting INTERNAL_RTSE_CREDENTIAL, as does a won fight's war privateering check. Unset (or the credential unset),
+  // presenting the outbound credential above, as does a won fight's war privateering check. Unset (or no credential),
   // new players start with no spawn standing and no fight earns privateering.
   RTSE_INTERNAL_URL: optionalString(z.string().url().refine((value) => /^https?:$/.test(new URL(value).protocol), 'must be an http or https URL')),
   // Identifies the public key RTSE has provisioned to verify signed enforcement projections.

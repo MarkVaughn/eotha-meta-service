@@ -25,9 +25,10 @@ function verifiedClientFingerprint(request) {
  */
 async function internalWorkloadPlugin(fastify, opts) {
   const credential = opts.credential ?? env.INTERNAL_RTSE_CREDENTIAL;
+  const secondaryCredential = opts.secondaryCredential ?? env.INTERNAL_RTSE_CREDENTIAL_SECONDARY;
   const mtlsFingerprints = new Set((opts.mtlsFingerprints ?? env.INTERNAL_RTSE_MTLS_FINGERPRINTS ?? '')
     .split(',').map((value) => normalizeFingerprint(value.trim())).filter(Boolean));
-  const ready = Boolean(credential || mtlsFingerprints.size > 0);
+  const ready = Boolean(credential || secondaryCredential || mtlsFingerprints.size > 0);
 
   if (!ready) fastify.log.warn('No internal RTSE workload credential or mTLS fingerprint allowlist is configured.');
   fastify.decorate('internalWorkloadReady', ready);
@@ -38,7 +39,7 @@ async function internalWorkloadPlugin(fastify, opts) {
       return reply.code(401).send({ error: 'WORKLOAD_CREDENTIAL_REQUIRED' });
     }
     const supplied = request.headers['x-eotha-workload-credential'];
-    const credentialAccepted = credentialsMatch(credential, Array.isArray(supplied) ? undefined : supplied);
+    const credentialAccepted = [credential, secondaryCredential].some((expected) => credentialsMatch(expected, supplied));
     const mtlsAccepted = mtlsFingerprints.has(verifiedClientFingerprint(request));
     if (!credentialAccepted && !mtlsAccepted) return reply.code(401).send({ error: 'WORKLOAD_CREDENTIAL_REQUIRED' });
   });
