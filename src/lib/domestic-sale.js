@@ -10,7 +10,7 @@ import { LEDGER_REASONS, adjustReputation } from './reputation.js';
 // The ore a signed sale sells that the faction governing the station's own system regards as its domestic ore: lots
 // mined in that very system, under that faction. `items` are the sale record's lots as relayed (camelCase) and
 // `station` is `{ systemH3, factionId }` as the sale's docked receipt proves it. Of those lots:
-// - `reputationMilli` counts the units (in milli-units) mined legally (DOMESTIC_OR_FREE), which earn standing;
+// - `legal` are those mined legally (DOMESTIC_OR_FREE), which earn standing unless bought (src/lib/ore-purchase.js);
 // - `poached` says whether any was poached (UNLICENSED_POACHED, or a status not known), which the amnesty charges for.
 // Ore that was cleared for export, or left the system undeclared, is neither: it earns nothing and owes nothing here.
 // (Clearing a legal lot for export turns it EXPORT_CLEARED, so it no longer earns standing at a home sale.)
@@ -19,8 +19,7 @@ export function domesticOre(items, station) {
     ? items.filter((lot) => lot.originSystemH3 === station.systemH3 && lot.originFactionId === station.factionId)
     : [];
   return {
-    reputationMilli: domestic.filter((lot) => lot.customsStatus === CUSTOMS_STATUS.DOMESTIC_OR_FREE)
-      .reduce((sum, lot) => sum + lot.unitsMilli, 0),
+    legal: domestic.filter((lot) => lot.customsStatus === CUSTOMS_STATUS.DOMESTIC_OR_FREE),
     poached: domestic.some((lot) => isPoachedStatus(lot.customsStatus))
   };
 }

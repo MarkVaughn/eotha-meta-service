@@ -285,6 +285,102 @@
         ],
         "refinerYieldBp": 6800
       }
+    },
+    {
+      "name": "ore-offers",
+      "description": "A DESTITUTE MINING orbital station with a refiner (5200) and two ore offers, signed after the refiner yield. The other vectors have no offers: field 18 is absent from their wire, signing bytes and body.",
+      "fields": {
+        "pilot_id": "pilot-1",
+        "docked_entity_id": "07070707070747078707070707070707",
+        "system_h3": "8828308281fffff",
+        "docked_at_ms": "1791811000000",
+        "issued_at_ms": "1791811012345",
+        "nonce": "abababababababababababababababab",
+        "signature": "78e787fc09f5df5efcbb51e0ca5d299fe45f76fe7527bf43e41f49ad716db393f7f4785b660b0826352a524d2aae08375dab3f6c3ab75bf3820faae6071f6007",
+        "controlling_faction_id": "",
+        "outfitting_stock": [
+          {
+            "component_type": 1,
+            "max_tier": 1
+          }
+        ],
+        "stocked_quality_mask": 2,
+        "artisan_max_tier": 0,
+        "dock_class": 1,
+        "dockable_kind": 2,
+        "wealth": 4,
+        "security_level": 3,
+        "station_rooms": [
+          1,
+          2
+        ],
+        "refiner_yield_bp": 5200,
+        "ore_offers": [
+          {
+            "resource_type": "IRON",
+            "grade": 1,
+            "purity_bp": 6200,
+            "units_milli": 25000,
+            "price_millicredits_per_m3": "48250"
+          },
+          {
+            "resource_type": "ALUMINUM",
+            "grade": 2,
+            "purity_bp": 7000,
+            "units_milli": 12500,
+            "price_millicredits_per_m3": "76800"
+          }
+        ]
+      },
+      "wire_hex": "0a0770696c6f742d311210070707070707470787070707070707071a0f38383238333038323831666666666620c0ad8882933428f98d898293343210abababababababababababababababab3a4078e787fc09f5df5efcbb51e0ca5d299fe45f76fe7527bf43e41f49ad716db393f7f4785b660b0826352a524d2aae08375dab3f6c3ab75bf3820faae6071f60074a04080110015002600168027004780382010201028801d0289201130a0449524f4e100118b83020a8c30128faf8029201160a08414c554d494e554d100218d83620d4612880d804",
+      "wire_base64": "CgdwaWxvdC0xEhAHBwcHBwdHB4cHBwcHBwcHGg84ODI4MzA4MjgxZmZmZmYgwK2IgpM0KPmNiYKTNDIQq6urq6urq6urq6urq6urqzpAeOeH/An13178u1Hgyl0pn+Rfdv51J79D5B9JrXFts5P39HhbZgsIJjUqUk0qrgg3Xas/bDq3W/OCD6rmBx9gB0oECAEQAVACYAFoAnAEeAOCAQIBAogB0CiSARMKBElST04QARi4MCCowwEo+vgCkgEWCghBTFVNSU5VTRACGNg2INRhKIDYBA==",
+      "signing_bytes_hex": "454f5448415f444f434b45445f524543454950545f56350700000070696c6f742d31070707070707470787070707070707070f000000383832383330383238316666666666c0164230a1010000f9464230a1010000abababababababababababababababab0000000001000000010000000100000002000000000000000100000002000000040000000300000002000000010000000200000050140000020000000400000049524f4e0100000038180000a86100007abc00000000000008000000414c554d494e554d02000000581b0000d4300000002c010000000000",
+      "signing_bytes_length": 221,
+      "signature_hex": "78e787fc09f5df5efcbb51e0ca5d299fe45f76fe7527bf43e41f49ad716db393f7f4785b660b0826352a524d2aae08375dab3f6c3ab75bf3820faae6071f6007",
+      "signature_base64": "eOeH/An13178u1Hgyl0pn+Rfdv51J79D5B9JrXFts5P39HhbZgsIJjUqUk0qrgg3Xas/bDq3W/OCD6rmBx9gBw==",
+      "meta_service_body": {
+        "pilotId": "pilot-1",
+        "dockedEntityId": "07070707-0707-4707-8707-070707070707",
+        "systemH3": "8828308281fffff",
+        "dockedAtMs": 1791811000000,
+        "issuedAtMs": 1791811012345,
+        "nonce": "q6urq6urq6urq6urq6urqw==",
+        "signature": "eOeH/An13178u1Hgyl0pn+Rfdv51J79D5B9JrXFts5P39HhbZgsIJjUqUk0qrgg3Xas/bDq3W/OCD6rmBx9gBw==",
+        "controllingFactionId": "",
+        "outfittingStock": [
+          {
+            "componentType": 1,
+            "maxTier": 1
+          }
+        ],
+        "stockedQualityMask": 2,
+        "artisanMaxTier": 0,
+        "dockClass": 1,
+        "dockableKind": 2,
+        "wealth": 4,
+        "securityLevel": 3,
+        "stationRooms": [
+          1,
+          2
+        ],
+        "refinerYieldBp": 5200,
+        "oreOffers": [
+          {
+            "resourceType": "IRON",
+            "grade": 1,
+            "purityBp": 6200,
+            "unitsMilli": 25000,
+            "priceMillicreditsPerM3": 48250
+          },
+          {
+            "resourceType": "ALUMINUM",
+            "grade": 2,
+            "purityBp": 7000,
+            "unitsMilli": 12500,
+            "priceMillicreditsPerM3": 76800
+          }
+        ]
+      }
     }
   ],
   "invalid_bodies": [

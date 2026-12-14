@@ -71,6 +71,31 @@ const refinerYield = ({ refinerYieldBp }) => {
   return [u32(refinerYieldBp)];
 };
 
+// The most ore offers a receipt signs (contracts 1.54.0).
+export const MAX_ORE_OFFERS = 64;
+
+const isValidOffer = (offer) => Boolean(offer)
+  && typeof offer.resourceType === 'string' && offer.resourceType !== ''
+  && isU32(offer.grade) && isU32(offer.purityBp)
+  && isU32(offer.unitsMilli) && offer.unitsMilli > 0
+  && Number.isSafeInteger(offer.priceMillicreditsPerM3) && offer.priceMillicreditsPerM3 > 0;
+
+// `oreOffers`, the ore a destitute dock sells to the receipt's pilot, is signed only when not empty, so a receipt without
+// offers adds no bytes. Signed in the order the engine listed them.
+const oreOfferBytes = ({ oreOffers = [] }) => {
+  if (!Array.isArray(oreOffers) || oreOffers.length > MAX_ORE_OFFERS || !oreOffers.every(isValidOffer)) {
+    throw new Error('oreOffers must be at most 64 offers, each with a resource type, units and a price.');
+  }
+  if (oreOffers.length === 0) return [];
+  return [
+    u32(oreOffers.length),
+    ...oreOffers.map((offer) => Buffer.concat([
+      lenPrefixed(offer.resourceType), u32(offer.grade), u32(offer.purityBp), u32(offer.unitsMilli),
+      u64(offer.priceMillicreditsPerM3)
+    ]))
+  ];
+};
+
 // Whether `receipt`'s room list is in the one form the engine signs: LocationType numbers, each a u32, strictly
 // ascending (so none repeats) and none UNSPECIFIED (0). A number this service does not know is allowed: it is signed
 // like any other, and `stationRooms` ignores it.
@@ -90,8 +115,9 @@ function hasCanonicalRooms({ stationRooms }) {
 // controllingFactionId ('' or a faction key), outfittingStock ([{ componentType, maxTier }] as enum numbers,
 // strictly ascending), stockedQualityMask, artisanMaxTier, dockClass, dockableKind, wealth, securityLevel (enum
 // numbers), stationRooms (LocationType numbers, strictly ascending), refinerYieldBp (5000 to 7500, only at a dock with
-// a refiner) }. Throws on a malformed id, nonce, catalog, dock profile, room list or refiner yield; `verifyDockedReceipt`
-// is the caller that never does.
+// a refiner), oreOffers ([{ resourceType, grade, purityBp, unitsMilli, priceMillicreditsPerM3 }], only at a dock that
+// sells ore) }. Throws on a malformed id, nonce, catalog, dock profile, room list, refiner yield or ore offer;
+// `verifyDockedReceipt` is the caller that never does.
 export function canonicalDockedReceiptPayload(receipt) {
   const entityId = Buffer.from(receipt.dockedEntityId.replaceAll('-', ''), 'hex');
   const nonce = Buffer.from(receipt.nonce, 'base64');
@@ -116,7 +142,8 @@ export function canonicalDockedReceiptPayload(receipt) {
     ...DOCK_PROFILE_FIELDS.map((field) => u32(receipt[field])),
     u32(receipt.stationRooms.length),
     ...receipt.stationRooms.map(u32),
-    ...refinerYield(receipt)
+    ...refinerYield(receipt),
+    ...oreOfferBytes(receipt)
   ]);
 }
 
@@ -192,6 +219,23 @@ export const dockedReceiptSchema = {
     stationRooms: { type: 'array', maxItems: MAX_STATION_ROOMS, items: { type: 'integer', minimum: 1, maximum: 0xffffffff } },
     // The dock's refiner (contracts 1.53.0): its yield in basis points, sent only when the dock has one.
     refinerYieldBp: { type: 'integer', minimum: REFINER_YIELD_BP.min, maximum: REFINER_YIELD_BP.max },
+    // The ore the dock sells to this pilot (contracts 1.55.0), sent only when it has offers.
+    oreOffers: {
+      type: 'array',
+      maxItems: MAX_ORE_OFFERS,
+      items: {
+        type: 'object',
+        required: ['resourceType', 'grade', 'purityBp', 'unitsMilli', 'priceMillicreditsPerM3'],
+        properties: {
+          // As long as a CargoLot's resource type may be.
+          resourceType: { type: 'string', minLength: 1, maxLength: 32 },
+          grade: u32Schema,
+          purityBp: u32Schema,
+          unitsMilli: { ...u32Schema, minimum: 1 },
+          priceMillicreditsPerM3: { ...uint, minimum: 1 }
+        }
+      }
+    },
     signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN }
   }
 };

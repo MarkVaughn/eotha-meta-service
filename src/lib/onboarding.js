@@ -13,6 +13,7 @@ import { awardCaptainXp } from './captain.js';
 import { currentLease } from './cargo.js';
 import { boardingReasons, standbyCrewOf } from './crew.js';
 import { generateCandidate } from './crew-generator.js';
+import { unboughtUnits } from './ore-purchase.js';
 import { LEDGER_REASONS, adjustReputation } from './reputation.js';
 
 const STATUS = ONBOARDING_STATUS;
@@ -113,26 +114,34 @@ export async function skipOnboarding(tx, playerId) {
   return {};
 }
 
-const unitsOf = (lots) => (Array.isArray(lots) ? lots : [])
-  .reduce((sum, lot) => sum + (M1_ORE_TYPES.includes(lot.resource_type) ? lot.units_milli : 0), 0);
+// The lots a refine job took out of the hold, less those it has stowed back in it, as negative amounts.
+const refinedLotsOf = (job) => [
+  ...job.inputLots,
+  ...(job.collectedAt ? job.outputLots.map((lot) => ({ ...lot, units_milli: -lot.units_milli })) : [])
+];
 
-// The M1 ore a refine job took out of the hold and has not stowed back in it.
-const refinedUnitsOf = (job) => unitsOf(job.inputLots) - (job.collectedAt ? unitsOf(job.outputLots) : 0);
+const soldLots = async (tx, playerId, since) =>
+  (await tx.cargoSale.findMany({ where: { playerId, creditedAt: { gte: since } }, select: { items: true } }))
+    .flatMap((sale) => sale.items);
 
 // Whether what each step asks for is on record since the missions began. `ship` is lockActiveShip's result.
 const DONE = Object.freeze({
   M0: () => true,
-  // Ore mined and still aboard, already sold, left at a refiner or used up refining.
+  // Ore mined and still aboard, already sold, left at a refiner or used up refining. Bought ore counts toward neither
+  // this nor M2.
   M1: async (tx, playerId, row) => {
-    const sales = await tx.cargoSale.findMany({ where: { playerId, creditedAt: { gte: row.startedAt } }, select: { items: true } });
     const jobs = await tx.refineJob.findMany({
       where: { playerId, createdAt: { gte: row.startedAt } }, select: { inputLots: true, outputLots: true, collectedAt: true }
     });
-    const held = unitsOf((await currentLease(tx, playerId))?.lots) + jobs.reduce((sum, job) => sum + refinedUnitsOf(job), 0);
-    return sales.reduce((sum, sale) => sum + unitsOf(sale.items), held) >= M1_ORE_UNITS_MILLI;
+    const mined = await unboughtUnits(tx, playerId, [
+      ...((await currentLease(tx, playerId))?.lots ?? []),
+      ...jobs.flatMap(refinedLotsOf),
+      ...await soldLots(tx, playerId, row.startedAt)
+    ]);
+    return M1_ORE_TYPES.reduce((sum, type) => sum + (mined.get(type) ?? 0), 0) >= M1_ORE_UNITS_MILLI;
   },
   M2: async (tx, playerId, row) =>
-    await tx.cargoSale.count({ where: { playerId, creditedAt: { gte: row.startedAt } } }) > 0,
+    [...(await unboughtUnits(tx, playerId, await soldLots(tx, playerId, row.startedAt))).values()].some((units) => units > 0),
   M3: (tx, playerId, row, ship) => (ship.components.find((c) => c.type === 'HULL')?.tier ?? 1) >= M3_HULL_TIER,
   M4: async (tx, playerId, row, ship) =>
     await tx.crewShoreLeave.count({ where: { spaceshipId: ship.id, lastInnStayAtMs: { gte: BigInt(row.startedAt.getTime()) } } }) > 0,

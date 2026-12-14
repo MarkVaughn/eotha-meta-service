@@ -449,6 +449,7 @@ describe('the yard\'s services wait on the berth', () => {
       ['renounce a Paragon', 'POST', '/game/factions/renounce-paragon', { currentParagonFactionId: 'alpha' }],
       ['mining permit while docked', 'POST', '/game/factions/mining-permit', {}],
       ['export clearance', 'POST', '/game/cargo/clear-export', {}],
+      ['ore purchase', 'POST', '/game/cargo/buy', { offerIndex: 0, unitsMilli: 1 }],
       ['intel terminal', 'GET', `/game/intel/pool?receipt=${encodeURIComponent(JSON.stringify(receipt))}`, undefined],
       ['intel gathering', 'POST', '/game/intel/gather', { item: {}, expectedCostCredits: 0 }],
       ['mission accept', 'POST', '/game/missions/accept', { offer, dockedReceipt: atOrigin }],
