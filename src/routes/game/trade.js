@@ -1,4 +1,5 @@
 import { TRADE_RESOURCES, UNIT_PRICES, MAX_TRADE_QUANTITY } from '../../config/trade.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 const STOCK_FIELDS = { METAL: 'metalStock', GAS: 'gasStock' };
 
@@ -56,12 +57,8 @@ export default async function tradeRoutes(fastify, opts) {
         return harbor ? { insufficient: harbor[stockField] } : { missing: true };
       }
       const trade = await tx.tradeTransaction.create({ data: { playerId, resource, quantity, unitPrice, total } });
-      const player = await tx.player.update({
-        where: { id: playerId },
-        data: { credits: { increment: total } },
-        select: { credits: true }
-      });
-      return { trade, credits: player.credits };
+      const credits = await changeCredits(tx, playerId, total, { reason: CREDIT_REASONS.TRADE_SALE, referenceId: trade.id });
+      return { trade, credits };
     });
 
     if (result.missing) return reply.code(404).send({ error: 'Space harbor not found.' });

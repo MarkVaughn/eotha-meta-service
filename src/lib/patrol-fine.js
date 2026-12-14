@@ -17,6 +17,7 @@ import {
 } from './penalty-settlement.js';
 import { LEDGER_REASONS, adjustReputation } from './reputation.js';
 import { SETTLEMENT_TRANSACTION } from '../config/database.js';
+import { CREDIT_REASONS } from './credits.js';
 
 export const PATROL_FINE_DOMAIN = Buffer.from('EOTHA_PATROL_FINE_V1', 'ascii'); // 20 bytes
 
@@ -150,7 +151,9 @@ export async function settlePatrolFine({ prisma, fastify, playerId, claim, nowMs
       return { replayed: true, ledger: previous, authorityRevision: previous.authorityRevision, projection };
     }
 
-    const chargedCredits = claim.fineCredits > 0 ? await takeCredits(tx, playerId, claim.fineCredits) : 0;
+    const chargedCredits = claim.fineCredits > 0 ? await takeCredits(tx, playerId, claim.fineCredits, {
+      reason: CREDIT_REASONS.PATROL_FINE, referenceId: nonce
+    }) : 0;
     let reputationChange = 0;
     if (claim.factionRepDelta !== 0) {
       const before = await adjustReputation(tx, playerId, claim.factionId, 0);

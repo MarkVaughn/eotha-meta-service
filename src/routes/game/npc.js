@@ -21,6 +21,7 @@ import {
 } from '../../lib/npc-settlement.js';
 import { LEDGER_REASONS, adjustReputation, factionsClaim } from '../../lib/reputation.js';
 import { lockActiveShip, lockPilot, reissueToken, toLoadout } from '../../lib/ship.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 const ransomSchema = {
   body: { type: 'object', required: ['ransomReceipt'], properties: { ransomReceipt: ransomReceiptSchema } }
@@ -59,14 +60,10 @@ const creditsOf = async (tx, playerId) =>
 const holdOf = async (tx, playerId) => (await currentLease(tx, playerId))?.lots ?? [];
 
 // Takes `amount` off the balance only if the balance covers it, whole or not at all. Returns the refusal otherwise.
-async function debit(tx, playerId, amount) {
+async function debit(tx, playerId, amount, entry) {
   // An amount past the 32-bit balance column is more than any pilot can hold.
   if (amount <= MAX_REWARD_CREDITS) {
-    const { count } = await tx.player.updateMany({
-      where: { id: playerId, credits: { gte: amount } },
-      data: { credits: { decrement: amount } }
-    });
-    if (count === 1) return null;
+    if (await changeCredits(tx, playerId, -amount, entry) !== null) return null;
   }
   const credits = await creditsOf(tx, playerId);
   return refusal(402, `Insufficient credits: this costs ${amount}, balance is ${credits}.`, 'insufficient_credits', {
@@ -122,7 +119,9 @@ export default async function npcRoutes(fastify) {
       // Read under the lock: waiting for it must not stretch the window.
       const nowMs = Date.now();
       if (nowMs > receipt.expiresAtMs) return { refused: EXPIRED };
-      const unaffordable = await debit(tx, playerId, amountCredits);
+      const unaffordable = await debit(tx, playerId, amountCredits, {
+        reason: CREDIT_REASONS.NPC_RANSOM, referenceId: nonce.toString('hex')
+      });
       if (unaffordable) return { refused: unaffordable };
       const row = await tx.npcSettlement.create({
         data: {
@@ -163,7 +162,9 @@ export default async function npcRoutes(fastify) {
       });
       if (CARGO_REFUSALS[write]) return { refused: { status: 409, body: CARGO_REFUSALS[write] } };
       if (write !== CARGO_WRITE.APPLIED) return { refused: PURCHASE_SUPERSEDED };
-      const unaffordable = await debit(tx, playerId, record.totalCredits);
+      const unaffordable = await debit(tx, playerId, record.totalCredits, {
+        reason: CREDIT_REASONS.NPC_PURCHASE, referenceId: nonce.toString('hex')
+      });
       // The hold is already written: only throwing takes it back.
       if (unaffordable) throw new Rollback(unaffordable);
       const row = await tx.npcSettlement.create({
@@ -206,12 +207,12 @@ export default async function npcRoutes(fastify) {
         if (record.totalCredits > MAX_REWARD_CREDITS) throw new Rollback(overflow);
         const payroll = await payrollCrewOf(tx, playerId, ship);
         split = deductCrewRevenueShare(payroll, ship.traits, record.totalCredits);
-        const { count } = await tx.player.updateMany({
-          where: { id: playerId, credits: { lte: MAX_REWARD_CREDITS - split.netCredits } },
-          data: { credits: { increment: split.netCredits } }
+        const credited = await changeCredits(tx, playerId, split.netCredits, {
+          reason: CREDIT_REASONS.NPC_SALE, referenceId: nonce.toString('hex'),
+          where: { credits: { lte: MAX_REWARD_CREDITS - split.netCredits } }
         });
         // Rolling the stored hold back too keeps the record creditable once the balance allows.
-        if (count !== 1) throw new Rollback(overflow);
+        if (credited === null) throw new Rollback(overflow);
         await tx.npcSettlement.create({
           data: {
             playerId, nonce, kind: NPC_SETTLEMENT.SALE, systemH3: record.systemH3,
@@ -303,12 +304,12 @@ export default async function npcRoutes(fastify) {
       if (grossCredits > 0) {
         const payroll = await payrollCrewOf(tx, playerId, ship);
         split = deductCrewRevenueShare(payroll, ship.traits, grossCredits);
-        const { count } = await tx.player.updateMany({
-          where: { id: playerId, credits: { lte: MAX_REWARD_CREDITS - split.netCredits } },
-          data: { credits: { increment: split.netCredits } }
+        const credited = await changeCredits(tx, playerId, split.netCredits, {
+          reason: CREDIT_REASONS.NPC_RESCUE, referenceId: nonce.toString('hex'),
+          where: { credits: { lte: MAX_REWARD_CREDITS - split.netCredits } }
         });
         // Nothing is written yet, so the reward stays creditable once the balance allows.
-        if (count !== 1) return { refused: OVERFLOW };
+        if (credited === null) return { refused: OVERFLOW };
         crewSettled = await recordCrewSettlement(tx, ship, payroll, { settlement: { kind: SETTLEMENT.RESCUE }, payout: split });
         ship = { ...ship, crew: crewSettled.crew };
       }

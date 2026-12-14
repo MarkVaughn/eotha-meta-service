@@ -7,6 +7,7 @@ import { DOCKED_ENTITY_ID_PATTERN } from '../../lib/docked-receipt.js';
 import { guildBanRefusal } from '../../lib/guild-ban.js';
 import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
 import { lockPilot } from '../../lib/ship.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 // The berth is bought from space with the yard's hail receipt (eotha-contracts 1.45.0), before docking: the engine
 // docks a pilot at the yard only with the permit it buys. `stationId`, when sent, is the yard the client believes it
@@ -126,11 +127,10 @@ export default async function dockRoutes(fastify) {
           return { permit: held, charged: 0, replayed: true };
         }
 
-        const { count } = await tx.player.updateMany({
-          where: { id: playerId, credits: { gte: BERTH_FEE_CREDITS } },
-          data: { credits: { decrement: BERTH_FEE_CREDITS } }
+        const paid = await changeCredits(tx, playerId, -BERTH_FEE_CREDITS, {
+          reason: CREDIT_REASONS.BERTH_FEE, referenceId: proof.proofNonce
         });
-        if (count !== 1) {
+        if (paid === null) {
           throw new BerthRefused(402, {
             error: 'Not enough credits for the berth fee; fee_credits is its price.',
             code: 'insufficient_credits',

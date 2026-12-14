@@ -3,9 +3,22 @@ import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { anonymous } from 'better-auth/plugins/anonymous';
 import { ACCOUNT_STARTING_CREDITS } from '../config/auth.js';
+import { CREDIT_REASONS, openingLedger } from './credits.js';
 
 /** Better Auth's base URL for a public service base URL: the service's `/auth` routes sit under it. */
 export const authBaseUrl = (publicBaseUrl) => `${publicBaseUrl.replace(/\/+$/, '')}/auth`;
+
+// A player Better Auth creates with credits (the before hook below) gets its ledger row in the same statement.
+const withOpeningLedger = (prisma) => prisma.$extends({
+  query: {
+    player: {
+      create: ({ args, query }) => query({
+        ...args,
+        data: { ...args.data, creditLedger: openingLedger(args.data.credits, CREDIT_REASONS.ACCOUNT_GRANT) }
+      })
+    }
+  }
+});
 
 /**
  * Builds the Better Auth instance. Better Auth owns users, sessions, linked accounts and the
@@ -37,7 +50,7 @@ export function createAuth({ prisma, secret, baseURL, sessionTtlSeconds, onAccou
     baseURL: authBaseUrl(baseURL),
     secret,
     telemetry: { enabled: false },
-    database: prismaAdapter(prisma, { provider: 'postgresql' }),
+    database: prismaAdapter(withOpeningLedger(prisma), { provider: 'postgresql' }),
     advanced: {
       database: { generateId: () => randomUUID() }
     },

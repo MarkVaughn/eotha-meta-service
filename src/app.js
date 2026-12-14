@@ -8,6 +8,7 @@ import { errorHandler } from './lib/error-handler.js';
 import { stopOnSignals } from './lib/shutdown.js';
 import rateLimitPlugin from './plugins/rate-limit.js';
 import prismaPlugin from './plugins/prisma.js';
+import prunePlugin from './plugins/prune.js';
 import securityPlugin from './plugins/security.js';
 import claimKeyPlugin from './plugins/claim-key.js';
 import intelPlugin from './plugins/intel.js';
@@ -60,6 +61,7 @@ await fastify.register(cors, {
 // After CORS, so a browser can read a 429; before any route.
 await fastify.register(rateLimitPlugin, appRateLimitOptions);
 await fastify.register(prismaPlugin);
+await fastify.register(prunePlugin);
 await fastify.register(internalListenerPlugin);
 await fastify.register(securityPlugin);
 await fastify.register(claimKeyPlugin);

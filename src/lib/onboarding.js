@@ -15,6 +15,7 @@ import { boardingReasons, standbyCrewOf } from './crew.js';
 import { generateCandidate } from './crew-generator.js';
 import { unboughtUnits } from './ore-purchase.js';
 import { LEDGER_REASONS, adjustReputation } from './reputation.js';
+import { CREDIT_REASONS, changeCredits } from './credits.js';
 
 const STATUS = ONBOARDING_STATUS;
 
@@ -203,7 +204,7 @@ export async function advanceOnboarding(tx, playerId, ship, step, now = new Date
       granted.crewId = navigator.id;
     }
     if (reward.credits) {
-      await tx.player.update({ where: { id: playerId }, data: { credits: { increment: reward.credits } } });
+      await changeCredits(tx, playerId, reward.credits, { reason: CREDIT_REASONS.ONBOARDING_REWARD, referenceId: reward.claim });
       granted.credits = reward.credits;
     }
     if (reward.xp) {

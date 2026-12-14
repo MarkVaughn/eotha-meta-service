@@ -22,6 +22,7 @@ import { LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction,
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { recordOnboardingExpedition } from '../../lib/onboarding.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
 const int32 = { type: 'integer', minimum: -2_147_483_648, maximum: 2_147_483_647 };
@@ -278,11 +279,11 @@ export default async function expeditionRoutes(fastify) {
         const payout = deductCrewRevenueShare(payroll, ship.traits, claim.rewardCredits);
         // Guarded increment; throwing rolls the whole settlement back, so the claim stays redeemable once the
         // balance allows.
-        const { count } = await tx.player.updateMany({
-          where: { id: playerId, credits: { lte: MAX_REWARD_CREDITS - payout.netCredits } },
-          data: { credits: { increment: payout.netCredits } }
+        const credited = await changeCredits(tx, playerId, payout.netCredits, {
+          reason: CREDIT_REASONS.EXPEDITION, referenceId: nonceHex,
+          where: { credits: { lte: MAX_REWARD_CREDITS - payout.netCredits } }
         });
-        if (count !== 1) throw OVERFLOW;
+        if (credited === null) throw OVERFLOW;
 
         const captain = claim.captainXp > 0
           ? await awardCaptainXp(tx, ship.captain, claim.captainXp, { traits: ship.traits })

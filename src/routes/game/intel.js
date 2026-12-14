@@ -35,6 +35,7 @@ import {
   spendBudget,
   visibleAt
 } from '../../lib/intel.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 
@@ -271,8 +272,8 @@ export default async function intelRoutes(fastify) {
       }
 
       if (cost > 0) {
-        const { count } = await tx.player.updateMany({ where: { id: playerId, credits: { gte: cost } }, data: { credits: { decrement: cost } } });
-        if (count !== 1) {
+        const paid = await changeCredits(tx, playerId, -cost, { reason: CREDIT_REASONS.INTEL, referenceId: intelId });
+        if (paid === null) {
           const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
           return fail(402, { error: `Insufficient credits: this intel costs ${cost}, balance is ${player?.credits ?? 0}.`, code: 'insufficient_credits', cost_credits: cost, credits: player?.credits ?? 0 });
         }

@@ -138,6 +138,9 @@ describe('dev login seeds the dev pilots', () => {
   test('Pilot-1 keeps the plain dev-login start', async () => {
     const body = await devLogin('Pilot-1-NY');
     const { player, standings } = await stored('Pilot-1-NY');
+    // Its one grant is on record, however often it has logged in.
+    const ledger = await server.prisma.creditLedger.findMany({ where: { playerId: player.id } });
+    assert.deepEqual(ledger.map((row) => [row.reason, row.amount]), [['DEV_GRANT', player.credits]]);
     assert.equal(player.devSeededAt, null);
     assert.deepEqual(standings, {});
     assert.equal(body.player.ship.ship_attributes.hull_tier, 1);

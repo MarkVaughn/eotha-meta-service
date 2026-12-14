@@ -92,6 +92,7 @@ model Player {
   refineJobs   RefineJob[]
   cargoLosses  CargoLossLedger[]
   patrolFines  PatrolFineLedger[]
+  creditLedger CreditLedger[]
   planetCharts PlanetChart[]
   systemCharts SystemChart[]
   authSessions AuthSession[]
@@ -472,6 +473,22 @@ model MiningViolation {
   createdAt        DateTime @default(now())
 
   @@unique([playerId, nonce])
+}
+
+// Append-only record of every credit balance change, written in the transaction that makes it (src/lib/credits.js):
+// `amount` is signed, `balanceAfter` the balance it left, `reason` one of CREDIT_REASONS and `referenceId` what that
+// reason names. `id` orders a pilot's rows as the balance changed.
+model CreditLedger {
+  id           BigInt   @id @default(autoincrement())
+  playerId     String   @db.Uuid
+  player       Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  amount       Int
+  balanceAfter Int
+  reason       String
+  referenceId  String?
+  createdAt    DateTime @default(now())
+
+  @@index([playerId, id])
 }
 
 // Append-only audit of every standing change (src/lib/reputation.js). `factionId` is the faction the

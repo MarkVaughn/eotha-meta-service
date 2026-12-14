@@ -20,6 +20,7 @@ import { registerGoogleRoutes } from './google.js';
 import {
   registerSchema, loginSchema, devLoginSchema, guestSchema, refreshSchema, logoutSchema, linkEmailSchema
 } from './schema.js';
+import { CREDIT_REASONS, changeCredits, openingLedger } from '../../lib/credits.js';
 
 const DEV_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
@@ -101,6 +102,7 @@ export default async function authRoutes(fastify, opts) {
             passwordHash,
             callsign,
             credits: ACCOUNT_STARTING_CREDITS,
+            creditLedger: openingLedger(ACCOUNT_STARTING_CREDITS, CREDIT_REASONS.ACCOUNT_GRANT),
             accountCreditsGrantedAt: new Date(),
             harbor: {
               create: {
@@ -269,21 +271,22 @@ export default async function authRoutes(fastify, opts) {
             passwordHash: UNUSABLE_PASSWORD_HASH,
             callsign,
             credits: DEV_STARTING_CREDITS,
+            creditLedger: openingLedger(DEV_STARTING_CREDITS, CREDIT_REASONS.DEV_GRANT),
             devCreditsGrantedAt: now,
             harbor: { create: harbor }
           },
           include: { harbor: true }
         });
-        await tx.player.updateMany({
+        await changeCredits(tx, pilot.id, DEV_STARTING_CREDITS, {
+          reason: CREDIT_REASONS.DEV_GRANT,
           where: {
-            id: pilot.id,
             email: { endsWith: `@${DEV_LOGIN_EMAIL_DOMAIN}` },
             isAnonymous: false,
             devCreditsGrantedAt: null,
             credits: 0,
             spaceships: { none: { components: { some: { tier: { gt: 1 } } } } }
           },
-          data: { credits: { increment: DEV_STARTING_CREDITS }, devCreditsGrantedAt: now }
+          data: { devCreditsGrantedAt: now }
         });
         // Pilot-2 to Pilot-5 of the dev client start outfitted and with set standings (DEV_SEED_PILOTS), once.
         await applyDevSeed(tx, pilot, now);

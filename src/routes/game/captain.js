@@ -7,6 +7,7 @@ import { recordCrewDock } from '../../lib/crew-docking.js';
 import { innStayCredits, nextStayAtMs, restCrew } from '../../lib/inn.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { quirkCredits } from '../../config/pilot-quirks.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400. `stationId`, when sent, is the dock
@@ -139,8 +140,8 @@ export default async function captainRoutes(fastify) {
       const { ship, docking } = await recordCrewDock(tx, locked, dockedReceipt);
       const nextRestAtMs = await nextStayAtMs(tx, ship, dockedReceipt);
       if (nextRestAtMs > nowMs) throw new StayRefused({ code: 'rest_cooldown', next_rest_at_ms: nextRestAtMs, retry_after_ms: nextRestAtMs - nowMs });
-      const paid = await tx.player.updateMany({ where: { id: playerId, credits: { gte: costCredits } }, data: { credits: { decrement: costCredits } } });
-      if (paid.count !== 1) throw new StayRefused({ code: 'insufficient_credits', cost_credits: costCredits, credits: heldCredits });
+      const paid = await changeCredits(tx, playerId, -costCredits, { reason: CREDIT_REASONS.INN_STAY, referenceId: dockedReceipt.dockedEntityId });
+      if (paid === null) throw new StayRefused({ code: 'insufficient_credits', cost_credits: costCredits, credits: heldCredits });
       const rested = await restCrew(tx, ship, dockedReceipt, nowMs);
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
       return { ...rested, docking, credits, nowMs, costCredits };

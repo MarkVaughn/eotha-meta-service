@@ -73,6 +73,7 @@ import {
 import { LEDGER_REASONS, adjustReputation, factionsClaim } from './reputation.js';
 import { SETTLEMENT_TRANSACTION } from '../config/database.js';
 import { quirkCredits } from '../config/pilot-quirks.js';
+import { CREDIT_REASONS, changeCredits } from './credits.js';
 
 export const COMBAT_OUTCOME_DOMAIN = Buffer.from('EOTHA_COMBAT_OUTCOME_V1', 'ascii'); // 23 bytes
 
@@ -565,11 +566,11 @@ const NONCE_CONFLICT = refusal(409, 'This claim\'s nonce already settled another
 
 // Inside `tx`, holding the pilot's lock: adds `amount` to the balance, never past what the balance column holds. A
 // fight's pay cannot be refused (a defeat must settle), so a payout beyond the cap is cut to it.
-async function creditCapped(tx, playerId, amount) {
+async function creditCapped(tx, playerId, amount, entry) {
   if (amount <= 0) return 0;
   const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
   const after = Math.min(MAX_REWARD_CREDITS, credits + amount);
-  await tx.player.update({ where: { id: playerId }, data: { credits: after } });
+  await changeCredits(tx, playerId, after - credits, entry);
   return after - credits;
 }
 
@@ -650,11 +651,9 @@ export async function applyDefeatOutcome(tx, { playerId, ship, claim, nowMs }) {
   const settledLate = isLateDefeatSettlement(claim, nowMs);
   let towed = false;
   if (!settledLate) {
-    const { count } = await tx.player.updateMany({
-      where: { id: playerId, credits: { gte: claim.penaltyCredits } },
-      data: { credits: { decrement: claim.penaltyCredits } }
-    });
-    towed = count === 1;
+    towed = await changeCredits(tx, playerId, -claim.penaltyCredits, {
+      reason: CREDIT_REASONS.COMBAT_TOW_FEE, referenceId: claim.combatId.toString('hex')
+    }) !== null;
   }
   const storedStartMs = ship.enginesOfflineStartedAt?.getTime() ?? null;
   if (storedStartMs === null || storedStartMs <= startedAtMs) {
@@ -779,7 +778,8 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   const payroll = await payrollCrewOf(tx, playerId, ship);
   const rewardCredits = quirkCredits(claim.rewardCredits, ship.traits, 'combatPayoutMult');
   const payout = deductCrewRevenueShare(payroll, ship.traits, rewardCredits);
-  const netCredits = await creditCapped(tx, playerId, payout.netCredits);
+  const combatId = claim.combatId.toString('hex');
+  const netCredits = await creditCapped(tx, playerId, payout.netCredits, { reason: CREDIT_REASONS.COMBAT_PAY, referenceId: combatId });
 
   const captain = claim.captainXp > 0
     ? await awardCaptainXp(tx, ship.captain, claim.captainXp, { traits: ship.traits })
@@ -813,11 +813,15 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   // Any other outcome's penalty_credits (a fine, a parley buyout) is taken up to the balance, never beyond it.
   const penaltyCreditsCharged = defeat
     ? defeat.towFeeCredits
-    : (claim.penaltyCredits > 0 ? await takeCredits(tx, playerId, claim.penaltyCredits) : 0);
+    : (claim.penaltyCredits > 0
+      ? await takeCredits(tx, playerId, claim.penaltyCredits, { reason: CREDIT_REASONS.COMBAT_PENALTY, referenceId: combatId })
+      : 0);
   // A defeat's fine (fine_credits, 1.36.0) comes after the tow decision, out of whatever balance is left, towed or not
   // and settled late or not; never beyond the balance, so never a debt. combatClaimProblem refuses one on any other
   // outcome.
-  const fineCreditsCharged = defeat && claim.fineCredits > 0 ? await takeCredits(tx, playerId, claim.fineCredits) : 0;
+  const fineCreditsCharged = defeat && claim.fineCredits > 0
+    ? await takeCredits(tx, playerId, claim.fineCredits, { reason: CREDIT_REASONS.COMBAT_FINE, referenceId: combatId })
+    : 0;
 
   const reactions = await applyMoraleReactions(tx, ship, claim);
 
@@ -835,7 +839,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   );
 
   return {
-    combatId: claim.combatId.toString('hex'),
+    combatId,
     nonce: claim.nonce.toString('hex'),
     outcome: COMBAT_OUTCOME_NAMES[claim.outcome],
     completedAtMs: claim.completedAtMs,

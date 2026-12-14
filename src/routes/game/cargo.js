@@ -28,6 +28,7 @@ import { runningMiningPermit } from '../../lib/mining-permits.js';
 import { boughtLot, orePriceCredits, recordBoughtOre, withholdBoughtOre } from '../../lib/ore-purchase.js';
 import { mergeLots } from '../../lib/refine.js';
 import { factionsClaim } from '../../lib/reputation.js';
+import { CREDIT_REASONS, changeCredits, nonceRef } from '../../lib/credits.js';
 
 const manifestSchema = {
   body: { type: 'object', required: ['manifest'], properties: { manifest: cargoManifestSchema } }
@@ -187,11 +188,11 @@ export default async function cargoRoutes(fastify) {
           // The Quartermaster's and pilot quirk's bonus is paid on top of the proceeds, so the crew share it too.
           bonusCredits = oreSaleBonusCredits(ship.crew, proceeds, ship.traits);
           split = deductCrewRevenueShare(payroll, ship.traits, proceeds + bonusCredits, { deferred: deferCrewPay });
-          const { count } = await tx.player.updateMany({
-            where: { id: playerId, credits: { lte: MAX_REWARD_CREDITS - split.netCredits } },
-            data: { credits: { increment: split.netCredits } }
+          const credited = await changeCredits(tx, playerId, split.netCredits, {
+            reason: CREDIT_REASONS.CARGO_SALE, referenceId: nonce.toString('hex'),
+            where: { credits: { lte: MAX_REWARD_CREDITS - split.netCredits } }
           });
-          if (count !== 1) throw OVERFLOW;
+          if (credited === null) throw OVERFLOW;
           // Domestic ore earns the governing faction's standing (one point per 50 units), once per sale.
           const earningMilli = await withholdBoughtOre(tx, playerId, domestic.legal);
           if (earningMilli > 0) {
@@ -291,12 +292,11 @@ export default async function cargoRoutes(fastify) {
       if (lots.length > CARGO_MAX_LOTS || usedM3(lots) > attributes.cargo_capacity_m3) {
         return { refusal: [409, { error: 'The hold has no room for that much ore.', code: 'cargo_hold_full' }] };
       }
-      const { count } = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: costCredits } },
-        data: { credits: { decrement: costCredits } }
+      const paid = await changeCredits(tx, playerId, -costCredits, {
+        reason: CREDIT_REASONS.ORE_PURCHASE, referenceId: nonceRef(dockedReceipt.nonce)
       });
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-      if (count !== 1) {
+      if (paid === null) {
         return { refusal: [402, { error: 'Not enough credits for that ore.', code: 'ore_unaffordable', cost_credits: costCredits, credits }] };
       }
       await recordBoughtOre(tx, playerId, bought);
@@ -336,11 +336,10 @@ export default async function cargoRoutes(fastify) {
         return { refusal: { error: 'The hold has no ore from this system awaiting export clearance.', code: 'nothing_to_clear' } };
       }
       if (plan.tollCredits > 0) {
-        const { count } = await tx.player.updateMany({
-          where: { id: playerId, credits: { gte: plan.tollCredits } },
-          data: { credits: { decrement: plan.tollCredits } }
+        const paid = await changeCredits(tx, playerId, -plan.tollCredits, {
+          reason: CREDIT_REASONS.EXPORT_TOLL, referenceId: nonceRef(dockedReceipt.nonce)
         });
-        if (count !== 1) {
+        if (paid === null) {
           const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
           return { refusal: { error: 'Not enough credits for the export toll.', code: 'toll_unaffordable', toll_credits: plan.tollCredits, credits } };
         }

@@ -32,6 +32,7 @@ import { landerStockRefusal, stationServices, upgradeStockRefusal } from '../../
 import { standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { quirkSum } from '../../config/pilot-quirks.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400.
@@ -266,11 +267,8 @@ export default async function shipRoutes(fastify, opts) {
         discount: discount + quirkSum(ship.traits, 'outfitDiscount'),
         hostileMult
       }).price;
-      const { count } = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: cost } },
-        data: { credits: { decrement: cost } }
-      });
-      if (count !== 1) {
+      const paid = await changeCredits(tx, playerId, -cost, { reason: CREDIT_REASONS.OUTFIT, referenceId: componentType });
+      if (paid === null) {
         const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
         if (!player) return fail(404, 'Player not found.');
         return fail(402, `Insufficient credits: upgrade costs ${cost}, balance is ${player.credits}.`, {
@@ -327,11 +325,8 @@ export default async function shipRoutes(fastify, opts) {
       const repaired = damaged.map((c) => ({ type: c.type, healthBefore: c.healthPct, cost: repairQuote(c.type, c.tier, c.healthPct, ship.traits).repairCost }));
       const cost = repaired.reduce((sum, r) => sum + r.cost, 0);
 
-      const { count } = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: cost } },
-        data: { credits: { decrement: cost } }
-      });
-      if (count !== 1) {
+      const paid = await changeCredits(tx, playerId, -cost, { reason: CREDIT_REASONS.REPAIR, referenceId: ship.id });
+      if (paid === null) {
         const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
         if (!player) return fail(404, 'Player not found.');
         return fail(402, `Insufficient credits: repairs cost ${cost}, balance is ${player.credits}.`, { cost, credits: player.credits });

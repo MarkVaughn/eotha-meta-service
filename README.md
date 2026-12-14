@@ -46,6 +46,7 @@ eotha-meta-service/
 │   │   ├── crew-placement.js   # Which room of a docked station each hiring-board class stands in, the crowding cap and placement contexts
 │   │   ├── cargo.js            # Cargo lease rules (lot limit), base ore prices and liquid storage
 │   │   ├── database.js         # Pool size, per-pilot request cap and transaction time limits
+│   │   ├── retention.js        # How long the daily prune keeps each table's rows
 │   │   ├── dev.js              # Development-login starting credits
 │   │   ├── refine.js           # Refining rules: regolith metals, output purities, fee and time per m3
 │   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew, the guild shipyard berth fee, its permit's hour, renew window and skew
@@ -69,6 +70,8 @@ eotha-meta-service/
 │   │   ├── cargo.js            # Verifies signed cargo manifests and sale records; the cargo fencing rule
 │   │   ├── cargo-loss.js       # Verifies the engine's signed cargo loss claims (EOTHA_CARGO_LOSS_V1) and settles each once
 │   │   ├── claim-key.js        # Loads the public key engine-signed claims verify against
+│   │   ├── credits.js          # The one way a balance changes: the guarded update and its CreditLedger row
+│   │   ├── prune.js            # Deletes rows past their retention
 │   │   ├── combat-orders.js    # The session token's combat claims: crew orders, crew pool, aggregates, the engines-offline countdown
 │   │   ├── combat-settlement.js # Verifies the engine's signed combat outcome claims (EOTHA_COMBAT_OUTCOME_V1) and settles each once
 │   │   ├── crew-board-clock.js # The time the crew board's window is read at (tests pin it)
@@ -110,6 +113,7 @@ eotha-meta-service/
 │   │   ├── intel.js            # Decorates the voucher signing key
 │   │   ├── internal-listener.js # The separate listener for /internal/* (INTERNAL_PORT)
 │   │   ├── prisma.js           # Prisma client lifecycle plugin (node-postgres driver adapter)
+│   │   ├── prune.js            # Runs the daily prune in a listening server
 │   │   └── security.js         # JWT plugin (Ed25519 / EdDSA), JWKS, key derivation
 │   ├── routes/
 │   │   ├── jwks.js             # GET /.well-known/jwks.json
@@ -308,6 +312,26 @@ The image has no private key: the workflow builds with `GENERATE_KEYS=0` (a plai
 docker run --rm -e DATABASE_URL ghcr.io/markvaughn/eotha-meta-service:<tag> pnpm exec prisma migrate deploy
 ```
 The build fails if the generated Prisma Client (with its WebAssembly query compiler) or the Prisma schema engine for the platform (`linux-arm64-openssl-3.0.x` on arm64), which `migrate deploy` runs, is missing.
+
+### Credit ledger
+Every change to `Player.credits` appends a `CreditLedger` row in the same transaction: the signed `amount`, `balanceAfter`, a `reason` (`CREDIT_REASONS` in `src/lib/credits.js`, which says what each one's `referenceId` holds) and `createdAt`. A change goes through `changeCredits`, or `openingLedger` for a pilot created with a balance; a test scans `src` for balance writes made any other way. A pilot's rows are in order of `id`. The migration that adds the table gives every existing non-zero balance one `OPENING_BALANCE` row. A balance changed directly in the database, or by an older release still running against it, has no row, which shows as a gap between one row's `balanceAfter` and the next.
+
+### Record retention
+A server that is listening deletes old rows a minute after it starts and then once a day, in batches (`src/lib/prune.js`; periods in `src/config/retention.js`). Nothing needs to be configured or scheduled outside the service.
+
+| Table | Deleted |
+| --- | --- |
+| `CreditLedger` | after 365 days; a pilot's newest row is always kept |
+| `ReputationLedger` | after 365 days |
+| `AuthorityProjection` | after 30 days; the pilot's latest revision is kept |
+| `CargoLease` | 180 days after a newer lease replaced it; the current lease is kept |
+| `UndockRecord`, `MiningPermitRedemption`, `BerthPermitRedemption` | after 30 days, long after their receipts stop being fresh |
+| `PlayerIntelBudget` | 7 days after its hour |
+| `PlayerMissionUnlock` | 30 days after it expired, if never accepted |
+| `auth_session`, `RefreshToken` | 7 days after expiry |
+| `auth_verification` | 1 day after expiry |
+
+No other table is pruned. In particular, the once-only records keyed by a signed claim's nonce, a mission or a site (`CompletedMission`, `AbandonedMission`, `CargoSale`, `NpcSettlement`, `CombatLedger` and the like) are kept, and so are `BoughtOre`'s tallies and `BerthPermit`, which covers a ship for as long as it stays docked.
 
 ---
 
