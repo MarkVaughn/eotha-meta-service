@@ -30,6 +30,7 @@ model Player {
   // Whether other pilots may hail this one (the `player_hails` token claim). Set by POST /game/settings/player-hails.
   playerHails   Boolean      @default(true)
   onboarding    PlayerOnboarding?
+  boughtOre     BoughtOre[]
   emailVerified Boolean      @default(false)
   image        String?
   // True until the guest links a real account; email is then a placeholder.
@@ -712,6 +713,18 @@ model PatrolFineLedger {
   createdAt         DateTime @default(now())
 
   @@unique([pilotId, nonce])
+}
+
+// The ore a pilot has bought at destitute docks (POST /game/cargo/buy), per resource type. It counts toward no
+// onboarding mission and no domestic-sale reputation (src/lib/ore-purchase.js).
+model BoughtOre {
+  playerId      String @db.Uuid
+  player        Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  resourceType  String
+  unitsMilli    BigInt // everything ever bought
+  withheldMilli BigInt @default(0) // of it, already left out of domestic-sale reputation
+
+  @@id([playerId, resourceType])
 }
 
 // A credited sale. The engine's nonce is unique, so a replay answers with the first result.

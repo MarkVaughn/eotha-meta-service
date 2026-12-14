@@ -18,7 +18,6 @@ import { SETTLEMENT } from '../../config/crew-morale.js';
 import { amnestyFee } from '../../config/regulation.js';
 import { deductCrewRevenueShare, oreSaleBonusCredits, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
-import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedCargoRefusal, releaseHold } from '../../lib/docked-cargo.js';
 import { MAX_ORE_OFFERS, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
@@ -26,7 +25,7 @@ import { recordCrewDock } from '../../lib/crew-docking.js';
 import { awardDomesticOre, domesticOre, needsStationProof } from '../../lib/domestic-sale.js';
 import { planExportClearance } from '../../lib/export-toll.js';
 import { runningMiningPermit } from '../../lib/mining-permits.js';
-import { boughtLot, orePriceCredits } from '../../lib/ore-purchase.js';
+import { boughtLot, orePriceCredits, recordBoughtOre, withholdBoughtOre } from '../../lib/ore-purchase.js';
 import { mergeLots } from '../../lib/refine.js';
 import { factionsClaim } from '../../lib/reputation.js';
 
@@ -194,8 +193,9 @@ export default async function cargoRoutes(fastify) {
           });
           if (count !== 1) throw OVERFLOW;
           // Domestic ore earns the governing faction's standing (one point per 50 units), once per sale.
-          if (domestic.reputationMilli > 0) {
-            domesticReputation = await awardDomesticOre(tx, playerId, station.factionId, domestic.reputationMilli, ship.factions[station.factionId]);
+          const earningMilli = await withholdBoughtOre(tx, playerId, domestic.legal);
+          if (earningMilli > 0) {
+            domesticReputation = await awardDomesticOre(tx, playerId, station.factionId, earningMilli, ship.factions[station.factionId]);
           }
           await tx.cargoSale.create({
             data: {
@@ -299,6 +299,7 @@ export default async function cargoRoutes(fastify) {
       if (count !== 1) {
         return { refusal: [402, { error: 'Not enough credits for that ore.', code: 'ore_unaffordable', cost_credits: costCredits, credits }] };
       }
+      await recordBoughtOre(tx, playerId, bought);
       return { purchase: { ...bought, cost_credits: costCredits }, credits, ...await releaseHold(fastify, tx, request, ship, previous, lots) };
     });
     if (outcome.refusal) return reply.code(outcome.refusal[0]).send(outcome.refusal[1]);
@@ -316,14 +317,10 @@ export default async function cargoRoutes(fastify) {
   fastify.post('/cargo/clear-export', { schema: clearExportSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const { dockedReceipt } = request.body;
-    if (!dockedReceipt) {
-      return reply.code(403).send({ error: 'Clearing an export requires a current docked receipt from the engine.', code: 'docked_receipt_required' });
-    }
-    const nowMs = Date.now();
-    const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs, log: request.log });
-    if (refused) return reply.code(403).send(refused);
-    const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
-    if (gated) return reply.code(gated[0]).send(gated[1]);
+    const refused = await dockedCargoRefusal(fastify, request, {
+      missing: 'Clearing an export requires a current docked receipt from the engine.', nowMs: Date.now()
+    });
+    if (refused) return reply.code(refused[0]).send(refused[1]);
     const { systemH3, controllingFactionId: factionId } = dockedReceipt;
     if (!factionId) {
       return reply.code(409).send({ error: 'This station is in an independent system, which levies no export toll.', code: 'export_not_regulated' });
@@ -348,18 +345,12 @@ export default async function cargoRoutes(fastify) {
           return { refusal: { error: 'Not enough credits for the export toll.', code: 'toll_unaffordable', toll_credits: plan.tollCredits, credits } };
         }
       }
-      const lease = await tx.cargoLease.create({
-        data: { id: randomUUID(), playerId, generation: previous.generation + 1, lots: plan.lots }
-      });
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-      // Signed inside the transaction: if building the answer fails, the toll and the new lease roll back with it.
-      const { ship_attributes: shipAttributes } = toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
-      const token = await reissueToken(fastify, request, shipAttributes, ship.factions, { cargo: { lease_id: lease.id, lots: lease.lots } }, tx);
-      return { plan, lease, credits, token };
+      return { plan, credits, ...await releaseHold(fastify, tx, request, ship, previous, plan.lots) };
     });
     if (outcome.refusal) return reply.code(outcome.refusal.code === 'toll_unaffordable' ? 402 : 409).send(outcome.refusal);
 
-    const { plan, lease, credits, token } = outcome;
+    const { plan, credits, cargo, token } = outcome;
     return {
       success: true,
       system_h3: systemH3,
@@ -369,7 +360,7 @@ export default async function cargoRoutes(fastify) {
       toll_bp: plan.tollBp,
       toll_credits: plan.tollCredits,
       credits,
-      cargo: holdView(lease),
+      cargo,
       token
     };
   });

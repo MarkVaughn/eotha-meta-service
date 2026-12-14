@@ -122,6 +122,45 @@ describe('POST /game/cargo/buy', () => {
     assert.equal(await credits(pilot), 752);
   });
 
+  test('bought ore, refined or not, counts toward neither the starter missions nor domestic reputation', async () => {
+    const pilot = await newPilot('OreTrader');
+    await setCredits(pilot, 1000);
+    const dock = { dockedEntityId: randomUUID(), controllingFactionId: 'alpha' };
+    const ferrite = { ...IRON, resourceType: 'FERRITE' };
+    const { cargo } = json(await buy(pilot, destitute(pilot, { ...dock, oreOffers: [ferrite] }), 20_000));
+    await app.prisma.playerOnboarding.create({
+      data: { playerId: pilot.id, status: 'M1_ACTIVE', startedAt: new Date(Date.now() - 1000) }
+    });
+    const sessionId = randomUUID();
+    const sell = async (seq, unitsMilli) => {
+      const fields = {
+        pilotId: pilot.id, stationId: dock.dockedEntityId,
+        items: [{
+          resourceType: 'FERRITE', unitsMilli, grade: 1, purityBp: 9700,
+          originSystemH3: SYSTEM, originFactionId: 'alpha', customsStatus: 'DOMESTIC_OR_FREE'
+        }],
+        totalCredits: 100, soldAtMs: Date.now(), nonce: randomBytes(16).toString('base64'),
+        leaseId: cargo.lease_id, sessionId, seq, remaining: []
+      };
+      const saleRecord = { ...fields, signature: sign(null, canonicalSaleRecordPayload(fields), rtseKey).toString('base64') };
+      const res = await call(pilot, 'POST', '/game/cargo/sell', { saleRecord, dockedReceipt: destitute(pilot, dock) });
+      assert.equal(res.statusCode, 200, res.body);
+      return json(res);
+    };
+    const advance = async (step) => (await call(pilot, 'POST', '/game/onboarding/advance', { step })).statusCode;
+
+    assert.equal((await sell(1, 11_640)).domesticReputation, undefined);
+    assert.equal(await advance('M1'), 409);
+    await app.prisma.playerOnboarding.update({ where: { playerId: pilot.id }, data: { status: 'M2_ACTIVE' } });
+    assert.equal(await advance('M2'), 409);
+
+    // 58.36 m3 mined, less the 8.36 m3 of bought ore not yet left out, is the 50 m3 one point takes.
+    assert.equal((await sell(2, 58_360)).domesticReputation, 1);
+    assert.equal(await advance('M2'), 200);
+    await app.prisma.playerOnboarding.update({ where: { playerId: pilot.id }, data: { status: 'M1_ACTIVE' } });
+    assert.equal(await advance('M1'), 200);
+  });
+
   test('refuses what the engine did not offer, more than it offers or than the pilot can pay, changing nothing', async () => {
     const pilot = await newPilot('OreRefused');
     await setCredits(pilot, 100);
