@@ -11,6 +11,20 @@ const envSchema = z.object({
   // Directory holding the shared Ed25519 keypair (private.pem, public.pem).
   KEYS_DIR: z.string().default('keys'),
   HOST: z.string().default('0.0.0.0'),
+  // A second listener for the engine's control plane (/internal/...). Set, the public port stops serving those routes
+  // and this one serves nothing else (plus /health and /ready). Unset, they stay on the public port.
+  INTERNAL_PORT: optionalString(z.coerce.number().int().min(1).max(65535)),
+  // Address the internal listener binds to. Unset: HOST.
+  INTERNAL_HOST: optionalString(z.string().min(1)),
+  // Puts `aud` (this service and the engine) in session tokens. Off by default: turn it on only once every engine
+  // expects its audience, because one that expects none refuses a token that has one.
+  SESSION_TOKEN_AUDIENCE_ENABLED: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false', '1', '0']).default('false')).transform((value) => value === 'true' || value === '1'),
+  // More login public keys (PEM files, comma separated) to publish in the key set and accept beside KEYS_DIR/public.pem:
+  // the next key before it signs, or the last one until its tokens have expired.
+  LOGIN_PUBLIC_KEY_FILES: optionalString(z.string().min(1)),
+  // Ed25519 private key (PEM file) for enforcement projections and ship resume state, under ENFORCEMENT_ISSUER_KEY_ID.
+  // Unset: the login key, KEYS_DIR/private.pem.
+  ENFORCEMENT_PRIVATE_KEY_FILE: optionalString(z.string().min(1)),
   // Peers whose X-Forwarded-For names the client: comma-separated addresses, CIDR ranges or `loopback`, `linklocal`,
   // `uniquelocal`. The default is any private-network peer, which is where the demo's Caddy and a cluster's ingress
   // connect from.
@@ -84,6 +98,9 @@ const envSchema = z.object({
   })),
   DATABASE_URL: z.string().default('postgresql://postgres:postgres@localhost:5432/eotha_meta?schema=public')
 }).superRefine((value, ctx) => {
+  if (value.INTERNAL_PORT === value.PORT) {
+    ctx.addIssue({ code: 'custom', path: ['INTERNAL_PORT'], message: 'INTERNAL_PORT must differ from PORT' });
+  }
   if (Boolean(value.GOOGLE_CLIENT_ID) !== Boolean(value.GOOGLE_CLIENT_SECRET)) {
     ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together' });
   }

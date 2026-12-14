@@ -110,7 +110,7 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // pool connection while the first is held.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}, db = fastify.prisma) {
   const {
-    iat, iss, cargo, active_mission, ship_id, combat, engines_offline_until_ms, engines_offline_started_at_ms, ...carried
+    iat, iss, aud, cargo, active_mission, ship_id, combat, engines_offline_until_ms, engines_offline_started_at_ms, ...carried
   } = request.user;
   const claims = Object.fromEntries(Object.entries(carried).filter(([key]) => !IDENTITY_CLAIM_KEYS.includes(key)));
   const mission = await activeMissionClaim(db, request.user.sub);

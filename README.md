@@ -8,7 +8,7 @@ The **Eotha Meta-Game Service** (`eotha-meta-service`) is the core orchestration
 - **Better Auth identity layer**: [Better Auth](https://better-auth.com) owns users, sessions, linked accounts and the anonymous-guest flow inside this Fastify app and database. Its `user` is the existing `Player` model, so the player id stays the one stable identity across guest, email and Google (Apple later) accounts. See [Authentication model](#authentication-model).
 - **Dev Login (`GET /auth/dev-login`)**: Development-only (`NODE_ENV=development`; not routed otherwise). Creates or reuses a persisted pilot with the given callsign and mints the same Ed25519 token a normal login would, for rapid CLI and integration testing. A pilot created by dev login (and an existing dev pilot that has never been granted, holds 0 credits and has no upgraded components) receives `DEV_STARTING_CREDITS` (default 20,000) exactly once, recorded in `Player.devCreditsGrantedAt`, so ship upgrades can be bought; later logins never add more, and guests, linked and registered accounts never get it (they have their own `ACCOUNT_STARTING_CREDITS`, see [Starting credits](#starting-credits)). The first dev login of `Pilot-2-Hamburg` to `Pilot-5-Sydney` also outfits the active ship and sets faction standings once (recorded in `Player.devSeededAt`, ledger reason `DEV_SEED`); `Pilot-1-NY` and other callsigns keep the plain start. The per-callsign tiers and standings are in `DEV_SEED_PILOTS` (`src/config/dev.js`).
 - **`NODE_ENV`**: Defaults to `production` when unset. `pnpm run dev` and `.env.example` set it to `development`, the only value that enables `/auth/dev-login`. For what `production` turns off, see [Running the demo with `NODE_ENV=production`](#running-the-demo-with-node_envproduction).
-- **Fail-Closed Signing Keys**: The service refuses to start if `keys/private.pem` or `keys/public.pem` is missing (there is no fallback secret). `KEYS_DIR` overrides the `keys/` directory.
+- **Fail-Closed Signing Keys**: The service refuses to start if `keys/private.pem` or `keys/public.pem` is missing (there is no fallback secret). `KEYS_DIR` overrides the `keys/` directory. The key can be rotated; see [Service-to-service access](#service-to-service-access).
 - **Separate engine claim key**: Engine-signed claims are verified with a dedicated public key, `CLAIM_PUBLIC_KEY`, never with the login key in `keys/`. See [Engine claim key](#engine-claim-key).
 - **Password Hashing**: argon2id. Legacy unsalted SHA-256 hashes still verify and are upgraded to argon2id on the next successful login.
 - **Persisted cargo and ore sales**: Each pilot's hold is stored here and handed to the engine in a signed cargo lease; the engine's signed hold snapshots and sale records keep it current and turn a sale into real credits, each sale paid once. See [Cargo persistence and sales](#cargo-persistence-and-sales).
@@ -108,6 +108,7 @@ eotha-meta-service/
 │   │   ├── docked-gate.js      # Every /game and /ship route declares its docked class or the server does not start
 │   │   ├── identity.js         # Wires Better Auth and refresh tokens into Fastify
 │   │   ├── intel.js            # Decorates the voucher signing key
+│   │   ├── internal-listener.js # The separate listener for /internal/* (INTERNAL_PORT)
 │   │   ├── prisma.js           # Prisma client lifecycle plugin (node-postgres driver adapter)
 │   │   └── security.js         # JWT plugin (Ed25519 / EdDSA), JWKS, key derivation
 │   ├── routes/
@@ -183,6 +184,16 @@ HOST="0.0.0.0"
 # CLAIM_PUBLIC_KEY_FILE=  # alternatively a file holding that hex or a PEM public key
 # Fixed ws:// or wss:// URL of the RTSE gateway handed to clients (see "Gateway address")
 # GATEWAY_WS_URL=wss://gateway.example.com/session
+# A second listener for the engine's /internal/* routes, which the public port then stops serving (see
+# "Service-to-service access"); unset, they stay on PORT
+# INTERNAL_PORT=3001
+# INTERNAL_HOST=  # unset: HOST
+# Put aud in session tokens: only once every engine expects it (see "Service-to-service access")
+# SESSION_TOKEN_AUDIENCE_ENABLED=true
+# Further login public keys to publish and accept, PEM files, comma separated (key rotation)
+# LOGIN_PUBLIC_KEY_FILES=
+# Separate key for enforcement projections and ship resume state; unset, the login key signs them
+# ENFORCEMENT_PRIVATE_KEY_FILE=
 # Private RTSE control-plane auth (see "Trusted penalty delivery"): a random 32+ character development
 # credential, or comma-separated verified TLS client-certificate SHA-256 fingerprints in production
 # INTERNAL_RTSE_CREDENTIAL=
@@ -191,7 +202,8 @@ HOST="0.0.0.0"
 # and a won fight's war privateering with INTERNAL_RTSE_CREDENTIAL (see "Session response"); unset, new
 # players start with none and no fight earns privateering
 # RTSE_INTERNAL_URL=http://localhost:9090
-# Key id RTSE's enforcement-projection key ring associates with keys/public.pem
+# Key id RTSE's enforcement-projection key ring associates with keys/public.pem (or the public half of
+# ENFORCEMENT_PRIVATE_KEY_FILE)
 # ENFORCEMENT_ISSUER_KEY_ID=eotha-meta-service-v1
 # Station Intel (see "Station Intel"): the key that signs intel unlock vouchers, expedition crew manifests and
 # NPC settlement vouchers (see "NPC credit ransoms and merchant trade")
@@ -324,9 +336,30 @@ The build fails if the generated Prisma Client (with its WebAssembly query compi
 - `POST /auth/google/start`, `GET /auth/callback/google`, `POST /auth/google/exchange` (only when Google is configured)
   - Sign in with Google for a browser client; see [Sign in with Google](#sign-in-with-google).
 - `GET /.well-known/jwks.json`
-  - The Ed25519 public key as a JWK Set (`kid` is the RFC 7638 thumbprint, also set in every token header).
+  - The Ed25519 login public keys as a JWK Set (`kid` is the RFC 7638 thumbprint): first the signing key, whose `kid` is set in every token header, then any from `LOGIN_PUBLIC_KEY_FILES`.
 
 (attested) endpoints require `X-Attestation-Platform` (`play-integrity`, `app-attest` or `device-check`) and `X-Attestation-Token`; see [Device attestation](#device-attestation).
+
+### Service-to-service access
+
+**Internal listener.** With `INTERNAL_PORT` unset, the engine's `/internal/v1/rtse/*` routes are on the public port, and each edge must keep them private. Set it, and a second listener (`INTERNAL_HOST`, default `HOST`) serves those routes and `/health` and `/ready`, nothing else, while the public port answers `404` for them. The workload credential is required either way, and both listeners speak plain HTTP.
+
+**Session token claims.** Every token says `iss: "eotha.meta-service"` and `token_use: "session"`, and its header names the signing key (`kid`). This service requires a listed `kid`, that issuer and an expiry; a `token_use`, when present, must be `session` (tokens signed before the claim existed have none); and an `aud`, when present, must include `eotha.meta-service`. `aud` (`["eotha.meta-service", "eotha.rtse"]`) is added only with `SESSION_TOKEN_AUDIENCE_ENABLED`, off by default, because an engine that configures no expected audience refuses every token that has one.
+
+**Rotating the login key.** `LOGIN_PUBLIC_KEY_FILES` lists further public keys that are published and accepted beside `keys/public.pem`.
+1. Once, before the first rotation: if `BETTER_AUTH_SECRET` is unset, it is derived from the private key. Set it to the current derived value so that it survives the change: `node -e "const {hkdfSync}=require('node:crypto');const k=require('node:fs').readFileSync('keys/private.pem','utf8');console.log(Buffer.from(hkdfSync('sha256',k,'eotha-meta-service','better-auth-secret',32)).toString('hex'))"` (the output is a secret).
+2. List the next public key, restart, and give every verifier that key (the key set is cached for 5 minutes).
+3. Swap `private.pem` and `public.pem` to the next pair and list the old public key in its place.
+4. When the last token of the old key has expired (`ACCESS_TOKEN_TTL_SECONDS`; 24 hours for dev-login tokens), drop it from the list.
+
+Enforcement projections and ship resume state are signed with the same private key unless `ENFORCEMENT_PRIVATE_KEY_FILE` names another. The engine verifies them with its enforcement key ring, by `ENFORCEMENT_ISSUER_KEY_ID`, so before either key behind that signature changes, add the new public key to the ring under a new id, then change the id here together with the key.
+
+**What the engine and deployment change next.** Nothing below is needed for this service to keep working with them as they are.
+1. *Deployment, internal listener* (no engine code change): set `INTERNAL_PORT=3001` on the meta-service, expose that port on its Service for the engine only (a NetworkPolicy in the cluster; an unpublished port in compose), and in the same release point `RTSE_META_SERVICE_URL` (Helm `rtse.penaltyDelivery.metaServiceUrl`, `demo/docker-compose.yml`) at it. Probes and public traffic stay on `PORT`.
+2. *Engine, token checks*: require `iss` `eotha.meta-service`; set the expected audience to `eotha.rtse`, still accepting a token without `aud`; refuse a `token_use` other than `session`; and pick the verification key by the header's `kid` from a set of public keys (several PEM files, or `/.well-known/jwks.json`) instead of the single `JWT_PUBLIC_KEY_PATH`. Until it does, a login key change means swapping the engine's public key and restarting it at the same moment as this service.
+3. *Deployment, audience*: once every engine does that, set `SESSION_TOKEN_AUDIENCE_ENABLED=true`.
+4. *Later, both*: after the last token without them has expired, the engine requires `aud` and `token_use`, and this service requires `token_use`.
+5. *Still open, contracts first*: `ShipStateReport` carries no signature, so this service trusts the workload credential for a ship's position and dock. It needs a signature field in eotha-contracts, signed by the engine with its claim key, then verified here (accepting unsigned reports until every engine signs).
 
 ### Trusted penalty delivery (private)
 - `POST /internal/v1/rtse/penalty-events`
@@ -1178,7 +1211,7 @@ The session token's `active_lockouts` lists only stations, so a ban reaches the 
 **Better Auth's HTTP handler is not mounted.** Every sign-in goes through the routes above so the attestation check cannot be bypassed; they drive Better Auth in-process. Passwords are verified by `src/lib/password.js` against `Player.passwordHash`, so existing players, their argon2id hashes and the legacy SHA-256 upgrade-on-login keep working unchanged; Better Auth's `emailAndPassword` is not enabled. Better Auth's `jwt` plugin is not used either: it keeps its own generated keys, while the RTSE needs tokens signed by the shared keypair with the existing claims.
 
 **Tokens.**
-- *Access token*: an EdDSA JWT signed with `keys/private.pem` carrying exactly the claims the RTSE validates today (`sub`, `callsign`, `home_h3`, `ship_attributes`, `factions`, `iat`, `exp`, plus `ship_id`, the [identity claims](#identity-claims), optional `active_mission`, and `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` with `COMBAT_ENABLED`; see [Factions](#factions-1) for `factions`, [Faction missions (V2)](#faction-missions-v2) for `active_mission` and [Combat claims](#combat-claims) for the last three). `ship_id` is the id of the pilot's active ship, the one an `AwayCrewManifest` is bound to (see [Planetary expeditions](#planetary-expeditions-schema-claim-verifier-crew-manifest-and-settlement)): every sign-in creates the ship if the pilot has none, so every token carries it, and every token a route reissues reads it again. `ship_attributes.hull_tier` (integer 1 to 5) is the tier of the pilot's HULL component, so the engine reads the hull tier directly instead of deriving it from `max_hull_hp`; it is recomputed with the other attributes whenever the token is minted or reissued (including after `POST /ship/upgrade`), and guests stay at 1 because they cannot upgrade the hull. `ship_attributes.passengers_aboard` is the persisted passenger count, bounded by `passenger_capacity` (see [Passengers aboard](#passengers-aboard)). It is stateless and short-lived (`ACCESS_TOKEN_TTL_SECONDS`, default 15 minutes). Tokens retain a `kid` header, so the RTSE can keep pinning `keys/public.pem` or later fetch `/.well-known/jwks.json`. `POST /ship/upgrade` re-signs claims but keeps the original `exp`, so only a refresh extends a login. A token from `POST /game/cargo/lease` also carries a `cargo` claim (see [Cargo persistence and sales](#cargo-persistence-and-sales)); no other token does.
+- *Access token*: an EdDSA JWT signed with `keys/private.pem` carrying the claims the RTSE validates today (`sub`, `callsign`, `home_h3`, `ship_attributes`, `factions`, `iat`, `exp`), `iss` and `token_use` (see [Service-to-service access](#service-to-service-access)), plus `ship_id`, the [identity claims](#identity-claims), optional `active_mission`, and `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` with `COMBAT_ENABLED`; see [Factions](#factions-1) for `factions`, [Faction missions (V2)](#faction-missions-v2) for `active_mission` and [Combat claims](#combat-claims) for the last three). `ship_id` is the id of the pilot's active ship, the one an `AwayCrewManifest` is bound to (see [Planetary expeditions](#planetary-expeditions-schema-claim-verifier-crew-manifest-and-settlement)): every sign-in creates the ship if the pilot has none, so every token carries it, and every token a route reissues reads it again. `ship_attributes.hull_tier` (integer 1 to 5) is the tier of the pilot's HULL component, so the engine reads the hull tier directly instead of deriving it from `max_hull_hp`; it is recomputed with the other attributes whenever the token is minted or reissued (including after `POST /ship/upgrade`), and guests stay at 1 because they cannot upgrade the hull. `ship_attributes.passengers_aboard` is the persisted passenger count, bounded by `passenger_capacity` (see [Passengers aboard](#passengers-aboard)). It is stateless and short-lived (`ACCESS_TOKEN_TTL_SECONDS`, default 15 minutes). Tokens retain a `kid` header, so the RTSE can keep pinning `keys/public.pem` or later fetch `/.well-known/jwks.json`. `POST /ship/upgrade` re-signs claims but keeps the original `exp`, so only a refresh extends a login. A token from `POST /game/cargo/lease` also carries a `cargo` claim (see [Cargo persistence and sales](#cargo-persistence-and-sales)); no other token does.
 - *Presenting the access token*: authenticated routes read it from `Authorization: Bearer <jwt>`, or, only when no Bearer is present, from `X-Eotha-Token: <jwt>`. A browser behind a basic-auth tunnel (the ngrok dev client) cannot send `Authorization`, because it overrides the cached basic-auth login. Both sources get the same signature, issuer and expiry checks. The RTSE-facing internal routes accept neither (see the workload-identity note under the internal routes).
 - *Refresh token*: opaque, single-use, stored hashed. Every login creates a Better Auth session; that session's refresh tokens form the token family. Each refresh consumes the presented token and issues its successor. Presenting a consumed token means a copy exists, so the family is revoked and the Better Auth session deleted. A refresh also fails once the session expires (`SESSION_TTL_DAYS`, default 90) or is logged out. Better Auth has no built-in rotation or reuse detection, so this is implemented in `src/lib/refresh-tokens.js`.
 - `/auth/dev-login` keeps minting its 24-hour token, because the dev client has no refresh flow.

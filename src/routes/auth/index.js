@@ -67,7 +67,7 @@ export default async function authRoutes(fastify, opts) {
     };
     const token = ttlSeconds
       ? fastify.signWithExpiry({ ...claims, exp: Math.floor(Date.now() / 1000) + ttlSeconds })
-      : fastify.jwt.sign(claims);
+      : fastify.signSession(claims);
     return { token, components, shipAttributes, harbor: player.harbor };
   }
 
