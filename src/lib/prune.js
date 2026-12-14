@@ -9,13 +9,6 @@ const utc = (ms) => Prisma.sql`(${new Date(ms).toISOString()}::timestamptz AT TI
 // One rule per table: `where(cutoffMs, table)` is the condition on the row `t` for it to go. Refresh tokens come before
 // sessions, which cascade to whatever tokens they still have.
 const RULES = [
-  // The newest row of a pilot stays, so a balance always has its last change on record.
-  {
-    table: 'CreditLedger',
-    keep: RETENTION_MS.creditLedger,
-    where: (cutoff, table) => Prisma.sql`t."createdAt" < ${utc(cutoff)}
-      AND EXISTS (SELECT 1 FROM ${table} n WHERE n."playerId" = t."playerId" AND n."id" > t."id")`
-  },
   { table: 'ReputationLedger', keep: RETENTION_MS.reputationLedger, where: (cutoff) => Prisma.sql`t."createdAt" < ${utc(cutoff)}` },
   // The projection of the pilot's latest authority revision stays.
   {
@@ -38,12 +31,6 @@ const RULES = [
     table: 'PlayerIntelBudget',
     keep: RETENTION_MS.intelBudget,
     where: (cutoff) => Prisma.sql`t."hourEpoch" < ${BigInt(Math.floor(cutoff / HOUR_MS))}`
-  },
-  // An accepted unlock stays: it is what stops its mission being redeemed again.
-  {
-    table: 'PlayerMissionUnlock',
-    keep: RETENTION_MS.intelUnlock,
-    where: (cutoff) => Prisma.sql`NOT t."isAccepted" AND t."expiresAt" < ${utc(cutoff)}`
   },
   { table: 'RefreshToken', keep: RETENTION_MS.refreshToken, where: (cutoff) => Prisma.sql`t."expiresAt" < ${utc(cutoff)}` },
   { table: 'auth_session', keep: RETENTION_MS.authSession, where: (cutoff) => Prisma.sql`t."expiresAt" < ${utc(cutoff)}` },

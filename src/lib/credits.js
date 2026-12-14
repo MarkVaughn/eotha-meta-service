@@ -1,6 +1,5 @@
 // Every change to a pilot's balance (Player.credits) is made here, or nested in the statement that creates the pilot
-// (openingLedger), so each one leaves a CreditLedger row written in the same transaction. tests/credit-ledger.test.js
-// refuses a balance write anywhere else in src.
+// (openingLedger), so each one leaves a CreditLedger row written in the same transaction.
 
 // Why a balance changed (CreditLedger.reason). The comment names what `referenceId` holds.
 export const CREDIT_REASONS = Object.freeze({

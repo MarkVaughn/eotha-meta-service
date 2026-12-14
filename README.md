@@ -314,24 +314,22 @@ docker run --rm -e DATABASE_URL ghcr.io/markvaughn/eotha-meta-service:<tag> pnpm
 The build fails if the generated Prisma Client (with its WebAssembly query compiler) or the Prisma schema engine for the platform (`linux-arm64-openssl-3.0.x` on arm64), which `migrate deploy` runs, is missing.
 
 ### Credit ledger
-Every change to `Player.credits` appends a `CreditLedger` row in the same transaction: the signed `amount`, `balanceAfter`, a `reason` (`CREDIT_REASONS` in `src/lib/credits.js`, which says what each one's `referenceId` holds) and `createdAt`. A change goes through `changeCredits`, or `openingLedger` for a pilot created with a balance; a test scans `src` for balance writes made any other way. A pilot's rows are in order of `id`. The migration that adds the table gives every existing non-zero balance one `OPENING_BALANCE` row. A balance changed directly in the database, or by an older release still running against it, has no row, which shows as a gap between one row's `balanceAfter` and the next.
+Every change to `Player.credits` appends a `CreditLedger` row in the same transaction: the signed `amount`, `balanceAfter`, a `reason` (`CREDIT_REASONS` in `src/lib/credits.js`, which says what each one's `referenceId` holds) and `createdAt`. A change goes through `changeCredits`, or `openingLedger` for a pilot created with a balance. A pilot's rows are in order of `id`. The migration that adds the table gives every existing non-zero balance one `OPENING_BALANCE` row. A balance changed directly in the database, or by an older release still running against it, has no row, which shows as a gap between one row's `balanceAfter` and the next.
 
 ### Record retention
 A server that is listening deletes old rows a minute after it starts and then once a day, in batches (`src/lib/prune.js`; periods in `src/config/retention.js`). Nothing needs to be configured or scheduled outside the service.
 
 | Table | Deleted |
 | --- | --- |
-| `CreditLedger` | after 365 days; a pilot's newest row is always kept |
 | `ReputationLedger` | after 365 days |
 | `AuthorityProjection` | after 30 days; the pilot's latest revision is kept |
 | `CargoLease` | 180 days after a newer lease replaced it; the current lease is kept |
 | `UndockRecord`, `MiningPermitRedemption`, `BerthPermitRedemption` | after 30 days, long after their receipts stop being fresh |
 | `PlayerIntelBudget` | 7 days after its hour |
-| `PlayerMissionUnlock` | 30 days after it expired, if never accepted |
 | `auth_session`, `RefreshToken` | 7 days after expiry |
 | `auth_verification` | 1 day after expiry |
 
-No other table is pruned. In particular, the once-only records keyed by a signed claim's nonce, a mission or a site (`CompletedMission`, `AbandonedMission`, `CargoSale`, `NpcSettlement`, `CombatLedger` and the like) are kept, and so are `BoughtOre`'s tallies and `BerthPermit`, which covers a ship for as long as it stays docked.
+No other table is pruned. `CreditLedger` is append-only. In particular, the once-only records keyed by a signed claim's nonce, a mission or a site (`CompletedMission`, `AbandonedMission`, `CargoSale`, `NpcSettlement`, `CombatLedger` and the like) are kept, and so are `BoughtOre`'s tallies and `BerthPermit`, which covers a ship for as long as it stays docked.
 
 ---
 

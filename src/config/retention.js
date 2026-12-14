@@ -11,7 +11,6 @@ export const PRUNE_START_DELAY_MS = 60_000;
 export const PRUNE_BATCH_SIZE = 5_000;
 
 export const RETENTION_MS = Object.freeze({
-  creditLedger: 365 * DAY_MS,
   reputationLedger: 365 * DAY_MS,
   authorityProjection: 30 * DAY_MS,
   // Since a newer lease replaced it: a sale or loss record of the old lease is accepted however late it is relayed.
@@ -22,8 +21,6 @@ export const RETENTION_MS = Object.freeze({
   berthPermitRedemption: 30 * DAY_MS,
   // Only the current hour's budget is ever read.
   intelBudget: 7 * DAY_MS,
-  // Past the unlock's expiry.
-  intelUnlock: 30 * DAY_MS,
   // Past the expiry of each.
   authSession: 7 * DAY_MS,
   refreshToken: 7 * DAY_MS,

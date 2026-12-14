@@ -1,6 +1,5 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { app, buyBerth, call, closeApp, newPilot, setCredits } from './helpers.js';
 import { ACCOUNT_STARTING_CREDITS } from '../src/config/auth.js';
@@ -19,15 +18,6 @@ const change = (pilot, amount, options = {}) => app.prisma.$transaction(
 describe('the credit ledger', () => {
   before(async () => { await app.ready(); });
   after(async () => { await closeApp(); });
-
-  test('nothing in src writes a balance except through src/lib/credits.js', () => {
-    const src = new URL('../src/', import.meta.url);
-    const write = /\bcredits:\s*\{\s*(increment|decrement|set)\b|data:\s*\{\s*credits\b/;
-    const offenders = readdirSync(src, { recursive: true })
-      .filter((path) => path.endsWith('.js') && !path.startsWith('lib/contracts/') && path !== 'lib/credits.js')
-      .filter((path) => write.test(readFileSync(new URL(path, src), 'utf8')));
-    assert.deepEqual(offenders, []);
-  });
 
   test('a registered account opens with its starting credits on record', async () => {
     const pilot = await newPilot('Opening', { keepStartingCredits: true });

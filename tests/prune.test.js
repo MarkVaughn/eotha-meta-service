@@ -22,7 +22,7 @@ describe('pruning old records', () => {
   before(async () => { await app.ready(); });
   after(async () => { await closeApp(); });
 
-  test('the audit tables lose old rows, keeping a balance its last change', async () => {
+  test('old reputation rows and projections go; the credit ledger keeps every row', async () => {
     const { id: playerId } = await newPilot('PruneAudit');
     await app.prisma.creditLedger.deleteMany({ where: { playerId } });
     await app.prisma.reputationLedger.deleteMany({ where: { playerId } });
@@ -32,7 +32,6 @@ describe('pruning old records', () => {
     await entry('old-1', OLD);
     await entry('old-2', OLD);
     await entry('recent', RECENT);
-    await entry('last', OLD);
     for (const [missionId, createdAt] of [['old', OLD], ['recent', RECENT]]) {
       await app.prisma.reputationLedger.create({ data: { playerId, missionId, reason: 'DEV_SEED', createdAt } });
     }
@@ -44,7 +43,7 @@ describe('pruning old records', () => {
 
     const where = { playerId };
     const credit = await app.prisma.creditLedger.findMany({ where, orderBy: { id: 'asc' } });
-    assert.deepEqual(credit.map((row) => row.referenceId), ['recent', 'last']);
+    assert.deepEqual(credit.map((row) => row.referenceId), ['old-1', 'old-2', 'recent']);
     assert.deepEqual((await app.prisma.reputationLedger.findMany({ where })).map((row) => row.missionId), ['recent']);
     const projections = await app.prisma.authorityProjection.findMany({ where, orderBy: { authorityRevision: 'asc' } });
     assert.deepEqual(projections.map((row) => row.authorityRevision), [2n, 3n]);
@@ -61,7 +60,7 @@ describe('pruning old records', () => {
     assert.deepEqual(leases.map((lease) => lease.generation), [2, 3]);
   });
 
-  test('redemptions, budgets and unlocks go after their windows; an accepted unlock stays', async () => {
+  test('redemptions and budgets go after their windows', async () => {
     const { id: playerId } = await newPilot('PruneGuards');
     const permit = await app.prisma.berthPermit.create({
       data: {
@@ -82,14 +81,6 @@ describe('pruning old records', () => {
       await app.prisma.berthPermitRedemption.create({ data: { playerId, proofNonce: nonce(), permitId: permit.id, createdAt } });
       await app.prisma.playerIntelBudget.create({ data: { playerId, hourEpoch: BigInt(Math.floor(createdAt.getTime() / HOUR_MS)) } });
     }
-    for (const [intelId, expiresAt, isAccepted] of [['expired', OLD, false], ['accepted', OLD, true], ['recent', RECENT, false]]) {
-      await app.prisma.playerMissionUnlock.create({
-        data: {
-          playerId, intelId, isAccepted, expiresAt, issuedAt: expiresAt, stationEntityId: randomUUID(), category: 1,
-          systemH3: SYSTEM, voucherNonce: randomBytes(16)
-        }
-      });
-    }
 
     await prune();
 
@@ -100,8 +91,6 @@ describe('pruning old records', () => {
     }
     const budgets = await app.prisma.playerIntelBudget.findMany({ where });
     assert.deepEqual(budgets.map((row) => row.hourEpoch), [BigInt(Math.floor(RECENT.getTime() / HOUR_MS))]);
-    const unlocks = await app.prisma.playerMissionUnlock.findMany({ where, orderBy: { intelId: 'asc' } });
-    assert.deepEqual(unlocks.map((row) => row.intelId), ['accepted', 'recent']);
     // The permit itself still covers a ship docked since it was bought.
     assert.ok(await app.prisma.berthPermit.findUnique({ where: { id: permit.id } }));
   });
