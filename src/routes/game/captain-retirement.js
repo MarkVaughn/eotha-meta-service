@@ -24,6 +24,7 @@ import {
   retiredCaptainsOf
 } from '../../lib/retirement.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { CREDIT_REASONS, changeCredits, nonceRef } from '../../lib/credits.js';
 
 // `dockedReceipt` is optional in the schema on purpose, like the captain trait route: its absence is
 // answered with the coded 403 `docked_receipt_required` rather than a generic schema 400.
@@ -248,8 +249,8 @@ export default async function captainRetirementRoutes(fastify) {
 
       // Every check has passed; what follows commits or rolls back whole.
       if (feeCredits > 0) {
-        const paid = await tx.player.updateMany({ where: { id: playerId, credits: { gte: feeCredits } }, data: { credits: { decrement: feeCredits } } });
-        if (paid.count !== 1) return { refused: { code: 'insufficient_credits', requiredCredits: feeCredits } };
+        const paid = await changeCredits(tx, playerId, -feeCredits, { reason: CREDIT_REASONS.CAPTAIN_DISCHARGE, referenceId: nonceRef(receipt.nonce) });
+        if (paid === null) return { refused: { code: 'insufficient_credits', requiredCredits: feeCredits } };
       }
       const retired = await tx.retiredCaptain.create({
         data: {

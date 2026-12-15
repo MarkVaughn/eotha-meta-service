@@ -92,6 +92,7 @@ model Player {
   refineJobs   RefineJob[]
   cargoLosses  CargoLossLedger[]
   patrolFines  PatrolFineLedger[]
+  creditLedger CreditLedger[]
   planetCharts PlanetChart[]
   systemCharts SystemChart[]
   authSessions AuthSession[]
@@ -474,7 +475,24 @@ model MiningViolation {
   @@unique([playerId, nonce])
 }
 
-// Append-only audit of every standing change (src/lib/reputation.js). `factionId` is the faction the
+// Append-only record of every credit balance change, written in the transaction that makes it (src/lib/credits.js):
+// `amount` is signed, `balanceAfter` the balance it left, `reason` one of CREDIT_REASONS and `referenceId` what that
+// reason names. `id` orders a pilot's rows as the balance changed.
+model CreditLedger {
+  id           BigInt   @id @default(autoincrement())
+  playerId     String   @db.Uuid
+  player       Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  amount       Int
+  balanceAfter Int
+  reason       String
+  referenceId  String?
+  createdAt    DateTime @default(now())
+
+  @@index([playerId, id])
+}
+
+// Audit of every standing change (src/lib/reputation.js): rows are never updated, and the daily prune deletes old ones
+// (src/config/retention.js). `factionId` is the faction the
 // event was for and `factionDelta` its change; `alphaDelta`, `betaDelta` and `gammaDelta` are the
 // changes to the three factions, including those their caps made. `reason`: MISSION_COMPLETED,
 // COMPLETE_COVERT_CLEAN, COMPLETE_COVERT_DETECTED,

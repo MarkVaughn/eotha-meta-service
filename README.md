@@ -46,6 +46,7 @@ eotha-meta-service/
 │   │   ├── crew-placement.js   # Which room of a docked station each hiring-board class stands in, the crowding cap and placement contexts
 │   │   ├── cargo.js            # Cargo lease rules (lot limit), base ore prices and liquid storage
 │   │   ├── database.js         # Pool size, per-pilot request cap and transaction time limits
+│   │   ├── retention.js        # How long the daily prune keeps each table's rows
 │   │   ├── dev.js              # Development-login starting credits
 │   │   ├── refine.js           # Refining rules: regolith metals, output purities, fee and time per m3
 │   │   ├── docking.js          # Docked- and undock-receipt validity windows and clock skew, the guild shipyard berth fee, its permit's hour, renew window and skew
@@ -69,6 +70,8 @@ eotha-meta-service/
 │   │   ├── cargo.js            # Verifies signed cargo manifests and sale records; the cargo fencing rule
 │   │   ├── cargo-loss.js       # Verifies the engine's signed cargo loss claims (EOTHA_CARGO_LOSS_V1) and settles each once
 │   │   ├── claim-key.js        # Loads the public key engine-signed claims verify against
+│   │   ├── credits.js          # The one way a balance changes: the guarded update and its CreditLedger row
+│   │   ├── prune.js            # Deletes rows past their retention
 │   │   ├── combat-orders.js    # The session token's combat claims: crew orders, crew pool, aggregates, the engines-offline countdown
 │   │   ├── combat-settlement.js # Verifies the engine's signed combat outcome claims (EOTHA_COMBAT_OUTCOME_V1) and settles each once
 │   │   ├── crew-board-clock.js # The time the crew board's window is read at (tests pin it)
@@ -110,6 +113,7 @@ eotha-meta-service/
 │   │   ├── intel.js            # Decorates the voucher signing key
 │   │   ├── internal-listener.js # The separate listener for /internal/* (INTERNAL_PORT)
 │   │   ├── prisma.js           # Prisma client lifecycle plugin (node-postgres driver adapter)
+│   │   ├── prune.js            # Runs the daily prune in a listening server
 │   │   └── security.js         # JWT plugin (Ed25519 / EdDSA), JWKS, key derivation
 │   ├── routes/
 │   │   ├── jwks.js             # GET /.well-known/jwks.json
@@ -308,6 +312,24 @@ The image has no private key: the workflow builds with `GENERATE_KEYS=0` (a plai
 docker run --rm -e DATABASE_URL ghcr.io/markvaughn/eotha-meta-service:<tag> pnpm exec prisma migrate deploy
 ```
 The build fails if the generated Prisma Client (with its WebAssembly query compiler) or the Prisma schema engine for the platform (`linux-arm64-openssl-3.0.x` on arm64), which `migrate deploy` runs, is missing.
+
+### Credit ledger
+Every change to `Player.credits` appends a `CreditLedger` row in the same transaction: the signed `amount`, `balanceAfter`, a `reason` (`CREDIT_REASONS` in `src/lib/credits.js`, which says what each one's `referenceId` holds) and `createdAt`. A change goes through `changeCredits`, or `openingLedger` for a pilot created with a balance. A pilot's rows are in order of `id`. The migration that adds the table gives every existing non-zero balance one `OPENING_BALANCE` row. A balance changed directly in the database, or by an older release still running against it, has no row, which shows as a gap between one row's `balanceAfter` and the next.
+
+### Record retention
+A server that is listening deletes old rows a minute after it starts and then once a day, in batches (`src/lib/prune.js`; periods in `src/config/retention.js`). Nothing needs to be configured or scheduled outside the service.
+
+| Table | Deleted |
+| --- | --- |
+| `ReputationLedger` | after 365 days |
+| `AuthorityProjection` | after 30 days; the pilot's latest revision is kept |
+| `CargoLease` | 180 days after a newer lease replaced it; the current lease is kept |
+| `UndockRecord`, `MiningPermitRedemption`, `BerthPermitRedemption` | after 30 days, long after their receipts stop being fresh |
+| `PlayerIntelBudget` | 7 days after its hour |
+| `auth_session`, `RefreshToken` | 7 days after expiry |
+| `auth_verification` | 1 day after expiry |
+
+The daily prune deletes from no other table, and `CreditLedger` is append-only. In particular, the once-only records keyed by a signed claim's nonce, a mission or a site (`CompletedMission`, `AbandonedMission`, `CargoSale`, `NpcSettlement`, `CombatLedger` and the like) are kept, and so are `BoughtOre`'s tallies and `BerthPermit`, which covers a ship for as long as it stays docked.
 
 ---
 
@@ -636,7 +658,7 @@ When two factions contest a status, the one that already held it keeps it, so it
 
 **Flying Colors.** With a standing of 500 or more with a faction, a docked pilot may fly its colors (`POST /game/factions/colors`, stored as `Player.activeColorsFactionId`). A mission for that faction then gains 1.20 times its signed reputation, rounded (`withColorsBonus`; a loss is not multiplied), and `reputation_change` in the completion response is the change with that bonus. A standing change that leaves the flown faction below 500 stops flying its colors.
 
-**Ledger.** Every standing change appends a `ReputationLedger` row: the `reason` (`MISSION_COMPLETED`, `COMPLETE_COVERT_CLEAN`, `COMPLETE_COVERT_DETECTED`, `MISSION_ABANDONED`, `HOSTAGE_DISEMBARKED`, `COMPLETE_BRIBED`, `RENOUNCE_PARAGON`, `DOMESTIC_ORE_SALE`, `MINING_VIOLATION`, `EXPEDITION_SETTLED`, `COMBAT_SETTLED`, `COMBAT_PRIVATEERING`, `PATROL_PENALTY`, `CUSTOMS_CAUGHT`, `NPC_RESCUE`, `DEV_SEED`, `SPAWN_TERRITORY` or `ONBOARDING_STANCE`), the `missionId`, the faction the event was for and its `factionDelta`, and the `alphaDelta`, `betaDelta` and `gammaDelta` the caps produced. Rows are never updated.
+**Ledger.** Every standing change appends a `ReputationLedger` row: the `reason` (`MISSION_COMPLETED`, `COMPLETE_COVERT_CLEAN`, `COMPLETE_COVERT_DETECTED`, `MISSION_ABANDONED`, `HOSTAGE_DISEMBARKED`, `COMPLETE_BRIBED`, `RENOUNCE_PARAGON`, `DOMESTIC_ORE_SALE`, `MINING_VIOLATION`, `EXPEDITION_SETTLED`, `COMBAT_SETTLED`, `COMBAT_PRIVATEERING`, `PATROL_PENALTY`, `CUSTOMS_CAUGHT`, `NPC_RESCUE`, `DEV_SEED`, `SPAWN_TERRITORY` or `ONBOARDING_STANCE`), the `missionId`, the faction the event was for and its `factionDelta`, and the `alphaDelta`, `betaDelta` and `gammaDelta` the caps produced. Rows are never updated; old ones are deleted (see [Record retention](#record-retention)).
 
 **Token.** Every access token, minted or reissued, carries `factions: { alpha, beta, gamma, active_colors, mining_permits, active_lockouts, customs_flagged_until_ms, customs_flagged_faction_id }`: the three standings (0 without a row), the flown faction or `null`, the unexpired mining permits `{ system_h3: expires_at_ms }`, the lowercase ids of the stations whose lockout (a customs capture's or a combat crime's) still runs, and, while a mining violation or a [combat crime](#combat-settlement) has the transponder flagged for inspection, when the flag ends (`customs_flagged_until_ms`, else 0) and the faction whose docks inspect the pilot (`customs_flagged_faction_id`, left out when several factions cited the pilot, which the engine reads as every faction). A lockout that ends first stays listed until the token is next reissued (the access token lives 15 minutes).
 

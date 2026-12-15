@@ -4,6 +4,7 @@ import { dockedCargoRefusal, releaseHold } from '../../lib/docked-cargo.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { mergeLots, planRefine } from '../../lib/refine.js';
 import { lockActiveShip, toLoadout } from '../../lib/ship.js';
+import { CREDIT_REASONS, changeCredits, nonceRef } from '../../lib/credits.js';
 
 // `dockedReceipt` is optional in the schemas so that the routes answer its absence with the coded 403.
 const dropOffSchema = {
@@ -84,12 +85,11 @@ export default async function refineRoutes(fastify) {
       const previous = await currentLease(tx, playerId);
       const plan = planRefine(previous?.lots ?? [], resourceTypes, yieldBp);
       if (plan.inputs.length === 0) return refuse(409, 'The hold has nothing of that kind a refiner can improve.', 'nothing_to_refine');
-      const { count } = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: plan.feeCredits } },
-        data: { credits: { decrement: plan.feeCredits } }
+      const paid = await changeCredits(tx, playerId, -plan.feeCredits, {
+        reason: CREDIT_REASONS.REFINE_FEE, referenceId: nonceRef(dockedReceipt.nonce)
       });
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-      if (count !== 1) {
+      if (paid === null) {
         return refuse(402, 'Not enough credits for the refining fee.', 'refine_fee_unaffordable', { fee_credits: plan.feeCredits, credits });
       }
       const job = await tx.refineJob.create({

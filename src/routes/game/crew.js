@@ -21,6 +21,7 @@ import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../l
 import { crewBoardClock } from '../../lib/crew-board-clock.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { hasInfirmary, isTraumatized, treatedMorale, treatmentFee } from '../../lib/infirmary.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 // `dockedReceipt` is optional in the schema on purpose, like the captain trait route: its absence is
 // answered with the coded 403 `docked_receipt_required` rather than a generic schema 400.
@@ -250,8 +251,8 @@ export default async function crewRoutes(fastify) {
 
       const bonus = signingBonusCredits(candidate.rank, candidate.quirkId, ship.traits);
       // Guarded decrement: only succeeds while the stored balance still covers the bonus.
-      const paid = await tx.player.updateMany({ where: { id: playerId, credits: { gte: bonus } }, data: { credits: { decrement: bonus } } });
-      if (paid.count !== 1) return { refused: { code: 'insufficient_credits', requiredCredits: bonus } };
+      const paid = await changeCredits(tx, playerId, -bonus, { reason: CREDIT_REASONS.CREW_HIRE, referenceId: candidate.candidateId });
+      if (paid === null) return { refused: { code: 'insufficient_credits', requiredCredits: bonus } };
       // Settle the old crew's leg before this candidate joins it.
       const dock = await recordCrewDock(tx, ship, request.body.dockedReceipt);
       const member = await tx.crewMember.create({
@@ -325,11 +326,8 @@ export default async function crewRoutes(fastify) {
       const refused = leaveRefusal(member);
       if (refused) return { refused };
       if ((await standbyCrewOf(tx, playerId)).length >= MAX_STANDBY_CREW) return { refused: { code: 'standby_full', maxStandbyCrew: MAX_STANDBY_CREW } };
-      const paid = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: STANDBY_TRANSFER_FEE_CREDITS } },
-        data: { credits: { decrement: STANDBY_TRANSFER_FEE_CREDITS } }
-      });
-      if (paid.count !== 1) return { refused: { code: 'insufficient_credits', requiredCredits: STANDBY_TRANSFER_FEE_CREDITS } };
+      const paid = await changeCredits(tx, playerId, -STANDBY_TRANSFER_FEE_CREDITS, { reason: CREDIT_REASONS.CREW_STANDBY, referenceId: member.id });
+      if (paid === null) return { refused: { code: 'insufficient_credits', requiredCredits: STANDBY_TRANSFER_FEE_CREDITS } };
       const moved = await tx.crewMember.update({ where: { id: member.id }, data: { status: CREW_STATUS.STANDBY, spaceshipId: null } });
       const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
       const cost = (await holdsActiveMission(tx, playerId))
@@ -408,11 +406,8 @@ export default async function crewRoutes(fastify) {
       if (refused) return { refused };
       const { toRank, feeCredits } = promotionTerms(member, ship.traits);
       // Guarded decrement, so concurrent spends cannot overdraw; the rank change rolls back with it.
-      const paid = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: feeCredits } },
-        data: { credits: { decrement: feeCredits } }
-      });
-      if (paid.count !== 1) return { refused: { code: 'insufficient_credits', requiredCredits: feeCredits } };
+      const paid = await changeCredits(tx, playerId, -feeCredits, { reason: CREDIT_REASONS.CREW_PROMOTION, referenceId: member.id });
+      if (paid === null) return { refused: { code: 'insufficient_credits', requiredCredits: feeCredits } };
       const promoted = await tx.crewMember.update({
         where: { id: member.id },
         data: { rank: toRank, wageShareBp: CREW_WAGE_SHARE_BP[toRank] }
@@ -440,11 +435,8 @@ export default async function crewRoutes(fastify) {
       if (!isTraumatized(member, nowMs)) return { refused: { code: 'crew_not_traumatized' } };
       const feeCredits = treatmentFee(member, ship.crew, nowMs);
       // Guarded decrement, so concurrent spends cannot overdraw; the treatment rolls back with it.
-      const paid = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: feeCredits } },
-        data: { credits: { decrement: feeCredits } }
-      });
-      if (paid.count !== 1) return { refused: { code: 'insufficient_credits', requiredCredits: feeCredits } };
+      const paid = await changeCredits(tx, playerId, -feeCredits, { reason: CREDIT_REASONS.CREW_TREATMENT, referenceId: member.id });
+      if (paid === null) return { refused: { code: 'insufficient_credits', requiredCredits: feeCredits } };
       await tx.crewMember.update({ where: { id: member.id }, data: { traumaUntil: null, traumaType: null, morale: treatedMorale(member) } });
       const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
       return { ship, memberId: member.id, credits: player.credits, feeCredits, crew: await activeCrewOf(tx, ship.id) };
@@ -494,11 +486,8 @@ export default async function crewRoutes(fastify) {
       const cost = (m) => m.unpaidArrearsCredits * (m.morale === 0 ? 2 : 1);
       const totalCredits = owed.reduce((sum, member) => sum + cost(member), 0);
       if (totalCredits > 2_147_483_647) return { refused: { code: 'insufficient_credits', requiredCredits: totalCredits } };
-      const paid = await tx.player.updateMany({
-        where: { id: playerId, credits: { gte: totalCredits } },
-        data: { credits: { decrement: totalCredits } }
-      });
-      if (paid.count !== 1) return { refused: { code: 'insufficient_credits', requiredCredits: totalCredits } };
+      const paid = await changeCredits(tx, playerId, -totalCredits, { reason: CREDIT_REASONS.CREW_ARREARS, referenceId: crewId });
+      if (paid === null) return { refused: { code: 'insufficient_credits', requiredCredits: totalCredits } };
       const cap = restedMoraleCap(ship.crew);
       const settled = [];
       for (const member of owed) {

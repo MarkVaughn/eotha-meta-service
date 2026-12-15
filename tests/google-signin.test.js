@@ -84,6 +84,7 @@ const newGuest = async () => {
   return session;
 };
 const bearer = (session) => ({ authorization: `Bearer ${session.token}` });
+const ledgerOf = (playerId) => app.prisma.creditLedger.findMany({ where: { playerId }, select: { amount: true, balanceAfter: true, reason: true } });
 
 describe('Sign in with Google: playable session', () => {
   test('a new Google player gets the default home harbor, the gateway address and the starting credits', async () => {
@@ -98,6 +99,7 @@ describe('Sign in with Google: playable session', () => {
     assert.equal(row.credits, ACCOUNT_STARTING_CREDITS);
     assert.ok(row.accountCreditsGrantedAt);
     assert.equal(ACCOUNT_STARTING_CREDITS, 500);
+    assert.deepEqual(await ledgerOf(session.player.id), [{ amount: 500, balanceAfter: 500, reason: 'ACCOUNT_GRANT' }]);
   });
 });
 
@@ -412,6 +414,7 @@ describe('Sign in with Google: linking a guest in place', () => {
     assert.equal((await exchange(code)).statusCode, 401);
     assert.equal((await start({}, bearer(guest))).statusCode, 409);
     assert.equal((await read()).credits, ACCOUNT_STARTING_CREDITS);
+    assert.deepEqual((await ledgerOf(guest.player.id)).map((row) => row.reason), ['ACCOUNT_GRANT']);
   });
 
   test('an already-linked player cannot start a link, and a Google account on another player is refused', async () => {

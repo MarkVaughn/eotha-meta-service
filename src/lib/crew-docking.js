@@ -7,6 +7,7 @@ import {
 } from '../config/crew.js';
 import { moraleAfterCappedGain, moraleAfterLoss, restedMoraleCap } from '../config/crew-morale.js';
 import { activeCrewOf, removeCrew, standbyCrewOf } from './crew.js';
+import { CREDIT_REASONS, changeCredits } from './credits.js';
 
 // The fatigue intervals `ms` of flight amounts to for `member`. A HOME_BOUND one tires faster (its
 // `awayFatigueMult` on the flight time) while the dock it ends at, the one governed by
@@ -59,7 +60,7 @@ export async function recordFlakyDeparture(tx, ship, receipt, nowMs, docking) {
     const charged = (docking?.effects ?? []).filter((effect) => ids.includes(effect.crewId) && effect.stipendPaid);
     const refund = charged.reduce((sum, effect) => sum + effect.stipendCredits, 0);
     // These amounts were deducted moments ago in this same transaction, so refund cannot overflow.
-    if (refund) await tx.player.update({ where: { id: ship.playerId }, data: { credits: { increment: refund } } });
+    if (refund) await changeCredits(tx, ship.playerId, refund, { reason: CREDIT_REASONS.CREW_STIPEND_REFUND, referenceId: ship.id });
     for (const effect of charged) effect.stipendRefundedCredits = effect.stipendCredits;
   }
   return { ship: { ...ship, crew: ship.crew.filter((m) => !departed.includes(m)) }, departed: departed.map((m) => m.id) };
@@ -99,9 +100,8 @@ export async function recordCrewDock(tx, ship, receipt, {
   const rescued = new Set();
   const aboard = new Set(ship.crew.map((m) => m.id));
   const survivors = [];
-  const spend = async (amount) => amount <= MAX_ARREARS_CREDITS && (await tx.player.updateMany({
-    where: { id: ship.playerId, credits: { gte: amount } }, data: { credits: { decrement: amount } }
-  })).count === 1;
+  const spend = async (amount, reason, referenceId) => amount <= MAX_ARREARS_CREDITS
+    && await changeCredits(tx, ship.playerId, -amount, { reason, referenceId }) !== null;
 
   for (const original of [...ship.crew, ...standby]) {
     const member = { ...original };
@@ -115,7 +115,7 @@ export async function recordCrewDock(tx, ship, receipt, {
     member.pendingStipendCredits = 0;
     if (member.morale > 0 && stipend) {
       effect.stipendCredits = stipend;
-      effect.stipendPaid = await spend(stipend);
+      effect.stipendPaid = await spend(stipend, CREDIT_REASONS.CREW_STIPEND, member.id);
       if (!effect.stipendPaid) {
         member.unpaidArrearsCredits = Math.min(MAX_ARREARS_CREDITS, member.unpaidArrearsCredits + stipend);
         member.morale = moraleAfterLoss(member, MORALE_DECAY_DEFERRED_PAY, ship.traits);
@@ -134,7 +134,7 @@ export async function recordCrewDock(tx, ship, receipt, {
           const arrears = Math.min(MAX_ARREARS_CREDITS, member.unpaidArrearsCredits + (stipendPaid ? 0 : stipend));
           const rescueCredits = 2 * arrears;
           const cost = rescueCredits + (stipendPaid ? stipend : 0);
-          saved = await spend(cost);
+          saved = await spend(cost, CREDIT_REASONS.CREW_RESCUE, member.id);
           if (saved) {
             effect.rescueCredits = rescueCredits;
             if (stipend) Object.assign(effect, { stipendCredits: stipend, stipendPaid });

@@ -12,6 +12,7 @@ import { miningViolationSchema, verifyMiningViolation } from '../../lib/mining-v
 import { factionsClaim, renounceParagon, standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleMiningViolation } from '../../lib/penalty-settlement.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 // `dockedReceipt` is optional in both schemas on purpose: the routes answer its absence with the
 // coded 403 `docked_receipt_required` rather than a generic schema 400.
@@ -234,8 +235,8 @@ export default async function factionsRoutes(fastify) {
       // Onboarding M1 gives a new pilot's first permit free.
       if (cost > 0 && await redeemTraineePermit(tx, playerId)) cost = 0;
       if (cost > 0) {
-        const { count } = await tx.player.updateMany({ where: { id: playerId, credits: { gte: cost } }, data: { credits: { decrement: cost } } });
-        if (count !== 1) {
+        const paid = await changeCredits(tx, playerId, -cost, { reason: CREDIT_REASONS.MINING_PERMIT, referenceId: nonce });
+        if (paid === null) {
           const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
           return { refused: { code: 'permit_unaffordable', cost_credits: cost, credits } };
         }

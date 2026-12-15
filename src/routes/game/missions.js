@@ -54,6 +54,7 @@ import { settleCustomsSeizure } from '../../lib/penalty-settlement.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { quirkCredits, quirkMult } from '../../config/pilot-quirks.js';
 import { recordOnboardingCharting } from '../../lib/onboarding.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
@@ -732,11 +733,11 @@ export default async function missionsRoutes(fastify) {
           const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
           if (credits + delta < 0) throw UNAFFORDABLE_BRIBE;
         }
-        const { count: credited } = await tx.player.updateMany({
-          where: { id: playerId, credits: { lte: MAX_REWARD_CREDITS - delta, ...(delta < 0 && { gte: -delta }) } },
-          data: { credits: { increment: delta } }
+        const credited = await changeCredits(tx, playerId, delta, {
+          reason: bribe > 0 ? CREDIT_REASONS.MISSION_BRIBED : CREDIT_REASONS.MISSION, referenceId: missionId,
+          where: { credits: { lte: MAX_REWARD_CREDITS - delta } }
         });
-        if (credited !== 1) throw OVERFLOW;
+        if (credited === null) throw OVERFLOW;
         // The signed reputation, negative for a late enough completion, goes to the sponsor: a gain
         // for the faction whose colors the pilot flies is multiplied (withColorsBonus), and the active
         // Diplomat raises any gain and softens the harm to the rival.

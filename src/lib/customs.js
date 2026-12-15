@@ -11,6 +11,7 @@ import { fromStoredOffer } from './active-mission.js';
 import { activeCrewOf } from './crew.js';
 import { isLegacyRow } from './mission-offer.js';
 import { LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, missionFaction, standingsOf } from './reputation.js';
+import { CREDIT_REASONS, changeCredits } from './credits.js';
 
 // A number in [0, 1) that depends only on the claim's nonce and `label`: the damage and the detainee a capture
 // picks are not the pilot's to reroll, and a replayed claim would pick the same.
@@ -38,13 +39,12 @@ export function planComponentDamage(tier, components, nonceHex) {
 
 // Inside a transaction holding the pilot's lock: takes `wanted` credits from the pilot, or all they have if
 // that is less (a balance never goes below zero), and returns what was taken.
-export async function takeCredits(tx, playerId, wanted) {
+export async function takeCredits(tx, playerId, wanted, entry) {
   for (;;) {
     const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
     const take = Math.min(wanted, player?.credits ?? 0);
     if (take <= 0) return 0;
-    const { count } = await tx.player.updateMany({ where: { id: playerId, credits: { gte: take } }, data: { credits: { decrement: take } } });
-    if (count === 1) return take;
+    if (await changeCredits(tx, playerId, -take, entry) !== null) return take;
   }
 }
 
@@ -132,7 +132,7 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) 
   // The fine, a share of the offered reward, and the reputation: -mult × ΔR_base for the sponsor and the
   // faction governing the station (one loss, their sum, when they are the same).
   const fineDue = offer ? Math.round(tier.fineRate * (offer.reward_credits ?? 0)) : 0;
-  const fine = fineDue > 0 ? await takeCredits(tx, playerId, fineDue) : 0;
+  const fine = fineDue > 0 ? await takeCredits(tx, playerId, fineDue, { reason: CREDIT_REASONS.CUSTOMS_FINE, referenceId: nonce }) : 0;
   const reputationChanges = [];
   const station = isFactionId(claim.controllingFactionId) ? claim.controllingFactionId : null;
   // A capture is a negative encounter with the station's faction, and costs standing with it once: a capture whose

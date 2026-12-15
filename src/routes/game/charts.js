@@ -14,6 +14,7 @@ import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { quirkCredits } from '../../config/pilot-quirks.js';
+import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 
 const PLANET_CHART_PAYOUT = 500;
 const SYSTEM_CHART_PAYOUT = 2500;
@@ -303,16 +304,14 @@ export default async function chartsRoutes(fastify) {
       const rewardCredits = quirkCredits(isPlanet ? PLANET_CHART_PAYOUT : SYSTEM_CHART_PAYOUT, ship.traits, 'chartPayoutMult');
       const payroll = await payrollCrewOf(tx, playerId, ship);
       const payout = deductCrewRevenueShare(payroll, ship.traits, rewardCredits, { deferred: deferCrewPay });
-      const player = await tx.player.update({
-        where: { id: playerId },
-        data: { credits: { increment: payout.netCredits } },
-        select: { credits: true }
+      const newBalance = await changeCredits(tx, playerId, payout.netCredits, {
+        reason: CREDIT_REASONS.CHART_SALE, referenceId: existing.id
       });
       const settled = await recordCrewSettlement(tx, ship, payroll, {
         settlement: { kind: SETTLEMENT.CHART_SALE, chart: isPlanet ? 'PLANET' : 'SYSTEM' }, payout, deferred: deferCrewPay
       });
       const dock = await recordCrewDock(tx, { ...ship, crew: settled.crew }, dockedReceipt, { payoutSettled: true });
-      return { rewardCredits, payout, newBalance: player.credits, settled, ship: dock.ship, docking: dock.docking };
+      return { rewardCredits, payout, newBalance, settled, ship: dock.ship, docking: dock.docking };
     });
     if (sale === null) return reply.code(409).send({ error: 'Chart has already been sold.' });
     // Morale moved: the token carries the crew as it now stands.
