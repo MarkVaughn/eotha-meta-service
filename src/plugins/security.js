@@ -89,7 +89,7 @@ async function securityPlugin(fastify, opts) {
     },
     sign: {
       algorithm: 'EdDSA',
-      issuer: TOKEN_ISSUER,
+      iss: TOKEN_ISSUER,
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       kid,
       ...(audience && { aud: [META_AUDIENCE, ENGINE_AUDIENCE] })
