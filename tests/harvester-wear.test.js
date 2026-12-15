@@ -244,36 +244,51 @@ describe('harvester wear', () => {
     assert.equal(claimsOf(token).authority_revision, 1);
   });
 
-  test('no token issued at or after the wear ack not-before carries the health from before it', async () => {
+  test('no token issued at or after the wear ack not-before carries the state from before it', async () => {
     const pilot = await newPilot('WearNotBefore');
     await loadout(pilot);
+    const leased = await call(pilot, 'POST', '/game/cargo/lease');
+    assert.equal(leased.statusCode, 200, leased.body);
+    const { lease_id: leaseId } = json(leased).cargo;
     const user = claimsOf(pilot.token);
-    const reissue = () => reissueToken(app, { user }, computeShipAttributes(), {});
+    const stale = () => reissueToken(app, { user }, { ...computeShipAttributes(), max_speed_mps: -1 }, { stale: true },
+      { cargo: { lease_id: 'stale', lots: [] } });
     const gate = Promise.withResolvers();
     const taken = Promise.withResolvers();
     const holder = app.prisma.$transaction(async (tx) => {
       await lockPilot(tx, pilot.id);
       taken.resolve();
       await gate.promise;
+      return reissueToken(app, { user }, computeShipAttributes(), {}, {}, tx);
     });
     await taken.promise;
 
-    const delivery = deliver(harvesterWear(pilot, { wearPct: 20 }));
+    const delivery = harvesterWear(pilot, { wearPct: 20 });
+    const applied = deliver(delivery);
     await setTimeout(200);
-    const during = [reissue(), logIn(pilot)];
+    const reissued = stale();
+    const loggedIn = logIn(pilot);
     await setTimeout(1_100);
+    await setTimeout(1_000 - (Date.now() % 1_000));
     gate.resolve();
 
-    const [ack, ...tokens] = await Promise.all([delivery, ...during, holder]);
+    const [ack, before, during, login] = await Promise.all([applied, holder, reissued, loggedIn]);
     const notBeforeMs = Number(ack.projection.notBeforeMs);
-    for (const token of tokens.slice(0, during.length)) {
-      const claims = claimsOf(token);
-      if (claims.iat * 1000 >= notBeforeMs) assert.equal(claims.ship_attributes.harvester_health_pct, 80);
-    }
-    for (const token of [await reissue(), await logIn(pilot)]) {
+    assert.equal(claimsOf(before).ship_attributes.harvester_health_pct, 100);
+    assert.ok(claimsOf(before).iat * 1000 < notBeforeMs, 'a token with the old health is older than not-before');
+    for (const token of [during, login]) {
       const claims = claimsOf(token);
       assert.ok(claims.iat * 1000 >= notBeforeMs, 'a token with the wear off is not older than not-before');
       assert.equal(claims.ship_attributes.harvester_health_pct, 80);
+      assert.equal(claims.authority_revision, 1);
     }
+    assert.notEqual(claimsOf(during).ship_attributes.max_speed_mps, -1);
+    assert.deepEqual(claimsOf(during).factions, claimsOf(login).factions);
+    assert.equal(claimsOf(during).cargo.lease_id, leaseId);
+
+    await app.prisma.player.update({ where: { id: pilot.id }, data: { authorityNotBeforeMs: BigInt(notBeforeMs - 1_000) } });
+    const again = await deliver(delivery);
+    assert.equal(again.status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(Number(again.projection.notBeforeMs), notBeforeMs);
   });
 });

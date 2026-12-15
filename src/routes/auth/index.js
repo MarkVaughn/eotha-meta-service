@@ -7,7 +7,7 @@ import { applyDevSeed } from '../../lib/dev-seed.js';
 import { convertGuest } from '../../lib/identity.js';
 import { identityClaims } from '../../lib/identity-claims.js';
 import { onboardingOf } from '../../lib/onboarding.js';
-import { readActiveShip, signWithHarvesterHealth } from '../../lib/ship.js';
+import { lockActiveShip, readActiveShip, signAtRevision } from '../../lib/ship.js';
 import { activeMissionClaim } from '../../lib/active-mission.js';
 import { combatClaimsFor } from '../../lib/combat-orders.js';
 import { hashPassword, verifyPassword, UNUSABLE_PASSWORD_HASH } from '../../lib/password.js';
@@ -36,8 +36,9 @@ export default async function authRoutes(fastify, opts) {
   // COMBAT_ENABLED) the combat claims; a pilot without a ship or captain gets the default ship and its Level 1
   // starter here, so the first token already names the ship and its call sign. The claims are exactly what the RTSE
   // validates; `ttlSeconds` only overrides the default token lifetime, and `location` (where the client reports it is)
-  // only places a harbor the player does not have yet.
-  async function signSession(player, { ttlSeconds, location } = {}) {
+  // only places a harbor the player does not have yet. `db` is the transaction holding the pilot's lock when the claims
+  // are built again because a penalty moved the authority revision (signAtRevision).
+  async function signSession(player, { ttlSeconds, location, db = prisma } = {}) {
     // Guests and Google players are created without a harbor; every session gets one, so the token
     // carries the real home harbor rather than the fallback.
     // A harbor created here also grants the spawn faction standing, before the factions claim below is read.
@@ -45,13 +46,15 @@ export default async function authRoutes(fastify, opts) {
       const territory = opts.territory ?? fastify.territory;
       player = { ...player, harbor: await ensureHarbor(prisma, player.id, location, { territory, log: fastify.log }) };
     }
-    const ship = await readActiveShip(prisma, { sub: player.id, callsign: player.callsign });
+    const user = { sub: player.id, callsign: player.callsign };
+    const ship = db === prisma ? await readActiveShip(prisma, user) : await lockActiveShip(db, user);
     const components = ship.components.length
       ? ship.components.map(({ type, tier, quality, healthPct }) => ({ type, tier, quality: normalizeQuality(quality), healthPct }))
       : defaultComponents();
     const { captain, crew } = ship;
     const shipAttributes = computeShipAttributes(components, ship.passengersAboard, ship.traits, crew);
-    const mission = await activeMissionClaim(prisma, player.id);
+    const mission = await activeMissionClaim(db, player.id);
+    const revision = Number(player.authorityRevision ?? 0);
     const claims = {
       ...(mission && { active_mission: mission }),
       sub: player.id,
@@ -61,18 +64,21 @@ export default async function authRoutes(fastify, opts) {
       // The ship an AwayCrewManifest is bound to.
       ship_id: ship.id,
       factions: ship.factions,
-      ...(await identityClaims(prisma, player.id, shipAttributes)),
-      authority_revision: Number(player.authorityRevision ?? 0),
+      ...(await identityClaims(db, player.id, shipAttributes)),
+      authority_revision: revision,
       // The crew orders and bonuses a fight runs on, and a disabled ship's engine restore (src/lib/combat-orders.js).
       ...(env.COMBAT_ENABLED && combatClaimsFor({ ship, crew, captain }))
     };
-    return signWithHarvesterHealth(prisma, player.id, shipAttributes, (ship_attributes) => {
+    return signAtRevision(db, player.id, revision, shipAttributes, (ship_attributes) => {
       const signed = { ...claims, ship_attributes };
       const token = ttlSeconds
         ? fastify.signWithExpiry({ ...signed, exp: Math.floor(Date.now() / 1000) + ttlSeconds })
         : fastify.signSession(signed);
       return { token, components, shipAttributes: ship_attributes, harbor: player.harbor };
-    });
+    }, async (tx) => signSession(
+      await tx.player.findUnique({ where: { id: player.id }, include: { harbor: true } }),
+      { ttlSeconds, db: tx }
+    ));
   }
 
   // The response of every login: a short-lived access token plus the refresh token that renews it.
