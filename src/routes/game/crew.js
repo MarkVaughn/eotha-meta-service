@@ -153,9 +153,10 @@ export default async function crewRoutes(fastify) {
   async function dockedStation(request, reply) {
     const { stationId, dockedReceipt } = request.body;
     if (!dockedReceipt) return void reply.code(403).send(refusal({ code: 'docked_receipt_required' }));
-    const receiptRefusal = dockedReceiptRefusal(dockedReceipt, {
+    const receiptRefusal = await dockedReceiptRefusal(dockedReceipt, {
       pilotId: request.user.sub,
       publicKey: fastify.claimKey.key,
+      db: prisma,
       nowMs: Date.now(),
       log: request.log
     });

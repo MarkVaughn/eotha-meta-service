@@ -276,14 +276,25 @@ export function dockedReceiptTypeViolation(body) {
 }
 
 // Why a present `receipt` does not prove that `pilotId` is docked at `nowMs`, as the `{ error, code }`
-// body of a 403, or null when it does.
-export function dockedReceiptRefusal(receipt, { pilotId, publicKey, nowMs, log }) {
+// body of a 403, or null when it does. `db` is the Prisma client: a receipt stops working once the undock receipt of
+// its docking (same station and `dockedAtMs`) has been applied, however fresh it still is. That answers as an
+// expired one does, so a client fetches a new receipt and retries. Changes nothing.
+export async function dockedReceiptRefusal(receipt, { pilotId, publicKey, db, nowMs, log }) {
   if (receipt.pilotId !== pilotId || !verifyDockedReceipt(receipt, publicKey)) {
     return { error: 'The docked receipt is not valid for this pilot.', code: 'docked_receipt_invalid' };
   }
   log?.debug({ receiptAgeMs: nowMs - receipt.issuedAtMs }, 'docked receipt age');
   if (!isDockedReceiptFresh(receipt, nowMs)) {
     return { error: 'The docked receipt has expired. Request a new one and retry.', code: 'docked_receipt_expired' };
+  }
+  const dockedAtMs = BigInt(receipt.dockedAtMs);
+  const departed = await db.undockRecord.findFirst({
+    // The bound on undockedAtMs, never below its docking's time, is what uses the (playerId, undockedAtMs) index.
+    where: { playerId: pilotId, undockedAtMs: { gte: dockedAtMs }, stationId: receipt.dockedEntityId, dockedAtMs },
+    select: { id: true }
+  });
+  if (departed) {
+    return { error: 'The ship has undocked since this receipt was issued. Request a new one and retry.', code: 'docked_receipt_expired' };
   }
   return null;
 }

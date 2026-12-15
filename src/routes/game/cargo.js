@@ -129,7 +129,7 @@ export default async function cargoRoutes(fastify) {
     const playerId = request.user.sub;
     const { saleRecord, deferCrewPay, dockedReceipt } = request.body;
     if (dockedReceipt) {
-      const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs: Date.now(), log: request.log });
+      const refused = await dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, db: prisma, nowMs: Date.now(), log: request.log });
       if (refused) return reply.code(403).send(refused);
       const lockout = await stationLockoutRefusal(prisma, playerId, dockedReceipt.dockedEntityId, Date.now());
       if (lockout) return reply.code(403).send(lockout);

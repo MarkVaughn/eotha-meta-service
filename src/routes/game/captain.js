@@ -69,9 +69,10 @@ export default async function captainRoutes(fastify) {
   async function dockedRefusal(request) {
     const { stationId, dockedReceipt } = request.body;
     if (!dockedReceipt) return [403, refusal({ code: 'docked_receipt_required' })];
-    const receiptRefusal = dockedReceiptRefusal(dockedReceipt, {
+    const receiptRefusal = await dockedReceiptRefusal(dockedReceipt, {
       pilotId: request.user.sub,
       publicKey: fastify.claimKey.key,
+      db: prisma,
       nowMs: Date.now(),
       log: request.log
     });

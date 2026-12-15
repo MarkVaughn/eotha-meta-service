@@ -95,9 +95,10 @@ export default async function factionsRoutes(fastify) {
   async function receiptRefusal(request) {
     const { dockedReceipt } = request.body;
     if (!dockedReceipt) return [403, refusal({ code: 'docked_receipt_required' })];
-    const refused = dockedReceiptRefusal(dockedReceipt, {
+    const refused = await dockedReceiptRefusal(dockedReceipt, {
       pilotId: request.user.sub,
       publicKey: fastify.claimKey.key,
+      db: prisma,
       nowMs: Date.now(),
       log: request.log
     });
@@ -189,8 +190,8 @@ export default async function factionsRoutes(fastify) {
 
   // The same from a docked receipt (eotha-contracts 1.41.0): the dock is the station and its system and governing
   // faction are the permit's. Its nonce makes each receipt unique, so it keys the redemption as a hail receipt's does.
-  function dockedPurchase(dockedReceipt, request, nowMs) {
-    const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+  async function dockedPurchase(dockedReceipt, request, nowMs) {
+    const refused = await dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, db: prisma, nowMs, log: request.log });
     if (refused) return { failure: { code: refused.code } };
     const { dockedEntityId: stationId, systemH3, controllingFactionId: factionId, nonce } = dockedReceipt;
     return { stationId, systemH3, factionId, nonce: Buffer.from(nonce, 'base64').toString('hex') };
@@ -211,7 +212,7 @@ export default async function factionsRoutes(fastify) {
     const nowMs = Date.now();
     const fail = (code, details) => reply.code(STATUS[code]).send(refusal({ code, ...details }));
 
-    const purchase = hailReceipt ? hailedPurchase(hailReceipt, playerId, nowMs) : dockedPurchase(dockedReceipt, request, nowMs);
+    const purchase = hailReceipt ? hailedPurchase(hailReceipt, playerId, nowMs) : await dockedPurchase(dockedReceipt, request, nowMs);
     if (purchase.failure) return fail(purchase.failure.code);
     // Bought while docked, the docked gate; hailed from space, the station's lockout alone.
     const gated = dockedReceipt

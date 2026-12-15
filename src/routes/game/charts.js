@@ -276,7 +276,7 @@ export default async function chartsRoutes(fastify) {
       return reply.code(403).send({ error: 'Selling a chart requires a current docked receipt from the engine.', code: 'docked_receipt_required' });
     }
     const nowMs = Date.now();
-    const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+    const refused = await dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, db: prisma, nowMs, log: request.log });
     if (refused) return reply.code(403).send(refused);
     if (stationId !== undefined && stationId !== dockedReceipt.dockedEntityId) {
       return reply.code(403).send({ error: 'The docked receipt is for a different station.', code: 'docked_receipt_wrong_station' });

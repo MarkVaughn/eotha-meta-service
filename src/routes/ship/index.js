@@ -127,9 +127,10 @@ export default async function shipRoutes(fastify, opts) {
         code: 'docked_receipt_required'
       });
     }
-    const refusal = dockedReceiptRefusal(dockedReceipt, {
+    const refusal = await dockedReceiptRefusal(dockedReceipt, {
       pilotId: playerId,
       publicKey: fastify.claimKey.key,
+      db: prisma,
       nowMs: Date.now(),
       log: request.log
     });
@@ -309,9 +310,10 @@ export default async function shipRoutes(fastify, opts) {
     if (!dockedReceipt) {
       return reply.code(403).send({ error: 'Repairs require a docked receipt from the engine.', code: 'docked_receipt_required' });
     }
-    const refusal = dockedReceiptRefusal(dockedReceipt, {
+    const refusal = await dockedReceiptRefusal(dockedReceipt, {
       pilotId: playerId,
       publicKey: fastify.claimKey.key,
+      db: prisma,
       nowMs: Date.now(),
       log: request.log
     });

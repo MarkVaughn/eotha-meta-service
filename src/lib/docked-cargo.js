@@ -10,7 +10,7 @@ import { reissueToken, toLoadout } from './ship.js';
 export async function dockedCargoRefusal(fastify, request, { missing, nowMs }) {
   const { dockedReceipt } = request.body;
   if (!dockedReceipt) return [403, { error: missing, code: 'docked_receipt_required' }];
-  const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+  const refused = await dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, db: fastify.prisma, nowMs, log: request.log });
   if (refused) return [403, refused];
   return dockedGateRefusal(request, fastify.prisma, dockedReceipt, { nowMs });
 }
