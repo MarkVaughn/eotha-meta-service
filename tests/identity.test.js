@@ -496,6 +496,12 @@ describe('withdrawing a login', () => {
     assert.equal((await write(second.token)).statusCode, 200);
   });
 
+  test('by default, a token signed before a penalty still writes', async () => {
+    const guest = await newGuest();
+    await app.prisma.player.update({ where: { id: guest.player.id }, data: { authorityRevision: { increment: 1 } } });
+    assert.equal((await write(guest.token)).statusCode, 200);
+  });
+
   test('a reused refresh token withdraws the access tokens of its login too', async () => {
     const guest = await newGuest();
     const refreshed = json(await refresh(guest.refreshToken));

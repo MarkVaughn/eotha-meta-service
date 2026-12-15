@@ -182,6 +182,8 @@ HOST="0.0.0.0"
 # Lets guest and password sign-in run without device attestation outside development (a browser demo)
 # ALLOW_UNATTESTED_SIGNIN=true
 # ALLOW_UNATTESTED_PASSWORD_SIGNIN=false  # or ALLOW_UNATTESTED_GUEST_SIGNIN: one kind of sign-in (see "Device attestation")
+# Refuses writes from a token older than the pilot's latest penalty (see "Stale tokens"); off by default
+# REFUSE_STALE_TOKENS=true
 # Play Integrity: registered only when both are set (see "Device attestation")
 # PLAY_INTEGRITY_PACKAGE_NAME=
 # PLAY_INTEGRITY_CREDENTIALS_FILE=
@@ -1374,6 +1376,10 @@ The service calls `oauth2.googleapis.com` and `playintegrity.googleapis.com`. Fr
 ### Withdrawing a login
 
 An access token names the login it belongs to in its `sid` claim. Every `POST`, `PUT`, `PATCH` and `DELETE` behind a session token checks that the login still exists, and answers `401 { "code": "session_revoked" }` once logout or refresh-token reuse has ended it. Reads are not checked, and the engine verifies tokens on its own, so both accept the token until it expires. Dev-login tokens name no login.
+
+#### Stale tokens
+
+A penalty (a customs seizure, a fight, harvester wear and the others) raises the pilot's authority revision, and a token signed before it names the older one in `authority_revision`. With `REFUSE_STALE_TOKENS=true`, those same writes also refuse such a token, with `401 { "code": "token_stale" }`, dev-login tokens included. The client answers it by refreshing its token (dev login: signing in again) and repeating the request; a relayed claim the engine has already delivered is then answered as a repeat. It is **off by default**: turn it on only once every client does that, because the engine settles claims without handing the client a new token.
 
 ### Linking Apple and native Google later
 

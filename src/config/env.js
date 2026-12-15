@@ -64,6 +64,9 @@ const envSchema = z.object({
   // Android app's package name, and the JSON key file of a Google service account that may decode its tokens.
   PLAY_INTEGRITY_PACKAGE_NAME: optionalString(z.string().regex(/^[A-Za-z0-9_.]+$/, 'must be an Android package name')),
   PLAY_INTEGRITY_CREDENTIALS_FILE: optionalString(z.string().min(1)),
+  // Refuses, on writes, a session token whose `authority_revision` is behind the pilot's (401 `token_stale`). Off by
+  // default: turn it on only once the clients refresh their token and retry on that code.
+  REFUSE_STALE_TOKENS: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).default('false')).transform((value) => value === 'true'),
   // Signs the `combat` and engines-offline claims (src/lib/combat-orders.js) into every session token and settles
   // combat outcomes (src/lib/combat-settlement.js), for engines running with RTSE_COMBAT. Off by default: tokens carry
   // no combat claim, no combat data is read and a combat outcome is refused on both settlement paths.
