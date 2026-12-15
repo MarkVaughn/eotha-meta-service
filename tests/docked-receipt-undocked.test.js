@@ -54,7 +54,7 @@ async function engineReport(pilot, castOff) {
   assert.equal(ShipStateReportAck.decode(res.rawPayload).status, ShipStateReportStatus.SHIP_STATE_REPORT_STATUS_APPLIED);
 }
 
-const upgrade = (pilot, receipt) => call(pilot, 'POST', '/ship/upgrade', { componentType: 'RADAR', targetTier: 2, dockedReceipt: receipt });
+const upgrade = (pilot, receipt) => call(pilot, 'POST', '/ship/upgrade', { componentType: 'HULL', targetTier: 2, dockedReceipt: receipt });
 const repair = (pilot, receipt) => call(pilot, 'POST', '/ship/repair', { dockedReceipt: receipt });
 const board = (pilot, receipt) => call(pilot, 'POST', '/game/crew/board', { dockedReceipt: receipt });
 const hire = (pilot, receipt, candidateId) => call(pilot, 'POST', '/game/crew/hire', { candidateId, dockedReceipt: receipt });
@@ -77,9 +77,11 @@ for (const [via, depart] of [['the client relay', relay], ["the engine's ship st
 
     refusedAs(await upgrade(pilot, receipt), 'docked_receipt_expired');
     refusedAs(await repair(pilot, receipt), 'docked_receipt_expired');
-    // Crew routes answer an expired receipt as a missing one.
-    refusedAs(await board(pilot, receipt), 'docked_receipt_required');
-    refusedAs(await hire(pilot, receipt, candidate.id), 'docked_receipt_required');
+    // Crew routes answer an expired receipt as a missing one, with the code in `error`.
+    for (const res of [await board(pilot, receipt), await hire(pilot, receipt, candidate.candidateId)]) {
+      assert.equal(res.statusCode, 403, res.body);
+      assert.equal(json(res).error, 'docked_receipt_required', res.body);
+    }
     assert.equal(await credits(), before);
     assert.equal(await app.prisma.crewMember.count({ where: { playerId: pilot.id } }), 0);
   });
