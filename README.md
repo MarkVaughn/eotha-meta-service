@@ -329,7 +329,7 @@ A server that is listening deletes old rows a minute after it starts and then on
 | `auth_session`, `RefreshToken` | 7 days after expiry |
 | `auth_verification` | 1 day after expiry |
 
-No other table is pruned. `CreditLedger` is append-only. In particular, the once-only records keyed by a signed claim's nonce, a mission or a site (`CompletedMission`, `AbandonedMission`, `CargoSale`, `NpcSettlement`, `CombatLedger` and the like) are kept, and so are `BoughtOre`'s tallies and `BerthPermit`, which covers a ship for as long as it stays docked.
+The daily prune deletes from no other table, and `CreditLedger` is append-only. In particular, the once-only records keyed by a signed claim's nonce, a mission or a site (`CompletedMission`, `AbandonedMission`, `CargoSale`, `NpcSettlement`, `CombatLedger` and the like) are kept, and so are `BoughtOre`'s tallies and `BerthPermit`, which covers a ship for as long as it stays docked.
 
 ---
 

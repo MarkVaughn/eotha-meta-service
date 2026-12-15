@@ -1,7 +1,7 @@
 // How long the daily prune (src/lib/prune.js) keeps the rows of each table that otherwise grows without limit. Periods are
 // far longer than the windows in which a row can still answer a replay or guard against an exploit; what each rule
-// spares whatever its age is in the rule itself. Tables not listed here are never pruned: most are once-only guards
-// keyed by a signed record's nonce, mission or site, which a late or repeated record still has to meet.
+// spares whatever its age is in the rule itself. It never deletes from a table not listed here: most of those are
+// once-only guards keyed by a signed record's nonce, mission or site, which a late or repeated record still has to meet.
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const PRUNE_INTERVAL_MS = DAY_MS;
