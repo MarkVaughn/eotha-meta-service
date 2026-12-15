@@ -95,7 +95,7 @@ export default async function intelRoutes(fastify) {
       reply.code(403).send({ error: 'The intel terminal requires a docked receipt from the engine.', code: 'docked_receipt_required' });
       return null;
     }
-    const refusal = dockedReceiptRefusal(receipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+    const refusal = await dockedReceiptRefusal(receipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, db: prisma, nowMs, log: request.log });
     if (refusal) {
       reply.code(403).send(refusal);
       return null;

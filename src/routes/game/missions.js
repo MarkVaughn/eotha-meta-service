@@ -343,9 +343,10 @@ export default async function missionsRoutes(fastify) {
           code: 'docked_receipt_required'
         });
       }
-      const refusal = dockedReceiptRefusal(dockedReceipt, {
+      const refusal = await dockedReceiptRefusal(dockedReceipt, {
         pilotId: playerId,
         publicKey: fastify.claimKey.key,
+        db: prisma,
         nowMs,
         log: request.log
       });
@@ -496,7 +497,7 @@ export default async function missionsRoutes(fastify) {
     // abandon a mission. Without a receipt the abandon is in flight.
     if (dockedReceipt) {
       if (!fastify.claimKey) return fastify.requireClaimKey(request, reply);
-      const refusal = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+      const refusal = await dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, db: prisma, nowMs, log: request.log });
       if (refusal) return reply.code(403).send(refusal);
       const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs, lockout: false });
       if (gated) return reply.code(gated[0]).send(gated[1]);
@@ -598,7 +599,7 @@ export default async function missionsRoutes(fastify) {
         result: 'DISEMBARK_RESULT_RECEIPT_INVALID'
       });
     }
-    const refusal = dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, nowMs, log: request.log });
+    const refusal = await dockedReceiptRefusal(dockedReceipt, { pilotId: playerId, publicKey: fastify.claimKey.key, db: prisma, nowMs, log: request.log });
     if (refusal) {
       const result = refusal.code === 'docked_receipt_expired' ? 'DISEMBARK_RESULT_RECEIPT_EXPIRED' : 'DISEMBARK_RESULT_RECEIPT_INVALID';
       return reply.code(403).send({ ...refusal, result });
@@ -815,7 +816,7 @@ export default async function missionsRoutes(fastify) {
     // A docking the claim is relayed from is held to the guild shipyard's berth like any docked service, though not to a
     // station lockout: a locked-out pilot can still complete a mission. Without a receipt it is relayed from anywhere.
     if (dockedReceipt) {
-      const refused = dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, nowMs: Date.now(), log: request.log });
+      const refused = await dockedReceiptRefusal(dockedReceipt, { pilotId: request.user.sub, publicKey: fastify.claimKey.key, db: prisma, nowMs: Date.now(), log: request.log });
       if (refused) return reply.code(403).send(refused);
       const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { lockout: false });
       if (gated) return reply.code(gated[0]).send(gated[1]);
