@@ -60,7 +60,7 @@ eotha-meta-service/
 │   │   ├── npc.js              # NPC settlement constants: payment window, trade sides, voucher kinds
 │   │   └── patterns.js         # Shapes of engine identifiers (H3 cells, station ids, UUIDs)
 │   ├── lib/
-│   │   ├── attestation/        # Device-attestation verifier registry, Play Integrity policy
+│   │   ├── attestation/        # Device-attestation verifier registry, Play Integrity policy and Google call
 │   │   ├── abandon-terms.js    # What abandoning a held mission costs at its origin and away from it, shared by the abandon and GET /missions/active
 │   │   ├── auth.js             # Better Auth instance (Player as user, anonymous plugin)
 │   │   ├── berth.js            # The guild shipyard berth: which docks charge one, the permit covering a docking, the 402 refusal of an unpaid docking
@@ -181,6 +181,12 @@ HOST="0.0.0.0"
 # GOOGLE_CLIENT_SECRET=
 # Lets guest and password sign-in run without device attestation outside development (a browser demo)
 # ALLOW_UNATTESTED_SIGNIN=true
+# ALLOW_UNATTESTED_PASSWORD_SIGNIN=false  # or ALLOW_UNATTESTED_GUEST_SIGNIN: one kind of sign-in (see "Device attestation")
+# Refuses writes from a token older than the pilot's latest penalty (see "Stale tokens"); off by default
+# REFUSE_STALE_TOKENS=true
+# Play Integrity: registered only when both are set (see "Device attestation")
+# PLAY_INTEGRITY_PACKAGE_NAME=
+# PLAY_INTEGRITY_CREDENTIALS_FILE=
 # Signs the combat claims into session tokens and settles combat outcomes, for engines running with RTSE_COMBAT (see "Combat claims"); off by default
 # COMBAT_ENABLED=true
 # BETTER_AUTH_SECRET=  # defaults to a key derived from keys/private.pem
@@ -354,7 +360,7 @@ The daily prune deletes from no other table, and `CreditLedger` is append-only. 
 - `POST /auth/refresh`
   - Body `{ refreshToken }`. Rotates the refresh token and returns a new access token in the same shape as login (see [Session response](#session-response)). A token that was already rotated revokes its whole family (`401 refresh_token_reused`).
 - `POST /auth/logout`
-  - Body `{ refreshToken }`. Ends that login.
+  - Body `{ refreshToken }`. Ends that login. Its access tokens are refused on writes from then on (see [Withdrawing a login](#withdrawing-a-login)).
 - `POST /auth/link/email` (Protected, guests only; development only, `404` unless `NODE_ENV=development`)
   - The address is not verified, so the route stays off elsewhere until it is.
   - Body `{ email, password, callsign? }`. Links an email and password to the calling guest, keeping the player id, so nothing is lost and guest-only restrictions lift (see [Guest hull lock](#guest-hull-lock)). The guest receives `ACCOUNT_STARTING_CREDITS` once, with the conversion (see [Starting credits](#starting-credits)). Returns a fresh access token.
@@ -1250,7 +1256,7 @@ The session token's `active_lockouts` lists only stations, so a ban reaches the 
 **Better Auth's HTTP handler is not mounted.** Every sign-in goes through the routes above so the attestation check cannot be bypassed; they drive Better Auth in-process. Passwords are verified by `src/lib/password.js` against `Player.passwordHash`, so existing players, their argon2id hashes and the legacy SHA-256 upgrade-on-login keep working unchanged; Better Auth's `emailAndPassword` is not enabled. Better Auth's `jwt` plugin is not used either: it keeps its own generated keys, while the RTSE needs tokens signed by the shared keypair with the existing claims.
 
 **Tokens.**
-- *Access token*: an EdDSA JWT signed with `keys/private.pem` carrying the claims the RTSE validates today (`sub`, `callsign`, `home_h3`, `ship_attributes`, `factions`, `iat`, `exp`), `iss` and `token_use` (see [Service-to-service access](#service-to-service-access)), plus `ship_id`, the [identity claims](#identity-claims), optional `active_mission`, and `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` with `COMBAT_ENABLED`; see [Factions](#factions-1) for `factions`, [Faction missions (V2)](#faction-missions-v2) for `active_mission` and [Combat claims](#combat-claims) for the last three). `ship_id` is the id of the pilot's active ship, the one an `AwayCrewManifest` is bound to (see [Planetary expeditions](#planetary-expeditions-schema-claim-verifier-crew-manifest-and-settlement)): every sign-in creates the ship if the pilot has none, so every token carries it, and every token a route reissues reads it again. `ship_attributes.hull_tier` (integer 1 to 5) is the tier of the pilot's HULL component, so the engine reads the hull tier directly instead of deriving it from `max_hull_hp`; it is recomputed with the other attributes whenever the token is minted or reissued (including after `POST /ship/upgrade`), and guests stay at 1 because they cannot upgrade the hull. `ship_attributes.passengers_aboard` is the persisted passenger count, bounded by `passenger_capacity` (see [Passengers aboard](#passengers-aboard)). It is stateless and short-lived (`ACCESS_TOKEN_TTL_SECONDS`, default 15 minutes). Tokens retain a `kid` header, so the RTSE can keep pinning `keys/public.pem` or later fetch `/.well-known/jwks.json`. `POST /ship/upgrade` re-signs claims but keeps the original `exp`, so only a refresh extends a login. A token from `POST /game/cargo/lease` also carries a `cargo` claim (see [Cargo persistence and sales](#cargo-persistence-and-sales)); no other token does.
+- *Access token*: an EdDSA JWT signed with `keys/private.pem` carrying the claims the RTSE validates today (`sub`, `callsign`, `home_h3`, `ship_attributes`, `factions`, `iat`, `exp`), `iss` and `token_use` (see [Service-to-service access](#service-to-service-access)), plus `ship_id`, the [identity claims](#identity-claims), `sid` when it belongs to a login (see [Withdrawing a login](#withdrawing-a-login)), optional `active_mission`, and `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` with `COMBAT_ENABLED`; see [Factions](#factions-1) for `factions`, [Faction missions (V2)](#faction-missions-v2) for `active_mission` and [Combat claims](#combat-claims) for the last three). `ship_id` is the id of the pilot's active ship, the one an `AwayCrewManifest` is bound to (see [Planetary expeditions](#planetary-expeditions-schema-claim-verifier-crew-manifest-and-settlement)): every sign-in creates the ship if the pilot has none, so every token carries it, and every token a route reissues reads it again. `ship_attributes.hull_tier` (integer 1 to 5) is the tier of the pilot's HULL component, so the engine reads the hull tier directly instead of deriving it from `max_hull_hp`; it is recomputed with the other attributes whenever the token is minted or reissued (including after `POST /ship/upgrade`), and guests stay at 1 because they cannot upgrade the hull. `ship_attributes.passengers_aboard` is the persisted passenger count, bounded by `passenger_capacity` (see [Passengers aboard](#passengers-aboard)). It is stateless and short-lived (`ACCESS_TOKEN_TTL_SECONDS`, default 15 minutes). Tokens retain a `kid` header, so the RTSE can keep pinning `keys/public.pem` or later fetch `/.well-known/jwks.json`. `POST /ship/upgrade` re-signs claims but keeps the original `exp`, so only a refresh extends a login. A token from `POST /game/cargo/lease` also carries a `cargo` claim (see [Cargo persistence and sales](#cargo-persistence-and-sales)); no other token does.
 - *Presenting the access token*: authenticated routes read it from `Authorization: Bearer <jwt>`, or, only when no Bearer is present, from `X-Eotha-Token: <jwt>`. A browser behind a basic-auth tunnel (the ngrok dev client) cannot send `Authorization`, because it overrides the cached basic-auth login. Both sources get the same signature, issuer and expiry checks. The RTSE-facing internal routes accept neither (see the workload-identity note under the internal routes).
 - *Refresh token*: opaque, single-use, stored hashed. Every login creates a Better Auth session; that session's refresh tokens form the token family. Each refresh consumes the presented token and issues its successor. Presenting a consumed token means a copy exists, so the family is revoked and the Better Auth session deleted. A refresh also fails once the session expires (`SESSION_TTL_DAYS`, default 90) or is logged out. Better Auth has no built-in rotation or reuse detection, so this is implemented in `src/lib/refresh-tokens.js`.
 - `/auth/dev-login` keeps minting its 24-hour token, because the dev client has no refresh flow.
@@ -1336,7 +1342,7 @@ Every token issued or reissued, a cargo lease's included, carries these with the
 
 ### Running the demo with `NODE_ENV=production`
 
-`NODE_ENV=production` (also the default when unset) switches off exactly four things: `GET /auth/dev-login`, `POST /ship/dev/passengers`, `POST /auth/register` and `POST /auth/link/email` (`404`). Also in production, [device attestation](#device-attestation) refuses guest and password sign-in until a verifier is registered, which a browser demo cannot satisfy. For the demo set **`ALLOW_UNATTESTED_SIGNIN=true`**: it lets `POST /auth/guest` and `POST /auth/login` run with no verifier registered, exactly as development does (a registered verifier is still enforced, and startup logs a warning). It is off by default. It does not turn registration or email linking on. A demo that offers only guest and Google sign-in has to refuse `/auth/login` at its proxy, and should refuse `/auth/register` and `/auth/link/email` there too as a second line.
+`NODE_ENV=production` (also the default when unset) switches off exactly four things: `GET /auth/dev-login`, `POST /ship/dev/passengers`, `POST /auth/register` and `POST /auth/link/email` (`404`). Also in production, [device attestation](#device-attestation) refuses guest and password sign-in until a verifier is registered, which a browser demo cannot satisfy. For the demo set **`ALLOW_UNATTESTED_SIGNIN=true`**: it lets `POST /auth/guest` and `POST /auth/login` run with no verifier registered, exactly as development does (a registered verifier is still enforced; with none registered, startup logs a warning). It is off by default. It does not turn registration or email linking on. A demo that offers only guest and Google sign-in sets `ALLOW_UNATTESTED_PASSWORD_SIGNIN=false`, which refuses `/auth/login`, and should refuse `/auth/register` and `/auth/link/email` there too as a second line.
 
 Guests and Google players get a home harbor, a spawn point and the gateway address just as dev login pilots do (see [Session response](#session-response)). What a production guest or Google player still hits:
 
@@ -1350,11 +1356,30 @@ Guests cannot upgrade the `HULL` component: `POST /ship/upgrade` refuses it with
 
 ### Device attestation
 
-> **Production sign-in is intentionally unavailable until real verifiers are wired.** Outside `NODE_ENV=development`, `POST /auth/guest` and `POST /auth/login` (including existing email/password players) are refused with `503 attestation_unavailable` until Play Integrity and App Attest verifiers and their credentials are registered. Wiring them is the first follow-up.
+> **Production sign-in is unavailable until a verifier is registered.** Outside `NODE_ENV=development`, `POST /auth/guest` and `POST /auth/login` (including existing email/password players) are refused with `503 attestation_unavailable` unless [Play Integrity](#play-integrity) is configured or unattested sign-in is allowed.
 
-`POST /auth/guest`, `POST /auth/login` and `POST /auth/register` (development only) are guarded by `fastify.requireAttestation`. It is strict: when verification fails, or when no verifier is configured outside `NODE_ENV=development`, the request is refused (`403 attestation_failed` / `attestation_required`, or `503 attestation_unavailable` when unconfigured). There is no restricted-token fallback. In development with no verifier registered the check is skipped so local flows work.
+`POST /auth/guest`, `POST /auth/login` and `POST /auth/register` (development only) are guarded by `fastify.requireAttestation`. It is strict: when verification fails, or when no verifier is configured outside `NODE_ENV=development`, the request is refused (`403 attestation_failed` / `attestation_required`, or `503 attestation_unavailable` when unconfigured). There is no restricted-token fallback. With no verifier registered, the check is skipped in development, so local flows work, and for a kind of sign-in that is allowed unattested: `ALLOW_UNATTESTED_SIGNIN=true` allows both kinds, while `ALLOW_UNATTESTED_GUEST_SIGNIN` (`/auth/guest`) and `ALLOW_UNATTESTED_PASSWORD_SIGNIN` (`/auth/login`, `/auth/register`) replace it for their own kind when set. A registered verifier applies to every one of these sign-ins, whatever the switches say.
 
-Verifiers implement `{ platform, verify({ token, deviceId }) => { ok } }` (`src/lib/attestation/index.js`) and are registered with `fastify.attestation.register(...)` or the plugin's `verifiers` option. `createPlayIntegrityVerifier` implements the Play Integrity verdict policy (package name, `PLAY_RECOGNIZED`, `MEETS_DEVICE_INTEGRITY`, freshness, nonce = base64url SHA-256 of the device id); the Google call that decodes the token is injected as `decode`. **No verifier is registered by default**, so a deployment must register one before clients can sign in. App Attest / DeviceCheck verifiers are not written yet.
+Verifiers implement `{ platform, verify({ token, deviceId }) => { ok } }` (`src/lib/attestation/index.js`) and are registered with `fastify.attestation.register(...)` or the plugin's `verifiers` option. `createPlayIntegrityVerifier` implements the Play Integrity verdict policy (package name, `PLAY_RECOGNIZED`, `MEETS_DEVICE_INTEGRITY`, freshness, nonce = base64url SHA-256 of the device id); the Google call that decodes the token is injected as `decode`. **No verifier is registered by default.** App Attest / DeviceCheck verifiers are not written yet.
+
+#### Play Integrity
+
+Setting both of these registers the verifier at startup; the service refuses to start with only one, or with a key file it cannot use.
+
+| Variable | Value |
+|---|---|
+| `PLAY_INTEGRITY_PACKAGE_NAME` | The Android app's package name |
+| `PLAY_INTEGRITY_CREDENTIALS_FILE` | Path to the JSON key file of a service account in the Google Cloud project that the app's Play Console entry links, with the Play Integrity API enabled |
+
+The service calls `oauth2.googleapis.com` and `playintegrity.googleapis.com`. From then on a guest or password sign-in without a valid Play Integrity token is refused, which includes every browser client; Sign in with Google is not attested.
+
+### Withdrawing a login
+
+An access token names the login it belongs to in its `sid` claim. Every `POST`, `PUT`, `PATCH` and `DELETE` behind a session token checks that the login still exists, and answers `401 { "code": "session_revoked" }` once logout or refresh-token reuse has ended it. Reads are not checked, and the engine verifies tokens on its own, so both accept the token until it expires. Dev-login tokens name no login.
+
+#### Stale tokens
+
+A penalty (a customs seizure, a fight, harvester wear and the others) raises the pilot's authority revision, and a token signed before it names the older one in `authority_revision`. With `REFUSE_STALE_TOKENS=true`, those same writes also refuse such a token, with `401 { "code": "token_stale" }`, dev-login tokens included. The client answers it by refreshing its token (dev login: signing in again) and repeating the request; a relayed claim the engine has already delivered is then answered as a repeat. It is **off by default**: turn it on only once every client does that, because the engine settles claims without handing the client a new token.
 
 ### Linking Apple and native Google later
 

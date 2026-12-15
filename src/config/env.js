@@ -56,6 +56,17 @@ const envSchema = z.object({
   // Lets POST /auth/guest and POST /auth/login run without a registered device-attestation verifier
   // outside development (a browser demo cannot attest). Off by default; a registered verifier still applies.
   ALLOW_UNATTESTED_SIGNIN: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).default('false')).transform((value) => value === 'true'),
+  // The same, for one kind of sign-in: guests (POST /auth/guest) or email and password (POST /auth/login and the
+  // development-only /auth/register). Unset, each follows ALLOW_UNATTESTED_SIGNIN; set, it replaces it for that kind.
+  ALLOW_UNATTESTED_GUEST_SIGNIN: optionalString(z.enum(['true', 'false']).transform((value) => value === 'true')),
+  ALLOW_UNATTESTED_PASSWORD_SIGNIN: optionalString(z.enum(['true', 'false']).transform((value) => value === 'true')),
+  // Both set registers the Play Integrity verifier, which every guest and password sign-in must then pass: the
+  // Android app's package name, and the JSON key file of a Google service account that may decode its tokens.
+  PLAY_INTEGRITY_PACKAGE_NAME: optionalString(z.string().regex(/^[A-Za-z0-9_.]+$/, 'must be an Android package name')),
+  PLAY_INTEGRITY_CREDENTIALS_FILE: optionalString(z.string().min(1)),
+  // Refuses, on writes, a session token whose `authority_revision` is behind the pilot's (401 `token_stale`). Off by
+  // default: turn it on only once the clients refresh their token and retry on that code.
+  REFUSE_STALE_TOKENS: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).default('false')).transform((value) => value === 'true'),
   // Signs the `combat` and engines-offline claims (src/lib/combat-orders.js) into every session token and settles
   // combat outcomes (src/lib/combat-settlement.js), for engines running with RTSE_COMBAT. Off by default: tokens carry
   // no combat claim, no combat data is read and a combat outcome is refused on both settlement paths.
@@ -104,6 +115,9 @@ const envSchema = z.object({
 }).superRefine((value, ctx) => {
   if (value.INTERNAL_PORT === value.PORT) {
     ctx.addIssue({ code: 'custom', path: ['INTERNAL_PORT'], message: 'INTERNAL_PORT must differ from PORT' });
+  }
+  if (Boolean(value.PLAY_INTEGRITY_PACKAGE_NAME) !== Boolean(value.PLAY_INTEGRITY_CREDENTIALS_FILE)) {
+    ctx.addIssue({ code: 'custom', path: ['PLAY_INTEGRITY_CREDENTIALS_FILE'], message: 'PLAY_INTEGRITY_PACKAGE_NAME and PLAY_INTEGRITY_CREDENTIALS_FILE must be set together' });
   }
   if (Boolean(value.GOOGLE_CLIENT_ID) !== Boolean(value.GOOGLE_CLIENT_SECRET)) {
     ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together' });

@@ -1,37 +1,57 @@
 import fp from 'fastify-plugin';
 import env from '../config/env.js';
+import { createPlayIntegrityDecoder, readServiceAccount } from '../lib/attestation/google-decode.js';
 import { AttestationError, createAttestationService } from '../lib/attestation/index.js';
+import { createPlayIntegrityVerifier } from '../lib/attestation/play-integrity.js';
 
 /**
  * Device attestation for native-client sign-in. Decorates `fastify.attestation` (the verifier
- * registry) and `fastify.requireAttestation` (a preHandler that refuses unverified requests).
- * Clients send `X-Attestation-Platform` and `X-Attestation-Token`.
+ * registry) and `fastify.requireAttestation(signIn)`, which builds the preHandler that refuses
+ * unverified `'guest'` or `'password'` sign-ins. Clients send `X-Attestation-Platform` and
+ * `X-Attestation-Token`. The Play Integrity verifier is registered when it is configured.
  *
  * @param {object} opts
  * @param {import('../lib/attestation/index.js').Verifier[]} [opts.verifiers]
  * @param {boolean} [opts.development] Overrides the NODE_ENV check (tests).
- * @param {boolean} [opts.allowUnattested] Overrides ALLOW_UNATTESTED_SIGNIN (tests).
+ * @param {{ guest?: boolean, password?: boolean }} [opts.allowUnattested] Overrides the ALLOW_UNATTESTED_* switches (tests).
+ * @param {{ packageName: string, credentialsFile: string, fetch?: typeof fetch }} [opts.playIntegrity] Overrides PLAY_INTEGRITY_* (tests).
  */
 async function attestationPlugin(fastify, opts) {
-  // ALLOW_UNATTESTED_SIGNIN is the explicit opt-in for a browser demo, which cannot attest: it relaxes
+  // The ALLOW_UNATTESTED_* switches are the explicit opt-in for a browser demo, which cannot attest: they relax
   // only the empty-registry case exactly as development does, and a registered verifier still applies.
-  const allowUnattested = opts.allowUnattested ?? env.ALLOW_UNATTESTED_SIGNIN;
-  if (allowUnattested && env.NODE_ENV !== 'development') {
-    fastify.log.warn('ALLOW_UNATTESTED_SIGNIN is on: guest and password sign-in run without device attestation unless a verifier is registered.');
-  }
+  const allowUnattested = {
+    guest: env.ALLOW_UNATTESTED_GUEST_SIGNIN ?? env.ALLOW_UNATTESTED_SIGNIN,
+    password: env.ALLOW_UNATTESTED_PASSWORD_SIGNIN ?? env.ALLOW_UNATTESTED_SIGNIN,
+    ...opts.allowUnattested
+  };
   const attestation = createAttestationService({
-    development: opts.development ?? (env.NODE_ENV === 'development' || allowUnattested),
+    development: opts.development ?? env.NODE_ENV === 'development',
     log: fastify.log
   });
   for (const verifier of opts.verifiers ?? []) attestation.register(verifier);
 
+  const playIntegrity = opts.playIntegrity ?? (env.PLAY_INTEGRITY_PACKAGE_NAME && {
+    packageName: env.PLAY_INTEGRITY_PACKAGE_NAME, credentialsFile: env.PLAY_INTEGRITY_CREDENTIALS_FILE
+  });
+  if (playIntegrity) {
+    const { packageName, credentialsFile, fetch } = playIntegrity;
+    const decode = await createPlayIntegrityDecoder({ packageName, account: readServiceAccount(credentialsFile), fetch });
+    attestation.register(createPlayIntegrityVerifier({ packageName, decode }));
+  }
+
+  const unattested = Object.keys(allowUnattested).filter((signIn) => allowUnattested[signIn]);
+  if (unattested.length && !attestation.configured && env.NODE_ENV !== 'development') {
+    fastify.log.warn(`Unattested sign-in is allowed: ${unattested.join(' and ')} sign-in runs without device attestation.`);
+  }
+
   fastify.decorate('attestation', attestation);
-  fastify.decorate('requireAttestation', async (request, reply) => {
+  fastify.decorate('requireAttestation', (signIn) => async (request, reply) => {
     try {
       await attestation.check({
         platform: request.headers['x-attestation-platform'],
         token: request.headers['x-attestation-token'],
-        deviceId: request.body?.deviceId
+        deviceId: request.body?.deviceId,
+        allowUnattested: allowUnattested[signIn]
       });
     } catch (err) {
       if (!(err instanceof AttestationError)) throw err;

@@ -25,8 +25,8 @@ export class AttestationError extends Error {
 
 /**
  * Registry of device-attestation verifiers. Strict by design: when a request cannot be verified
- * the sign-in is refused, with no restricted-token fallback. The only relaxation is development,
- * where an empty registry lets the local dev flow run without a real device.
+ * the sign-in is refused, with no restricted-token fallback. The only relaxation is an empty registry, in
+ * development (the local dev flow runs without a real device) or for a check that allows unattested requests.
  */
 export function createAttestationService({ development = false, log } = {}) {
   const verifiers = new Map();
@@ -44,9 +44,9 @@ export function createAttestationService({ development = false, log } = {}) {
     },
 
     /** Resolves when the evidence is accepted; throws AttestationError otherwise. */
-    async check({ platform, token, deviceId } = {}) {
+    async check({ platform, token, deviceId, allowUnattested = false } = {}) {
       if (verifiers.size === 0) {
-        if (development) return;
+        if (development || allowUnattested) return;
         throw new AttestationError(503, 'attestation_unavailable');
       }
       if (typeof platform !== 'string' || typeof token !== 'string' || !token) {
