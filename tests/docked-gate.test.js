@@ -20,8 +20,8 @@ const GATED = [
   'POST /game/missions/accept', 'POST /game/missions/abandon', 'POST /game/missions/disembark', 'POST /game/missions/complete',
   'POST /ship/upgrade', 'POST /ship/repair'
 ];
-// Only what a broke or unwelcome pilot needs to recover: selling cargo and charts, and undocking.
-const EXEMPT = ['POST /game/cargo/sell', 'POST /game/charts/sell', 'POST /game/ship/undock'];
+// Only what a broke or unwelcome pilot needs to recover: selling cargo and charts, undocking, and paying its customs fines.
+const EXEMPT = ['POST /game/cargo/sell', 'POST /game/charts/sell', 'POST /game/ship/undock', 'POST /game/customs/settle'];
 
 const routesOf = (docked) => app.dockedRoutes.filter((route) => route.docked === docked).map(({ method, url }) => `${method} ${url}`).sort();
 

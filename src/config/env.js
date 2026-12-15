@@ -71,6 +71,11 @@ const envSchema = z.object({
   // combat outcomes (src/lib/combat-settlement.js), for engines running with RTSE_COMBAT. Off by default: tokens carry
   // no combat claim, no combat data is read and a combat outcome is refused on both settlement paths.
   COMBAT_ENABLED: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false', '1', '0']).default('false')).transform((value) => value === 'true' || value === '1'),
+  // Assesses the fine of a tier 3 or 4 customs capture instead of taking it at once (eotha-contracts 1.57.0): the fine
+  // is owed, settled by hail or docked (POST /game/customs/settle) or garnished from the pilot's payouts. Off by
+  // default: turn it on only once every engine drops its own lockout record when a capture is settled (the last step
+  // of the 1.57.0 rollout), or a paid fine would not reopen the station.
+  CUSTOMS_FINE_ASSESSMENT_ENABLED: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false', '1', '0']).default('false')).transform((value) => value === 'true' || value === '1'),
   // Raw Ed25519 public key (64 hex characters) that engine-signed claims verify against. This is a
   // dedicated claim key pair, never the login key in KEYS_DIR; the engine holds the private half.
   CLAIM_PUBLIC_KEY: optionalString(z.string().regex(/^[0-9a-fA-F]{64}$/, 'must be 64 hex characters (a raw Ed25519 public key)')),

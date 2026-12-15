@@ -542,9 +542,13 @@ async function lockOutOfStations(tx, playerId, crime, nowMs) {
       where,
       update: {
         until: new Date(Math.max(crime.lockoutUntilMs, existing?.until.getTime() ?? 0)),
+        // The crime's own part, which paying the station's customs fines does not end (src/lib/customs-fines.js).
+        crimeUntil: new Date(Math.max(crime.lockoutUntilMs, existing?.crimeUntil?.getTime() ?? 0)),
         ...(existing?.until.getTime() > nowMs ? {} : { tier: COMBAT_LOCKOUT_TIER })
       },
-      create: { playerId, stationId, until: new Date(crime.lockoutUntilMs), tier: COMBAT_LOCKOUT_TIER }
+      create: {
+        playerId, stationId, until: new Date(crime.lockoutUntilMs), crimeUntil: new Date(crime.lockoutUntilMs), tier: COMBAT_LOCKOUT_TIER
+      }
     });
   }
 }
