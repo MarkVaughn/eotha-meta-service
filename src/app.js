@@ -14,6 +14,7 @@ import intelPlugin from './plugins/intel.js';
 import attestationPlugin from './plugins/attestation.js';
 import identityPlugin from './plugins/identity.js';
 import internalWorkloadPlugin from './plugins/internal-workload.js';
+import internalListenerPlugin from './plugins/internal-listener.js';
 import territoryPlugin from './plugins/territory.js';
 import dockedGatePlugin from './plugins/docked-gate.js';
 import authRoutes from './routes/auth/index.js';
@@ -59,6 +60,7 @@ await fastify.register(cors, {
 // After CORS, so a browser can read a 429; before any route.
 await fastify.register(rateLimitPlugin, appRateLimitOptions);
 await fastify.register(prismaPlugin);
+await fastify.register(internalListenerPlugin);
 await fastify.register(securityPlugin);
 await fastify.register(claimKeyPlugin);
 await fastify.register(internalWorkloadPlugin);
@@ -132,6 +134,10 @@ const start = async () => {
     stopOnSignals(fastify);
     await fastify.listen({ port, host });
     fastify.log.info(`🌐 Eotha Meta Service listening on port ${port}`);
+    if (fastify.listenInternal) {
+      const { port: internalPort } = await fastify.listenInternal();
+      fastify.log.info(`Internal routes are served on port ${internalPort} only.`);
+    }
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);

@@ -36,6 +36,34 @@ if [ -n "$voucher" ] && [ -f "$voucher" ] && ! readable "$voucher"; then
   export INTEL_VOUCHER_PRIVATE_KEY_FILE="$copy_dir/intel-voucher.pem"
 fi
 
+enforcement="${ENFORCEMENT_PRIVATE_KEY_FILE:-}"
+if [ -n "$enforcement" ] && [ -f "$enforcement" ] && ! readable "$enforcement"; then
+  private_copy "$enforcement" enforcement.pem
+  export ENFORCEMENT_PRIVATE_KEY_FILE="$copy_dir/enforcement.pem"
+fi
+
+# A comma-separated list: each unreadable file is copied and its entry rewritten.
+if [ -n "${LOGIN_PUBLIC_KEY_FILES:-}" ]; then
+  list=""
+  count=0
+  saved_ifs="$IFS"
+  IFS=,
+  set -f
+  for entry in $LOGIN_PUBLIC_KEY_FILES; do
+    IFS="$saved_ifs"
+    file="$(printf '%s' "$entry" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    if [ -n "$file" ] && [ -f "$file" ] && ! readable "$file"; then
+      count=$((count + 1))
+      private_copy "$file" "login-public-$count.pem"
+      file="$copy_dir/login-public-$count.pem"
+    fi
+    list="${list:+$list,}$file"
+  done
+  set +f
+  IFS="$saved_ifs"
+  export LOGIN_PUBLIC_KEY_FILES="$list"
+fi
+
 claim="${CLAIM_PUBLIC_KEY_FILE:-}"
 if [ -n "$claim" ] && [ -f "$claim" ] && ! readable "$claim"; then
   private_copy "$claim" claim-public.key
