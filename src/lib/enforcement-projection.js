@@ -16,13 +16,14 @@ const floorToSecondMs = (value) => (BigInt(value ?? 0) / 1000n) * 1000n;
  * entry per guild, which bars every shipyard of the guild. Customs citations are the mining violations'
  * and then the combat crimes', each listed by itself.
  */
-export async function buildEnforcementProjection(db, playerId, { nowMs = Date.now(), revision } = {}) {
+export async function buildEnforcementProjection(db, playerId, { nowMs = Date.now(), revision, minNotBeforeMs = 0 } = {}) {
   const now = new Date(nowMs);
   const player = await db.player.findUnique({
     where: { id: playerId },
     select: { authorityRevision: true, authorityNotBeforeMs: true, activeColorsFactionId: true }
   });
   if (!player) return null;
+  const storedNotBeforeMs = Number(player.authorityNotBeforeMs ?? 0);
   const [lockouts, guildBans, citations, standings, combatCitations] = await Promise.all([
     db.stationLockout.findMany({ where: { playerId, until: { gt: now } }, orderBy: [{ stationId: 'asc' }, { until: 'asc' }] }),
     activeGuildBans(db, playerId, nowMs),
@@ -38,7 +39,7 @@ export async function buildEnforcementProjection(db, playerId, { nowMs = Date.no
     version: 1,
     pilotId: playerId,
     authorityRevision: toWireUint64(revision ?? player.authorityRevision),
-    notBeforeMs: toWireUint64(floorToSecondMs(player.authorityNotBeforeMs)),
+    notBeforeMs: toWireUint64(floorToSecondMs(Math.max(storedNotBeforeMs, minNotBeforeMs))),
     lockouts: [
       ...lockouts.map((lockout) => ({ factionId: lockout.stationId, expiresAtMs: toWireUint64(lockout.until.getTime()) })),
       ...guildBans.map((ban) => ({ factionId: guildLockoutScope(ban.guildId), expiresAtMs: toWireUint64(ban.until.getTime()) }))

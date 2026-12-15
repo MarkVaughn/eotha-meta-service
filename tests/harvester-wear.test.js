@@ -1,6 +1,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
 import {
   PASSWORD, app, attestationHeaders, call, closeApp, dockedReceipt, internalRtseHeaders, json, loginKey, newPilot, rtseKey,
   setCredits
@@ -19,8 +20,8 @@ import {
   harvesterWearDeliveryId,
   verifyHarvesterWearClaim
 } from '../src/lib/harvester-wear.js';
-import { computeShipAttributes, repairQuote } from '../src/config/components.js';
-import { reissueToken } from '../src/lib/ship.js';
+import { computeShipAttributes } from '../src/config/components.js';
+import { lockPilot, reissueToken } from '../src/lib/ship.js';
 
 before(async () => { await app.ready(); });
 after(closeApp);
@@ -92,6 +93,16 @@ const revisionOf = async (pilot) => (await app.prisma.player.findUnique({ where:
 const ledgerOf = (pilot) => app.prisma.harvesterWearLedger.findMany({ where: { pilotId: pilot.id }, orderBy: { createdAt: 'asc' } });
 const repair = (pilot, extra = {}) => call(pilot, 'POST', '/ship/repair', { dockedReceipt: dockedReceipt(pilot), ...extra });
 const claimsOf = (token) => app.jwt.verify(token);
+const logIn = async (pilot) => {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/auth/login',
+    headers: attestationHeaders,
+    payload: { email: pilot.email, password: PASSWORD, deviceId: 'login-test-device-id' }
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  return json(response).token;
+};
 
 describe('harvester wear', () => {
   test('reproduces the contract vector: wire bytes, signing payload, signature, delivery id and proof hash', () => {
@@ -174,14 +185,7 @@ describe('harvester wear', () => {
     await deliver(harvesterWear(pilot, { wearPct: 30 }));
     assert.deepEqual((await loadout(pilot)).ship_attributes, { ...before, harvester_health_pct: 70 });
 
-    const login = await app.inject({
-      method: 'POST',
-      url: '/auth/login',
-      headers: attestationHeaders,
-      payload: { email: pilot.email, password: PASSWORD, deviceId: 'login-test-device-id' }
-    });
-    assert.equal(login.statusCode, 200, login.body);
-    const claims = claimsOf(json(login).token);
+    const claims = claimsOf(await logIn(pilot));
     assert.equal(claims.ship_attributes.harvester_health_pct, 70);
     assert.equal(claims.authority_revision, 1);
   });
@@ -191,13 +195,13 @@ describe('harvester wear', () => {
     await setCredits(pilot, 1_000);
     await deliver(harvesterWear(pilot, { wearPct: 40 }));
     const quoted = (await loadout(pilot)).components.find((c) => c.type === 'HARVESTER');
-    assert.equal(quoted.repairCost, repairQuote('HARVESTER', 1, 60).repairCost);
+    assert.equal(quoted.repairCost, 200);
 
     const response = await repair(pilot, { componentTypes: ['HARVESTER'] });
     assert.equal(response.statusCode, 200, response.body);
     const body = json(response);
-    assert.deepEqual(body.repaired.map((r) => [r.type, r.healthBefore, r.cost]), [['HARVESTER', 60, quoted.repairCost]]);
-    assert.equal(body.credits, 1_000 - quoted.repairCost);
+    assert.deepEqual(body.repaired.map((r) => [r.type, r.healthBefore, r.cost]), [['HARVESTER', 60, 200]]);
+    assert.equal(body.credits, 800);
     assert.equal(body.ship_attributes.harvester_health_pct, 100);
     assert.equal(claimsOf(body.token).ship_attributes.harvester_health_pct, 100);
   });
@@ -238,5 +242,38 @@ describe('harvester wear', () => {
     const token = await reissueToken(app, { user: claimsOf(pilot.token) }, stale, {});
     assert.equal(claimsOf(token).ship_attributes.harvester_health_pct, 80);
     assert.equal(claimsOf(token).authority_revision, 1);
+  });
+
+  test('no token issued at or after the wear ack not-before carries the health from before it', async () => {
+    const pilot = await newPilot('WearNotBefore');
+    await loadout(pilot);
+    const user = claimsOf(pilot.token);
+    const reissue = () => reissueToken(app, { user }, computeShipAttributes(), {});
+    const gate = Promise.withResolvers();
+    const taken = Promise.withResolvers();
+    const holder = app.prisma.$transaction(async (tx) => {
+      await lockPilot(tx, pilot.id);
+      taken.resolve();
+      await gate.promise;
+    });
+    await taken.promise;
+
+    const delivery = deliver(harvesterWear(pilot, { wearPct: 20 }));
+    await setTimeout(200);
+    const during = [reissue(), logIn(pilot)];
+    await setTimeout(1_100);
+    gate.resolve();
+
+    const [ack, ...tokens] = await Promise.all([delivery, ...during, holder]);
+    const notBeforeMs = Number(ack.projection.notBeforeMs);
+    for (const token of tokens.slice(0, during.length)) {
+      const claims = claimsOf(token);
+      if (claims.iat * 1000 >= notBeforeMs) assert.equal(claims.ship_attributes.harvester_health_pct, 80);
+    }
+    for (const token of [await reissue(), await logIn(pilot)]) {
+      const claims = claimsOf(token);
+      assert.ok(claims.iat * 1000 >= notBeforeMs, 'a token with the wear off is not older than not-before');
+      assert.equal(claims.ship_attributes.harvester_health_pct, 80);
+    }
   });
 });

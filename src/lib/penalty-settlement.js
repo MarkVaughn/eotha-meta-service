@@ -41,8 +41,10 @@ export async function recordAuthorityUpdate(tx, fastify, playerId, source, nowMs
 
 // A duplicate returns a fresh complete view signed at the committed revision, never the stored payload:
 // stored payloads can hold standings in the wrong unit, and backfilled pre-delivery rows have none.
-export async function projectionForDuplicate(tx, fastify, playerId, authorityRevision, nowMs) {
-  return fastify.signEnforcementProjection(await buildEnforcementProjection(tx, playerId, { nowMs, revision: authorityRevision }));
+export async function projectionForDuplicate(tx, fastify, playerId, authorityRevision, nowMs, minNotBeforeMs) {
+  return fastify.signEnforcementProjection(
+    await buildEnforcementProjection(tx, playerId, { nowMs, revision: authorityRevision, minNotBeforeMs })
+  );
 }
 
 /** Shared customs settlement for the public compatibility relay and the private consumer. */

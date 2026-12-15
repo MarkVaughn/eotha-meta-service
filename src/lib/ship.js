@@ -107,8 +107,7 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // COMBAT_ENABLED), so the crew orders follow every change to the crew, the components or the captain, and a disabled
 // ship's restore countdown every combat settlement.
 // The identity claims (identityClaims: call sign, hull tier, pilot, hail setting, M7) are read fresh the same way.
-// So is ship_attributes.harvester_health_pct, after authority_revision: the engine takes a token at a wear claim's
-// revision to have that wear off (eotha-contracts 1.56.0), and `shipAttributes` may predate the claim's commit.
+// So is ship_attributes.harvester_health_pct, as the token is signed (signWithHarvesterHealth).
 // A caller still inside a transaction passes it as `db`: reading through the shared client there would need a second
 // pool connection while the first is held.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}, db = fastify.prisma) {
@@ -121,21 +120,33 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
     where: { id: request.user.sub },
     select: { authorityRevision: true }
   });
-  const harvester = await db.shipComponentRecord.findFirst({
-    where: { type: 'HARVESTER', spaceship: { playerId: request.user.sub, active: true } },
-    orderBy: { spaceship: { createdAt: 'asc' } },
-    select: { healthPct: true }
-  });
-  return fastify.signWithExpiry({
+  const signed = {
     ...claims,
-    ship_attributes: { ...shipAttributes, harvester_health_pct: harvesterHealthPct(harvester?.healthPct) },
     factions, ...extraClaims,
     authority_revision: Number(authority?.authorityRevision ?? 0),
     ...(await shipIdClaim(db, request.user.sub)),
     ...(await identityClaims(db, request.user.sub, shipAttributes)),
     ...(env.COMBAT_ENABLED && await combatClaims(db, request.user.sub)),
     ...(mission && { active_mission: mission })
-  });
+  };
+  return signWithHarvesterHealth(db, request.user.sub, shipAttributes,
+    (ship_attributes) => fastify.signWithExpiry({ ...signed, ship_attributes }));
+}
+
+// `sign(shipAttributes)` with harvester_health_pct read and signed under the pilot's lock, which settleHarvesterWear
+// holds into the second it names as not-before: no token from that second on carries the health from before the wear.
+// `db` is the Prisma client or an open transaction.
+export async function signWithHarvesterHealth(db, playerId, shipAttributes, sign) {
+  const signLocked = async (tx) => {
+    await lockPilot(tx, playerId);
+    const harvester = await tx.shipComponentRecord.findFirst({
+      where: { type: 'HARVESTER', spaceship: { playerId, active: true } },
+      orderBy: { spaceship: { createdAt: 'asc' } },
+      select: { healthPct: true }
+    });
+    return sign({ ...shipAttributes, harvester_health_pct: harvesterHealthPct(harvester?.healthPct) });
+  };
+  return db.$transaction ? db.$transaction(signLocked) : signLocked(db);
 }
 
 // `db` is the Prisma client or an open transaction. The `ship_id` claim of a session token: the id of the pilot's

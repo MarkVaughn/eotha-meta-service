@@ -3,6 +3,7 @@
 // and delivers it itself as a PenaltyDelivery of PENALTY_KIND_HARVESTER_WEAR (POST /internal/v1/rtse/penalty-events);
 // the client never sees it. settleHarvesterWear takes it off the installed harvester's healthPct, once per nonce.
 import { verify } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
 import { MIN_COMPONENT_HEALTH_PCT } from '../config/customs.js';
 import {
   lockedShipForPlayer,
@@ -18,6 +19,13 @@ export const HARVESTER_WEAR_DOMAIN = Buffer.from('EOTHA_HARVESTER_WEAR_V1', 'asc
 const MAX_WEAR_PCT = 2_147_483_647;
 
 const PILOT_NOT_FOUND = Object.freeze({ status: 404, body: { error: 'Pilot does not exist.', code: 'pilot_not_found' } });
+
+// Waits for the next whole second and returns its start in milliseconds.
+async function nextSecond() {
+  const startMs = (Math.floor(Date.now() / 1000) + 1) * 1000;
+  while (Date.now() < startMs) await setTimeout(startMs - Date.now());
+  return startMs;
+}
 
 const u32 = (value) => {
   const buf = Buffer.alloc(4);
@@ -86,11 +94,12 @@ export const harvesterWearDeliveryId = (claim) => `HARVESTER_WEAR:${claim.pilotI
  * `playerId` in one transaction under the pilot's lock. A claim whose nonce was already settled writes nothing and is
  * answered as replayed with the first settlement. Otherwise it takes wear_pct off the healthPct of the active ship's
  * HARVESTER, never below MIN_COMPONENT_HEALTH_PCT, records it in HarvesterWearLedger and raises the pilot's authority
- * revision, also when the harvester was already at that floor.
+ * revision, also when the harvester was already at that floor. Its not-before is the first whole second after the lock
+ * was taken, and the lock is held until then, so every token from that second on is signed with the wear off.
  *
  * Returns `{ failure }` for a pilot that does not exist, or `{ replayed, ledger, authorityRevision, projection }`.
  */
-export async function settleHarvesterWear({ prisma, fastify, playerId, claim, nowMs = Date.now() }) {
+export async function settleHarvesterWear({ prisma, fastify, playerId, claim }) {
   const nonce = claim.nonce.toString('hex');
   const where = { pilotId_nonce: { pilotId: playerId, nonce } };
   return retryOnUniqueViolation(() => prisma.$transaction(async (tx) => {
@@ -99,10 +108,13 @@ export async function settleHarvesterWear({ prisma, fastify, playerId, claim, no
 
     const previous = await tx.harvesterWearLedger.findUnique({ where });
     if (previous) {
-      const projection = await projectionForDuplicate(tx, fastify, playerId, previous.authorityRevision, nowMs);
+      const projection = await projectionForDuplicate(
+        tx, fastify, playerId, previous.authorityRevision, Date.now(), previous.settledAt.getTime()
+      );
       return { replayed: true, ledger: previous, authorityRevision: previous.authorityRevision, projection };
     }
 
+    const notBeforeMs = await nextSecond();
     // lockActiveShip gives every ship its harvester.
     const harvester = ship.components.find((c) => c.type === 'HARVESTER');
     const healthAfter = Math.min(harvester.healthPct, Math.max(MIN_COMPONENT_HEALTH_PCT, harvester.healthPct - claim.wearPct));
@@ -117,12 +129,12 @@ export async function settleHarvesterWear({ prisma, fastify, playerId, claim, no
         healthBefore: harvester.healthPct,
         healthAfter,
         issuedAtMs: BigInt(claim.issuedAtMs),
-        settledAt: new Date(nowMs)
+        settledAt: new Date(notBeforeMs)
       }
     });
     const authority = await recordAuthorityUpdate(tx, fastify, playerId, {
       update: (authorityRevision) => tx.harvesterWearLedger.update({ where, data: { authorityRevision } })
-    }, nowMs);
+    }, notBeforeMs);
     const ledger = await tx.harvesterWearLedger.findUnique({ where });
     return { replayed: false, ledger, ...authority };
   }, SETTLEMENT_TRANSACTION));

@@ -7,7 +7,7 @@ import { applyDevSeed } from '../../lib/dev-seed.js';
 import { convertGuest } from '../../lib/identity.js';
 import { identityClaims } from '../../lib/identity-claims.js';
 import { onboardingOf } from '../../lib/onboarding.js';
-import { readActiveShip } from '../../lib/ship.js';
+import { readActiveShip, signWithHarvesterHealth } from '../../lib/ship.js';
 import { activeMissionClaim } from '../../lib/active-mission.js';
 import { combatClaimsFor } from '../../lib/combat-orders.js';
 import { hashPassword, verifyPassword, UNUSABLE_PASSWORD_HASH } from '../../lib/password.js';
@@ -66,10 +66,13 @@ export default async function authRoutes(fastify, opts) {
       // The crew orders and bonuses a fight runs on, and a disabled ship's engine restore (src/lib/combat-orders.js).
       ...(env.COMBAT_ENABLED && combatClaimsFor({ ship, crew, captain }))
     };
-    const token = ttlSeconds
-      ? fastify.signWithExpiry({ ...claims, exp: Math.floor(Date.now() / 1000) + ttlSeconds })
-      : fastify.signSession(claims);
-    return { token, components, shipAttributes, harbor: player.harbor };
+    return signWithHarvesterHealth(prisma, player.id, shipAttributes, (ship_attributes) => {
+      const signed = { ...claims, ship_attributes };
+      const token = ttlSeconds
+        ? fastify.signWithExpiry({ ...signed, exp: Math.floor(Date.now() / 1000) + ttlSeconds })
+        : fastify.signSession(signed);
+      return { token, components, shipAttributes: ship_attributes, harbor: player.harbor };
+    });
   }
 
   // The response of every login: a short-lived access token plus the refresh token that renews it.
