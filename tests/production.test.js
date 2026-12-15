@@ -35,6 +35,9 @@ const script = `
   } });
   out.registeredAccounts = await app.prisma.player.count({ where: { email: 'reg-' + process.env.TEST_DEVICE_ID + '@example.test' } });
   if (out.register.status === 201) await app.prisma.player.delete({ where: { id: registered.id } });
+  await call('login', { method: 'POST', url: '/auth/login', payload: {
+    email: 'nobody-' + process.env.TEST_DEVICE_ID + '@example.test', password: 'correct-horse-battery', deviceId: process.env.TEST_DEVICE_ID
+  } });
   const guest = await call('guest', { method: 'POST', url: '/auth/guest', payload: { deviceId: process.env.TEST_DEVICE_ID } });
   if (out.guest.status === 200) {
     const bearer = { authorization: 'Bearer ' + guest.token };
@@ -50,7 +53,8 @@ const script = `
 function runProduction(extraEnv = {}) {
   const env = {
     ...process.env, NODE_ENV: 'production', KEYS_DIR: keysDir, TEST_DEVICE_ID: randomUUID(),
-    ALLOW_UNATTESTED_SIGNIN: '', GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', BETTER_AUTH_URL: '', ...extraEnv
+    ALLOW_UNATTESTED_SIGNIN: '', ALLOW_UNATTESTED_GUEST_SIGNIN: '', ALLOW_UNATTESTED_PASSWORD_SIGNIN: '',
+    PLAY_INTEGRITY_PACKAGE_NAME: '', PLAY_INTEGRITY_CREDENTIALS_FILE: '', GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', BETTER_AUTH_URL: '', ...extraEnv
   };
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: new URL('..', import.meta.url), env, encoding: 'utf8', timeout: 60_000 });
   const line = run.stdout.split('\n').find((l) => l.startsWith('RESULT '));
@@ -82,6 +86,28 @@ describe('NODE_ENV=production', () => {
     assert.equal(result.linkEmail.status, 404, JSON.stringify(result.linkEmail));
     assert.equal(result.register.status, 404, JSON.stringify(result.register));
     assert.equal(result.registeredAccounts, 0);
+  });
+
+  test('a demo can keep guests open and password sign-in closed', () => {
+    const both = runProduction(demo);
+    assert.equal(both.login.status, 401, JSON.stringify(both.login));
+
+    const guestsOnly = runProduction({ ...demo, ALLOW_UNATTESTED_PASSWORD_SIGNIN: 'false' });
+    assert.equal(guestsOnly.guest.status, 200, JSON.stringify(guestsOnly.guest));
+    assert.equal(guestsOnly.login.status, 503);
+    assert.equal(guestsOnly.login.body.error, 'attestation_unavailable');
+  });
+
+  test('refuses to start with half of the Play Integrity settings', () => {
+    const boot = (extra) => spawnSync(process.execPath, ['--input-type=module', '-e', "await import('./src/config/env.js')"], {
+      cwd: new URL('..', import.meta.url), encoding: 'utf8',
+      env: { ...process.env, NODE_ENV: 'production', PLAY_INTEGRITY_PACKAGE_NAME: '', PLAY_INTEGRITY_CREDENTIALS_FILE: '', ...extra }
+    });
+    for (const half of [{ PLAY_INTEGRITY_PACKAGE_NAME: 'test.eotha.game' }, { PLAY_INTEGRITY_CREDENTIALS_FILE: '/run/key.json' }]) {
+      const result = boot(half);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /must be set together/);
+    }
   });
 
   test('development still registers accounts and links emails', () => {

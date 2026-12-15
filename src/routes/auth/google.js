@@ -9,7 +9,7 @@ const hasCredentials = (request) => Boolean(request.headers.authorization || req
  *
  * @param {import('fastify').FastifyInstance} fastify
  * @param {object} deps
- * @param {(player: object, refreshToken: string, location?: object) => Promise<object>} deps.issueSession
+ * @param {(player: object, login: { refreshToken: string, sessionId: string }, location?: object) => Promise<object>} deps.issueSession
  * @param {(request: import('fastify').FastifyRequest) => object} deps.clientMeta
  */
 export function registerGoogleRoutes(fastify, { issueSession, clientMeta }) {
@@ -63,9 +63,9 @@ export function registerGoogleRoutes(fastify, { issueSession, clientMeta }) {
     }
     const player = await prisma.player.findUnique({ where: { id: redeemed.playerId }, include: { harbor: true } });
     if (!player) return reply.code(401).send({ error: 'invalid_code' });
-    const { refreshToken } = await fastify.refreshTokens.start(player.id, clientMeta(request));
+    const login = await fastify.refreshTokens.start(player.id, clientMeta(request));
     reply.header('cache-control', 'no-store');
     const { latitude, longitude } = request.body;
-    return { ...(await issueSession(player, refreshToken, { latitude, longitude })), created: redeemed.created };
+    return { ...(await issueSession(player, login, { latitude, longitude })), created: redeemed.created };
   });
 }

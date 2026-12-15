@@ -474,6 +474,36 @@ describe('refresh tokens', () => {
   });
 });
 
+describe('withdrawing a login', () => {
+  const write = (token) => app.inject({ method: 'POST', url: '/game/session', headers: { authorization: `Bearer ${token}` }, payload: {} });
+  const logout = (refreshToken) => app.inject({ method: 'POST', url: '/auth/logout', payload: { refreshToken } });
+
+  test('logout refuses the access tokens of that login on writes, and no other login', async () => {
+    const guest = await newGuest();
+    const second = json(await guestLogin(guest.deviceId));
+    const refreshed = json(await refresh(guest.refreshToken));
+    assert.equal(app.jwt.verify(refreshed.token).sid, app.jwt.verify(guest.token).sid);
+    assert.notEqual(app.jwt.verify(second.token).sid, app.jwt.verify(guest.token).sid);
+    assert.equal((await write(guest.token)).statusCode, 200);
+
+    assert.equal((await logout(refreshed.refreshToken)).statusCode, 200);
+
+    for (const token of [guest.token, refreshed.token]) {
+      const refused = await write(token);
+      assert.equal(refused.statusCode, 401, refused.body);
+      assert.equal(json(refused).code, 'session_revoked');
+    }
+    assert.equal((await write(second.token)).statusCode, 200);
+  });
+
+  test('a reused refresh token withdraws the access tokens of its login too', async () => {
+    const guest = await newGuest();
+    const refreshed = json(await refresh(guest.refreshToken));
+    assert.equal((await refresh(guest.refreshToken)).statusCode, 401);
+    assert.equal((await write(refreshed.token)).statusCode, 401);
+  });
+});
+
 describe('token lifetime', () => {
   test('a ship upgrade reissue keeps the original expiry instead of extending the login', async () => {
     const guest = await newPilot('Reissue'); // a guest could not upgrade the hull
@@ -556,7 +586,7 @@ describe('device attestation', () => {
       development: false,
       verifiers: [{ platform: 'play-integrity', verify: async () => { throw new Error('upstream down'); } }]
     });
-    server.post('/guarded', { preHandler: server.requireAttestation }, async () => ({ ok: true }));
+    server.post('/guarded', { preHandler: server.requireAttestation('guest') }, async () => ({ ok: true }));
     await server.ready();
     const res = await server.inject({ method: 'POST', url: '/guarded', headers: withToken('anything'), payload: {} });
     assert.equal(res.statusCode, 403);
@@ -568,7 +598,7 @@ describe('device attestation', () => {
     const build = async (development) => {
       const server = Fastify();
       await server.register(attestationPlugin, { development });
-      server.post('/guarded', { preHandler: server.requireAttestation }, async () => ({ ok: true }));
+      server.post('/guarded', { preHandler: server.requireAttestation('guest') }, async () => ({ ok: true }));
       await server.ready();
       return server;
     };
@@ -587,22 +617,35 @@ describe('device attestation', () => {
     const build = async (opts) => {
       const server = Fastify();
       await server.register(attestationPlugin, { development: undefined, ...opts });
-      server.post('/guarded', { preHandler: server.requireAttestation }, async () => ({ ok: true }));
+      server.post('/guarded', { preHandler: server.requireAttestation('guest') }, async () => ({ ok: true }));
       await server.ready();
       return server;
     };
-    const strict = await build({ allowUnattested: false });
+    const strict = await build({ allowUnattested: { guest: false, password: false } });
     assert.equal((await strict.inject({ method: 'POST', url: '/guarded', payload: {} })).statusCode, 503);
     await strict.close();
 
-    const open = await build({ allowUnattested: true });
+    const open = await build({ allowUnattested: { guest: true, password: true } });
     assert.equal((await open.inject({ method: 'POST', url: '/guarded', payload: {} })).statusCode, 200);
     await open.close();
 
-    const verified = await build({ allowUnattested: true, verifiers: [attestationDouble] });
+    const verified = await build({ allowUnattested: { guest: true, password: true }, verifiers: [attestationDouble] });
     assert.equal((await verified.inject({ method: 'POST', url: '/guarded', payload: {} })).statusCode, 403);
     assert.equal((await verified.inject({ method: 'POST', url: '/guarded', headers: attestationHeaders, payload: {} })).statusCode, 200);
     await verified.close();
+  });
+
+  test('guest and password sign-in can be allowed unattested separately', async () => {
+    const server = Fastify();
+    await server.register(attestationPlugin, { development: false, allowUnattested: { guest: true, password: false } });
+    server.post('/guest', { preHandler: server.requireAttestation('guest') }, async () => ({ ok: true }));
+    server.post('/password', { preHandler: server.requireAttestation('password') }, async () => ({ ok: true }));
+    await server.ready();
+    assert.equal((await server.inject({ method: 'POST', url: '/guest', payload: {} })).statusCode, 200);
+    const refused = await server.inject({ method: 'POST', url: '/password', payload: {} });
+    assert.equal(refused.statusCode, 503);
+    assert.equal(json(refused).error, 'attestation_unavailable');
+    await server.close();
   });
 
   test('registering an unknown platform or a verifier without verify() is rejected', async () => {

@@ -37,8 +37,9 @@ export default async function authRoutes(fastify, opts) {
   // starter here, so the first token already names the ship and its call sign. The claims are exactly what the RTSE
   // validates; `ttlSeconds` only overrides the default token lifetime, and `location` (where the client reports it is)
   // only places a harbor the player does not have yet. `db` is the transaction holding the pilot's lock when the claims
-  // are built again because a penalty moved the authority revision (signAtRevision).
-  async function signSession(player, { ttlSeconds, location, db = prisma } = {}) {
+  // are built again because a penalty moved the authority revision (signAtRevision). `sessionId` is the login the token
+  // belongs to, its `sid` claim: once that login ends, `authenticate` refuses the token on writes.
+  async function signSession(player, { ttlSeconds, location, sessionId, db = prisma } = {}) {
     // Guests and Google players are created without a harbor; every session gets one, so the token
     // carries the real home harbor rather than the fallback.
     // A harbor created here also grants the spawn faction standing, before the factions claim below is read.
@@ -58,6 +59,7 @@ export default async function authRoutes(fastify, opts) {
     const claims = {
       ...(mission && { active_mission: mission }),
       sub: player.id,
+      ...(sessionId && { sid: sessionId }),
       callsign: player.callsign,
       home_h3: player.harbor?.h3Index || "881f1d4887fffff",
       ship_attributes: shipAttributes,
@@ -77,14 +79,14 @@ export default async function authRoutes(fastify, opts) {
       return { token, components, shipAttributes: ship_attributes, harbor: player.harbor };
     }, async (tx) => signSession(
       await tx.player.findUnique({ where: { id: player.id }, include: { harbor: true } }),
-      { ttlSeconds, db: tx }
+      { ttlSeconds, sessionId, db: tx }
     ));
   }
 
   // The response of every login: a short-lived access token plus the refresh token that renews it.
   // `location` is the `{ latitude, longitude }` a sign-in reported, for a player without a harbor.
-  async function issueSession(player, refreshToken, location) {
-    const { token, harbor } = await signSession(player, { location });
+  async function issueSession(player, { refreshToken, sessionId }, location) {
+    const { token, harbor } = await signSession(player, { location, sessionId });
     return {
       onboarding: await onboardingOf(prisma, player.id),
       token,
@@ -99,7 +101,7 @@ export default async function authRoutes(fastify, opts) {
 
   // Endpoint 1: Register Player
   if (unverifiedEmailEnabled) {
-    fastify.post('/register', { schema: registerSchema, preHandler: fastify.requireAttestation }, async (request, reply) => {
+    fastify.post('/register', { schema: registerSchema, preHandler: fastify.requireAttestation('password') }, async (request, reply) => {
       const { email, password, callsign, latitude, longitude, h3Index } = request.body;
 
       const passwordHash = await hashPassword(password);
@@ -133,7 +135,7 @@ export default async function authRoutes(fastify, opts) {
   }
 
   // Endpoint 2: Standard Cryptographic Login
-  fastify.post('/login', { schema: loginSchema, preHandler: fastify.requireAttestation }, async (request, reply) => {
+  fastify.post('/login', { schema: loginSchema, preHandler: fastify.requireAttestation('password') }, async (request, reply) => {
     const { email, password } = request.body;
 
     // Before the lookup and argon2, so a refused guess costs nothing.
@@ -162,8 +164,7 @@ export default async function authRoutes(fastify, opts) {
       });
     }
 
-    const { refreshToken } = await fastify.refreshTokens.start(player.id, clientMeta(request));
-    return issueSession(player, refreshToken);
+    return issueSession(player, await fastify.refreshTokens.start(player.id, clientMeta(request)));
   });
 
   // Finds the guest bound to a device, or creates one through Better Auth's anonymous flow.
@@ -192,28 +193,25 @@ export default async function authRoutes(fastify, opts) {
 
   // Endpoint 2b: Guest login. Instant launch: the first call from a device creates an anonymous
   // player; later calls from the same device resume the same player.
-  fastify.post('/guest', { schema: guestSchema, preHandler: fastify.requireAttestation }, async (request, reply) => {
+  fastify.post('/guest', { schema: guestSchema, preHandler: fastify.requireAttestation('guest') }, async (request, reply) => {
     const deviceHash = createHash('sha256').update(request.body.deviceId).digest('hex');
     const { player, created, session } = await resolveGuest(deviceHash);
     if (!player.isAnonymous) return reply.code(409).send({ error: 'device_account_linked' });
 
-    let refreshToken;
-    if (session) {
-      ({ refreshToken } = await fastify.refreshTokens.adopt(session));
-    } else {
-      ({ refreshToken } = await fastify.refreshTokens.start(player.id, clientMeta(request)));
-    }
+    const login = session
+      ? await fastify.refreshTokens.adopt(session)
+      : await fastify.refreshTokens.start(player.id, clientMeta(request));
     const { latitude, longitude } = request.body;
-    return { ...(await issueSession(player, refreshToken, { latitude, longitude })), created };
+    return { ...(await issueSession(player, login, { latitude, longitude })), created };
   });
 
   // Endpoint 2c: Exchange a refresh token for a new access token and a replacement refresh token.
   fastify.post('/refresh', { schema: refreshSchema }, async (request, reply) => {
     try {
-      const { refreshToken, playerId } = await fastify.refreshTokens.rotate(request.body.refreshToken);
-      const player = await prisma.player.findUnique({ where: { id: playerId }, include: { harbor: true } });
+      const login = await fastify.refreshTokens.rotate(request.body.refreshToken);
+      const player = await prisma.player.findUnique({ where: { id: login.playerId }, include: { harbor: true } });
       if (!player) return reply.code(401).send({ error: 'invalid_refresh_token' });
-      return issueSession(player, refreshToken);
+      return issueSession(player, login);
     } catch (err) {
       if (err instanceof RefreshError) return reply.code(401).send({ error: err.code });
       throw err;
@@ -248,7 +246,7 @@ export default async function authRoutes(fastify, opts) {
       if (!linked) return reply.code(409).send({ error: 'already_linked' });
 
       const player = await prisma.player.findUnique({ where: { id: playerId }, include: { harbor: true } });
-      const { token } = await signSession(player);
+      const { token } = await signSession(player, { sessionId: request.user.sid });
       return {
         token,
         expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,

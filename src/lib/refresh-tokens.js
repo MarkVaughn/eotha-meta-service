@@ -51,7 +51,7 @@ export function createRefreshTokens({ prisma, auth, refreshTtlMs }) {
 
     /** Starts the refresh family for a Better Auth session that already exists (a new guest's). */
     async adopt(session) {
-      return { refreshToken: await newToken({ playerId: session.userId, sessionId: session.id }) };
+      return { refreshToken: await newToken({ playerId: session.userId, sessionId: session.id }), sessionId: session.id };
     },
 
     /** Consumes `presented` and returns its successor, or throws RefreshError. */

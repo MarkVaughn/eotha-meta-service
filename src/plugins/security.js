@@ -12,6 +12,7 @@ import { encodeResumeState, signResumeState } from '../lib/ship-state.js';
 import { pilotRequestLimit } from '../lib/pilot-requests.js';
 
 const SESSION_TOKEN_HEADER = 'x-eotha-token';
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const ENFORCEMENT_PROJECTION_DOMAIN = Buffer.from('EOTHA_ENFORCEMENT_PROJECTION_V1', 'ascii');
 
 function readKey(dir, name) {
@@ -177,7 +178,8 @@ async function securityPlugin(fastify, opts) {
   });
 
   // Decorator to protect specific meta endpoints. A verified pilot with too many requests already in flight is
-  // answered 429 here, before any database work.
+  // answered 429 here, before any database work. A signature cannot be withdrawn, so a write also asks whether the
+  // login a token names (`sid`) still exists: logout and refresh-token reuse end it, and with it the token's writes.
   fastify.decorate('authenticate', async (request, reply) => {
     if (!await fastify.verifyPilotToken(request)) {
       reply.code(401).send({ error: 'Unauthorized credentials' });
@@ -189,6 +191,12 @@ async function securityPlugin(fastify, opts) {
         .send({ error: 'Too many requests in flight. Wait for one to finish.', code: 'too_many_requests_in_flight' });
     }
     request.releasePilotSlot = release;
+    const { sub, sid } = request.user;
+    // Dev-login tokens name no login, as tokens signed before `sid` existed did not.
+    if (sid !== undefined && !READ_METHODS.has(request.method)
+      && !await fastify.prisma.authSession.count({ where: { id: sid, userId: sub } })) {
+      return reply.code(401).send({ error: 'Unauthorized credentials', code: 'session_revoked' });
+    }
   });
 }
 
