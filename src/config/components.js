@@ -1,5 +1,5 @@
 import { applyShipEffects, traitHullBudgetBonus, traitShipEffects } from './captain.js';
-import { HEALTH_SCALED_ATTRIBUTES, REPAIR_CREDITS_PER_PCT, REPAIR_LIST_PRICE_SHARE, crewCustomsMults, healthFactor, repairCost } from './customs.js';
+import { HEALTH_SCALED_ATTRIBUTES, MIN_COMPONENT_HEALTH_PCT, REPAIR_CREDITS_PER_PCT, REPAIR_LIST_PRICE_SHARE, crewCustomsMults, healthFactor, repairCost } from './customs.js';
 import {
   QUALITY_ATTRIBUTE_CEILINGS,
   QUALITY_EFFECTIVENESS,
@@ -142,7 +142,8 @@ const TIER_TABLE = {
     lander_tier: [1, 2, 3]
   },
   // The extraction harvester every ship carries (eotha-contracts ShipAttributes field 33); tier 2 and up distils a
-  // comet's cryogenic liquids. It sets no extraction rate or tuning window.
+  // comet's cryogenic liquids. It sets no extraction rate or tuning window here: the engine takes the level's mining
+  // speed from harvester_tier.
   HARVESTER: { harvester_tier: [1, 2, 3, 4, 5] }
 };
 
@@ -205,6 +206,13 @@ export function freeBerths(attributes) {
 }
 
 /**
+ * The `harvester_health_pct` a token signs (eotha-contracts ShipAttributes field 36) for a harvester at `healthPct`:
+ * whole percent from MIN_COMPONENT_HEALTH_PCT to 100; a missing or invalid one is whole.
+ */
+export const harvesterHealthPct = (healthPct) =>
+  Number.isFinite(healthPct) ? Math.min(100, Math.max(MIN_COMPONENT_HEALTH_PCT, Math.round(healthPct))) : 100;
+
+/**
  * Deterministically derive ship attributes from a list of `{ type, tier }`
  * components. Missing components (and invalid tiers) default to Tier 1, except a LANDER, which defaults to none (Tier 0). A component's `quality` (default BASIC)
  * scales the performance attributes it sets by the grade's effectiveness (src/config/outfitting.js), and its
@@ -260,6 +268,7 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
   Object.assign(attributes, BASE_ATTRIBUTES);
   applyShipEffects(attributes, [...traitShipEffects(traits), ...innateShipEffects(traits), ...crewShipEffects(activeCrew)]);
   Object.assign(attributes, crewResists(activeCrew), crewCustomsMults(activeCrew, traits), { crew_capability_flags: gateOutfittingCapabilities(crewCapabilityFlags(activeCrew), healthPct) });
+  attributes.harvester_health_pct = harvesterHealthPct(healthPct.HARVESTER);
   attributes.crew_aboard = activeCrew.length;
   attributes.passengers_aboard = clampPassengers(passengersAboard, attributes.passenger_capacity - attributes.crew_aboard);
   return attributes;

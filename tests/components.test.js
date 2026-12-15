@@ -46,6 +46,7 @@ describe('computeShipAttributes', () => {
     assert.equal(a.passenger_capacity, 3);
     assert.equal(a.crew_aboard, 0);
     assert.equal(a.harvester_tier, 1);
+    assert.equal(a.harvester_health_pct, 100);
     assert.equal(a.cargo_tier, 1);
     assert.deepEqual(computeShipAttributes(), a);
   });
@@ -63,7 +64,7 @@ describe('computeShipAttributes', () => {
       passenger_capacity: 50,
       sensor_range_m: 250, sensor_cooldown_mult: 0.4, sensor_tier: 5,
       lander_capacity: 6, lander_tier: 3,
-      cargo_tier: 5, harvester_tier: 5,
+      cargo_tier: 5, harvester_tier: 5, harvester_health_pct: 100,
       docking_time_mult: 1, extraction_rate_mult: 1, tuning_tolerance_hz: 100,
       ion_fog_shield_resist: 0, node_interference_resist: 0, crew_capability_flags: 0, covert_exposure_mult: 1,
       customs_evasion_mult: 1, bribe_cost_mult: 1,

@@ -28,6 +28,13 @@ import {
 } from '../../lib/cargo-loss.js';
 import { buildEnforcementProjection } from '../../lib/enforcement-projection.js';
 import {
+  claimFromProto as harvesterWearFromProto,
+  harvesterWearClaimProblem,
+  harvesterWearDeliveryId,
+  settleHarvesterWear,
+  verifyHarvesterWearClaim
+} from '../../lib/harvester-wear.js';
+import {
   claimFromProto as patrolFineFromProto,
   patrolFineClaimProblem,
   patrolFineDeliveryId,
@@ -87,11 +94,13 @@ function deliveryId(kind, pilotId, nonce) {
 // The kinds this service settles. A combat outcome only with COMBAT_ENABLED: until then it is refused as unsupported,
 // exactly as a meta-service older than eotha-contracts 1.33.0 refuses it. A cargo loss (1.39.0) always: pirates take
 // cargo without combat. A patrol fine (1.43.0) always: a patrol boards a ship when the engine runs no combat.
+// Harvester wear (1.56.0) always.
 const supportedKinds = () => [
   PenaltyKind.PENALTY_KIND_CUSTOMS_SEIZURE,
   PenaltyKind.PENALTY_KIND_MINING_VIOLATION,
   PenaltyKind.PENALTY_KIND_CARGO_LOSS,
   PenaltyKind.PENALTY_KIND_PATROL_FINE,
+  PenaltyKind.PENALTY_KIND_HARVESTER_WEAR,
   ...(env.COMBAT_ENABLED ? [PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME] : [])
 ];
 
@@ -144,9 +153,26 @@ function validatePatrolFineDelivery(delivery, claimKey, nowMs) {
   return { kind: 'patrolFine', playerId: claim.pilotId, claim };
 }
 
+// A harvester wear delivery (PENALTY_KIND_HARVESTER_WEAR): the engine-signed HarvesterWearClaim
+// (src/lib/harvester-wear.js). The engine is its only sender.
+function validateHarvesterWearDelivery(delivery, claimKey) {
+  const claim = harvesterWearFromProto(delivery.harvesterWear);
+  if (!claim || !UUID_PATTERN.test(claim.pilotId) || claim.nonce.length !== 16) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  if (delivery.deliveryId !== harvesterWearDeliveryId(claim)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_DELIVERY_ID_MISMATCH };
+  }
+  if (harvesterWearClaimProblem(claim) || !verifyHarvesterWearClaim(claim, claimKey)) {
+    return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_INVALID_SOURCE_PROOF };
+  }
+  return { kind: 'harvesterWear', playerId: claim.pilotId, claim };
+}
+
 function validateDelivery(delivery, claimKey, nowMs) {
   const proofCount = Number(Boolean(delivery.customsSeizure)) + Number(Boolean(delivery.miningViolation))
-    + Number(Boolean(delivery.combatOutcome)) + Number(Boolean(delivery.cargoLoss)) + Number(Boolean(delivery.patrolFine));
+    + Number(Boolean(delivery.combatOutcome)) + Number(Boolean(delivery.cargoLoss)) + Number(Boolean(delivery.patrolFine))
+    + Number(Boolean(delivery.harvesterWear));
   if (proofCount !== 1) return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_MALFORMED_ENVELOPE };
   const customs = delivery.customsSeizure;
   const mining = delivery.miningViolation;
@@ -157,12 +183,14 @@ function validateDelivery(delivery, claimKey, nowMs) {
       || (delivery.kind === PenaltyKind.PENALTY_KIND_MINING_VIOLATION && !mining)
       || (delivery.kind === PenaltyKind.PENALTY_KIND_COMBAT_OUTCOME && !delivery.combatOutcome)
       || (delivery.kind === PenaltyKind.PENALTY_KIND_CARGO_LOSS && !delivery.cargoLoss)
-      || (delivery.kind === PenaltyKind.PENALTY_KIND_PATROL_FINE && !delivery.patrolFine)) {
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_PATROL_FINE && !delivery.patrolFine)
+      || (delivery.kind === PenaltyKind.PENALTY_KIND_HARVESTER_WEAR && !delivery.harvesterWear)) {
     return { rejectionReason: PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH };
   }
   if (delivery.combatOutcome) return validateCombatDelivery(delivery, claimKey, nowMs);
   if (delivery.cargoLoss) return validateCargoLossDelivery(delivery, claimKey);
   if (delivery.patrolFine) return validatePatrolFineDelivery(delivery, claimKey, nowMs);
+  if (delivery.harvesterWear) return validateHarvesterWearDelivery(delivery, claimKey);
 
   const proof = customs ?? mining;
   const nonce = Buffer.from(proof.nonce);
@@ -240,7 +268,8 @@ export default async function rtseInternalRoutes(fastify) {
         mining: () => settleMiningViolation({ prisma: fastify.prisma, fastify, playerId: checked.playerId, notice: checked.notice }),
         combat: () => settleCombatOutcome({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
         cargoLoss: () => settleCargoLoss({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
-        patrolFine: () => settlePatrolFine({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
+        patrolFine: () => settlePatrolFine({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim }),
+        harvesterWear: () => settleHarvesterWear({ prisma: fastify.prisma, fastify, playerId: checked.playerId, claim: checked.claim })
       }[checked.kind];
       const outcome = await settle();
       if (outcome.failure) {

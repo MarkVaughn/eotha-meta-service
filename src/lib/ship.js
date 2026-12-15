@@ -4,6 +4,7 @@ import {
   MIN_TIER,
   computeShipAttributes,
   defaultComponents,
+  harvesterHealthPct,
   repairQuote
 } from '../config/components.js';
 import { normalizeQuality } from '../config/outfitting.js';
@@ -106,6 +107,8 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // COMBAT_ENABLED), so the crew orders follow every change to the crew, the components or the captain, and a disabled
 // ship's restore countdown every combat settlement.
 // The identity claims (identityClaims: call sign, hull tier, pilot, hail setting, M7) are read fresh the same way.
+// So is ship_attributes.harvester_health_pct, after authority_revision: the engine takes a token at a wear claim's
+// revision to have that wear off (eotha-contracts 1.56.0), and `shipAttributes` may predate the claim's commit.
 // A caller still inside a transaction passes it as `db`: reading through the shared client there would need a second
 // pool connection while the first is held.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}, db = fastify.prisma) {
@@ -118,8 +121,15 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
     where: { id: request.user.sub },
     select: { authorityRevision: true }
   });
+  const harvester = await db.shipComponentRecord.findFirst({
+    where: { type: 'HARVESTER', spaceship: { playerId: request.user.sub, active: true } },
+    orderBy: { spaceship: { createdAt: 'asc' } },
+    select: { healthPct: true }
+  });
   return fastify.signWithExpiry({
-    ...claims, ship_attributes: shipAttributes, factions, ...extraClaims,
+    ...claims,
+    ship_attributes: { ...shipAttributes, harvester_health_pct: harvesterHealthPct(harvester?.healthPct) },
+    factions, ...extraClaims,
     authority_revision: Number(authority?.authorityRevision ?? 0),
     ...(await shipIdClaim(db, request.user.sub)),
     ...(await identityClaims(db, request.user.sub, shipAttributes)),
