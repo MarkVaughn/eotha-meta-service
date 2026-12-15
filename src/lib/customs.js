@@ -12,6 +12,8 @@ import { activeCrewOf } from './crew.js';
 import { isLegacyRow } from './mission-offer.js';
 import { LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, missionFaction, standingsOf } from './reputation.js';
 import { CREDIT_REASONS, changeCredits } from './credits.js';
+import { ASSESSED_FINE_MIN_TIER, assessFine } from './customs-fines.js';
+import env from '../config/env.js';
 
 // A number in [0, 1) that depends only on the claim's nonce and `label`: the damage and the detainee a capture
 // picks are not the pilot's to reroll, and a replayed claim would pick the same.
@@ -89,8 +91,12 @@ const missionBase = (offer) => Math.max(0, offer.reputation_change ?? 0);
  * lock the pilot out of the station. A capture not tied to a held mission still does everything but the
  * fine and the mission's reputation, which are figured on the mission's offer. Every capture costs the faction
  * governing the station standing once: one whose mission takes none from it costs SENTINEL_ENCOUNTER_REPUTATION.
+ *
+ * With `assessFines` (CUSTOMS_FINE_ASSESSMENT_ENABLED; eotha-contracts 1.57.0) the fine of an armed boarding (tier 3
+ * or 4) is assessed instead of taken: nothing leaves the balance, the fine is recorded as owed (src/lib/customs-fines.js)
+ * and the body carries it as `fine_assessed_credits` with `fine_credits` 0. Everything else is unchanged.
  */
-export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) {
+export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs, assessFines = env.CUSTOMS_FINE_ASSESSMENT_ENABLED }) {
   const nonce = Buffer.from(claim.nonce, 'base64').toString('hex');
   const previous = await tx.customsSeizure.findUnique({ where: { playerId_nonce: { playerId, nonce } } });
   if (previous) {
@@ -132,7 +138,11 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) 
   // The fine, a share of the offered reward, and the reputation: -mult × ΔR_base for the sponsor and the
   // faction governing the station (one loss, their sum, when they are the same).
   const fineDue = offer ? Math.round(tier.fineRate * (offer.reward_credits ?? 0)) : 0;
-  const fine = fineDue > 0 ? await takeCredits(tx, playerId, fineDue, { reason: CREDIT_REASONS.CUSTOMS_FINE, referenceId: nonce }) : 0;
+  const assessed = assessFines && claim.captureTier >= ASSESSED_FINE_MIN_TIER && fineDue > 0;
+  const fine = fineDue > 0 && !assessed
+    ? await takeCredits(tx, playerId, fineDue, { reason: CREDIT_REASONS.CUSTOMS_FINE, referenceId: nonce })
+    : 0;
+  if (assessed) await assessFine(tx, playerId, claim, nonce, fineDue);
   const reputationChanges = [];
   const station = isFactionId(claim.controllingFactionId) ? claim.controllingFactionId : null;
   // A capture is a negative encounter with the station's faction, and costs standing with it once: a capture whose
@@ -231,7 +241,8 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs }) 
     mission_id: claim.missionId || null,
     mission_failed: Boolean(offer),
     fine_credits: fine,
-    ...(fine < fineDue && { fine_unpaid_credits: fineDue - fine }),
+    ...(assessed && { fine_assessed_credits: fineDue }),
+    ...(!assessed && fine < fineDue && { fine_unpaid_credits: fineDue - fine }),
     credits: player.credits,
     reputation_changes: reputationChanges,
     standings: await standingsOf(tx, playerId),

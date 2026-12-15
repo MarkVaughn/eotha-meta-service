@@ -198,14 +198,21 @@ export async function factionsClaim(db, playerId, nowMs = Date.now()) {
     select: { activeColorsFactionId: true, customsFlaggedFactionId: true, customsFlaggedUntil: true }
   });
   const permits = await db.systemMiningPermit.findMany({ where: { playerId, expiresAt: { gt: now } }, orderBy: { systemH3: 'asc' } });
-  const lockouts = await db.stationLockout.findMany({ where: { playerId, until: { gt: now } }, orderBy: { stationId: 'asc' } });
   const flagged = player?.customsFlaggedUntil?.getTime() > nowMs;
   return {
     ...standings,
     active_colors: player?.activeColorsFactionId ?? null,
     mining_permits: Object.fromEntries(permits.map((permit) => [permit.systemH3, permit.expiresAt.getTime()])),
-    active_lockouts: lockouts.map((lockout) => lockout.stationId),
+    active_lockouts: await activeLockoutIds(db, playerId, nowMs),
     customs_flagged_until_ms: flagged ? player.customsFlaggedUntil.getTime() : 0,
     ...(flagged && player.customsFlaggedFactionId && { customs_flagged_faction_id: player.customsFlaggedFactionId })
   };
+}
+
+/** `db` is the Prisma client or an open transaction. The `active_lockouts` of the factions claim as of `nowMs`. */
+export async function activeLockoutIds(db, playerId, nowMs = Date.now()) {
+  const lockouts = await db.stationLockout.findMany({
+    where: { playerId, until: { gt: new Date(nowMs) } }, orderBy: { stationId: 'asc' }, select: { stationId: true }
+  });
+  return lockouts.map((lockout) => lockout.stationId);
 }

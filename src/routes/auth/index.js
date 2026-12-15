@@ -71,8 +71,9 @@ export default async function authRoutes(fastify, opts) {
       // The crew orders and bonuses a fight runs on, and a disabled ship's engine restore (src/lib/combat-orders.js).
       ...(env.COMBAT_ENABLED && combatClaimsFor({ ship, crew, captain }))
     };
-    return signAtRevision(db, player.id, revision, shipAttributes, (ship_attributes) => {
-      const signed = { ...claims, ship_attributes };
+    return signAtRevision(db, player.id, revision, shipAttributes, (ship_attributes, wallet) => {
+      // `wallet` is the `wallet_credits` claim: the balance as the token is signed (eotha-contracts 1.57.0).
+      const signed = { ...claims, ...wallet, ship_attributes };
       const token = ttlSeconds
         ? fastify.signWithExpiry({ ...signed, exp: Math.floor(Date.now() / 1000) + ttlSeconds })
         : fastify.signSession(signed);

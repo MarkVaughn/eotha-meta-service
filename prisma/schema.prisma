@@ -93,6 +93,8 @@ model Player {
   cargoLosses  CargoLossLedger[]
   patrolFines  PatrolFineLedger[]
   harvesterWear HarvesterWearLedger[]
+  customsBribes CustomsBribeLedger[]
+  customsFines CustomsFine[]
   creditLedger CreditLedger[]
   planetCharts PlanetChart[]
   systemCharts SystemChart[]
@@ -359,7 +361,9 @@ model MissionCooldown {
 
 // Payout ledger; the unique key enforces a single payout per (player, mission). `reputationChange`
 // is the engine-signed value for the sponsoring faction (negative for a late completion); the change
-// applied, with any Flying Colors bonus and caps, is in ReputationLedger.
+// applied, with any Flying Colors bonus and caps, is in ReputationLedger. `bribePaidCredits` is the customs bribe the
+// completion claim signed (0 for none), which the mission's delivered bribe claims are charged against
+// (src/lib/customs-bribe.js).
 model CompletedMission {
   id               String   @id @default(uuid()) @db.Uuid
   playerId         String   @db.Uuid
@@ -368,6 +372,7 @@ model CompletedMission {
   factionId        String   @default("independent")
   rewardCredits    Int
   reputationChange Int      @default(0)
+  bribePaidCredits Int      @default(0)
   completedAt      DateTime @default(now())
 
   @@unique([playerId, missionId])
@@ -560,15 +565,18 @@ model AuthorityProjection {
 // A station that has locked a pilot out of its docking services and mission board until `until`,
 // after a capture of tier 2 or above (src/config/customs.js), or a combat crime in its system (tier 0,
 // COMBAT_LOCKOUT_TIER in src/config/combat.js). One row per (pilot, station); a later capture or crime
-// only extends it. Additive.
+// only extends it. `crimeUntil` is the end of the part a combat crime holds (null when none does): paying the
+// station's assessed customs fines ends the customs part early and leaves that one (src/lib/customs-fines.js).
+// Additive.
 model StationLockout {
-  id        String   @id @default(uuid()) @db.Uuid
-  playerId  String   @db.Uuid
-  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  stationId String
-  until     DateTime
-  tier      Int
-  createdAt DateTime @default(now())
+  id         String    @id @default(uuid()) @db.Uuid
+  playerId   String    @db.Uuid
+  player     Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  stationId  String
+  until      DateTime
+  crimeUntil DateTime?
+  tier       Int
+  createdAt  DateTime  @default(now())
 
   @@unique([playerId, stationId])
   @@index([playerId, until])
@@ -732,6 +740,53 @@ model PatrolFineLedger {
   createdAt         DateTime @default(now())
 
   @@unique([pilotId, nonce])
+}
+
+// A paid customs bribe, as the engine delivered it itself (eotha-contracts 1.57.0 CustomsBribeClaim, a PenaltyDelivery of
+// PENALTY_KIND_CUSTOMS_BRIBE; src/lib/customs-bribe.js). Settled once per nonce. `chargedCredits` is what the claim
+// charges of its signed amount once the mission's other bribe claims and its completion claim are counted, and
+// `takenCredits` what the balance covered of that; the shortfall is not owed.
+model CustomsBribeLedger {
+  id                   String   @id @default(uuid()) @db.Uuid
+  pilotId              String   @db.Uuid
+  player               Player   @relation(fields: [pilotId], references: [id], onDelete: Cascade)
+  nonce                String   // lowercase hex of the claim's 16 nonce bytes
+  missionId            String   @default("") // "" when no completion claim includes the payment
+  stationEntityId      String   // lowercase hyphenated UUID
+  systemH3             String
+  controllingFactionId String   @default("")
+  amountCredits        BigInt   // the bribe the claim signs
+  chargedCredits       BigInt
+  takenCredits         Int
+  paidAtMs             BigInt
+  authorityRevision    BigInt   @default(0)
+  settledAt            DateTime
+  createdAt            DateTime @default(now())
+
+  @@unique([pilotId, nonce])
+  @@index([pilotId, missionId])
+}
+
+// An assessed customs fine (eotha-contracts 1.57.0; src/lib/customs-fines.js): the fine of a tier 3 or 4 capture, owed
+// instead of taken. `nonce` is the CustomsSeizureClaim's, `stationId` the capturing station (lowercase) and
+// `factionId` the faction governing it ("" for an independent station). `owedCredits` falls as the fine is settled
+// (POST /game/customs/settle) or garnished from the pilot's payouts, and is 0 once it is paid (`paidAt`).
+model CustomsFine {
+  id          String    @id @default(uuid()) @db.Uuid
+  playerId    String    @db.Uuid
+  player      Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  nonce       String    // lowercase hex of the seizure claim's 16 nonce bytes
+  stationId   String
+  factionId   String    @default("")
+  captureTier Int
+  fineCredits Int       // the fine as assessed
+  owedCredits Int
+  seizedAtMs  BigInt    // when the engine made the capture: fines are paid oldest first
+  paidAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([playerId, nonce])
+  @@index([playerId, owedCredits])
 }
 
 // Harvester wear from high intensity mining, as the engine delivered it itself (eotha-contracts 1.56.0
