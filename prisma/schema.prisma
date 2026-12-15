@@ -92,6 +92,7 @@ model Player {
   refineJobs   RefineJob[]
   cargoLosses  CargoLossLedger[]
   patrolFines  PatrolFineLedger[]
+  harvesterWear HarvesterWearLedger[]
   creditLedger CreditLedger[]
   planetCharts PlanetChart[]
   systemCharts SystemChart[]
@@ -725,6 +726,24 @@ model PatrolFineLedger {
   fineCredits       Int      // the fine the claim signs; 0 for none
   chargedCredits    Int      // what was taken: the fine, or the whole balance when that was less
   reputationChange  Int      // the change to the standing with factionId, after the caps
+  issuedAtMs        BigInt
+  authorityRevision BigInt   @default(0)
+  settledAt         DateTime
+  createdAt         DateTime @default(now())
+
+  @@unique([pilotId, nonce])
+}
+
+// Harvester wear from high intensity mining, as the engine delivered it itself (eotha-contracts 1.56.0
+// HarvesterWearClaim, a PenaltyDelivery of PENALTY_KIND_HARVESTER_WEAR; src/lib/harvester-wear.js). Settled once per nonce.
+model HarvesterWearLedger {
+  id                String   @id @default(uuid()) @db.Uuid
+  pilotId           String   @db.Uuid
+  player            Player   @relation(fields: [pilotId], references: [id], onDelete: Cascade)
+  nonce             String   // lowercase hex of the claim's 16 nonce bytes
+  wearPct           Int      // the wear the claim signs
+  healthBefore      Int      // the harvester's healthPct when the claim was settled
+  healthAfter       Int      // and after it: never below 10
   issuedAtMs        BigInt
   authorityRevision BigInt   @default(0)
   settledAt         DateTime
