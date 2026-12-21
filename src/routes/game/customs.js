@@ -7,10 +7,18 @@ import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../
 import { recordAuthorityUpdate } from '../../lib/penalty-settlement.js';
 import { factionsClaim } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { finesResponses, settleResponses } from '../../schemas/customs.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 // Exactly one proof of where the fines are paid (eotha-contracts 1.57.0 CustomsSettleRequest, a oneof): a hail from
 // space or a docking. Neither or both is a schema 400.
 const settleSchema = {
+  tags: ['customs'],
+  summary: 'Pay customs fines',
+  description: 'Pays every fine payable where a hail or docked receipt places the pilot, all or nothing. With nothing left to pay it succeeds and changes nothing.',
+  security: SECURITY,
+  response: settleResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -25,7 +33,16 @@ const HAIL_REFUSALS = {
   hail_receipt_expired: 'The hail receipt has expired. Hail the station again and retry.'
 };
 
+const finesSchema = {
+  tags: ['customs'],
+  summary: 'Unpaid customs fines',
+  description: 'The customs fines the pilot owes and the lockouts they hold. Changes nothing.',
+  security: SECURITY,
+  response: finesResponses
+};
+
 export default async function customsRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -55,7 +72,7 @@ export default async function customsRoutes(fastify) {
   // What the pilot owes: each assessed customs fine not yet paid, oldest first, with the station that assessed it, the
   // faction governing that station ("" for an independent one), the credits still owed and the end of the lockout the
   // station still holds (`lockout_until_ms`, 0 for none). Garnish lowers `owed_credits` as payouts arrive. Changes nothing.
-  fastify.get('/customs/fines', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/customs/fines', { schema: finesSchema, config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const fines = await finesView(prisma, playerId, Date.now());
     return {

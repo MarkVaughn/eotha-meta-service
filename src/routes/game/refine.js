@@ -5,9 +5,17 @@ import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptSchema } from '../../lib/docked-
 import { mergeLots, planRefine } from '../../lib/refine.js';
 import { lockActiveShip, toLoadout } from '../../lib/ship.js';
 import { CREDIT_REASONS, changeCredits, nonceRef } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { jobsResponses, dropOffResponses, collectResponses } from '../../schemas/refine.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 // `dockedReceipt` is optional in the schemas so that the routes answer its absence with the coded 403.
 const dropOffSchema = {
+  tags: ['refine'],
+  summary: 'Drop ore off to refine',
+  description: 'Takes the named resources out of the hold into a refine job at the docked station and charges its fee.',
+  security: SECURITY,
+  response: dropOffResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -23,6 +31,11 @@ const dropOffSchema = {
 };
 
 const collectSchema = {
+  tags: ['refine'],
+  summary: 'Collect a refine job',
+  description: 'Moves a finished job\'s output into the hold, whole, at the station it was dropped off at.',
+  security: SECURITY,
+  response: collectResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -45,11 +58,20 @@ const jobView = (job) => ({
 
 const refuse = (status, error, code, extra = {}) => ({ refusal: [status, { error, code, ...extra }] });
 
+const jobsSchema = {
+  tags: ['refine'],
+  summary: 'Refine jobs',
+  description: 'The pilot\'s refine jobs not yet collected, at every station.',
+  security: SECURITY,
+  response: jobsResponses
+};
+
 // Refining: a pilot drops mined ore off at a station's refiner and collects the metal there later. Both ends are docked
 // services, and both change the stored hold, so each issues a new cargo lease and a token carrying it, as POST
 // /game/cargo/clear-export does: the engine session of the old lease is fenced out and the client reconnects with the
 // token. A client relays its last manifest first, or what it mined since is lost with the old lease.
 export default async function refineRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -57,7 +79,7 @@ export default async function refineRoutes(fastify) {
     dockedCargoRefusal(fastify, request, { missing: 'Using a refiner requires a current docked receipt from the engine.', nowMs });
 
   // The pilot's jobs not yet collected, at every station.
-  fastify.get('/cargo/refine', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/cargo/refine', { schema: jobsSchema, config: { docked: 'none' } }, async (request) => {
     const jobs = await prisma.refineJob.findMany({
       where: { playerId: request.user.sub, collectedAt: null }, orderBy: [{ readyAt: 'asc' }, { id: 'asc' }]
     });

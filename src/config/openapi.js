@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 // the code generates.
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
-/** The route trees whose answers are described (request and answer). The others still list their request schemas. */
+/** The route groups, one per tag. The routes no client calls (/health, /ready and the JWKS) are listed without a tag. */
 export const OPENAPI_TAGS = Object.freeze([
   { name: 'auth', description: 'Sign in, session refresh and logout.' },
   { name: 'ship', description: 'The pilot\'s ship: loadout, upgrades and repairs.' },
@@ -14,7 +14,20 @@ export const OPENAPI_TAGS = Object.freeze([
   { name: 'captain-retirement', description: 'Retirement, succession and Legacy Doctrines.' },
   { name: 'onboarding', description: 'The pilot\'s first-run story.' },
   { name: 'dock', description: 'Docking: berth permits and station services entered at a dock.' },
-  { name: 'undock', description: 'Casting off from a station.' }
+  { name: 'undock', description: 'Casting off from a station.' },
+  { name: 'session', description: 'The pilot\'s game session and the realtime engine it is assigned to.' },
+  { name: 'trade', description: 'Selling harbor stock, and the credit balance.' },
+  { name: 'missions', description: 'Accepting, completing and abandoning missions, lockouts and customs seizures.' },
+  { name: 'charts', description: 'Planet and system charts.' },
+  { name: 'cargo', description: 'The hold: leases, manifests, sales, ore purchases and export clearance.' },
+  { name: 'refine', description: 'Station refiners.' },
+  { name: 'npc', description: 'Settlements with NPC ships: ransoms, trades and rescues.' },
+  { name: 'factions', description: 'Colors, Paragon standing and mining permits.' },
+  { name: 'catalog', description: 'The game tables a client copies.' },
+  { name: 'expeditions', description: 'Planetary expeditions.' },
+  { name: 'combat', description: 'Combat outcome settlement.' },
+  { name: 'intel', description: 'The station intel terminal and guild shipyard leads.' },
+  { name: 'customs', description: 'Customs fines.' }
 ]);
 
 export const swaggerOptions = {

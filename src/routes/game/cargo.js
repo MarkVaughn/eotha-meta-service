@@ -29,12 +29,27 @@ import { boughtLot, orePriceCredits, recordBoughtOre, withholdBoughtOre } from '
 import { mergeLots } from '../../lib/refine.js';
 import { factionsClaim } from '../../lib/reputation.js';
 import { CREDIT_REASONS, changeCredits, nonceRef } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import {
+  holdResponses, leaseResponses, manifestResponses, sellResponses, buyResponses, clearExportResponses
+} from '../../schemas/cargo.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const manifestSchema = {
+  tags: ['cargo'],
+  summary: 'Store a cargo manifest',
+  description: 'Stores a snapshot of the hold the engine signed. A stale snapshot of the same lineage changes nothing (applied false).',
+  security: SECURITY,
+  response: manifestResponses,
   body: { type: 'object', required: ['manifest'], properties: { manifest: cargoManifestSchema } }
 };
 
 const sellSchema = {
+  tags: ['cargo'],
+  summary: 'Sell cargo',
+  description: 'Credits a sale record the engine signed, once per nonce, less the crew\'s share, and stores what remains in the hold. A repeat answers the first sale with the current balance.',
+  security: SECURITY,
+  response: sellResponses,
   body: {
     type: 'object',
     required: ['saleRecord'],
@@ -49,11 +64,21 @@ const SELL_EXEMPT = { docked: 'exempt' };
 
 // `dockedReceipt` is optional in the schema so that the route answers its absence with the coded 403.
 const clearExportSchema = {
+  tags: ['cargo'],
+  summary: 'Pay the export toll',
+  description: 'Pays the toll on the ore mined in the docked system and marks it cleared for export, in a new cargo lease; reconnect the engine with the answered token.',
+  security: SECURITY,
+  response: clearExportResponses,
   body: { type: 'object', additionalProperties: false, properties: { dockedReceipt: dockedReceiptSchema } }
 };
 
 // The offer is named by its place in the receipt's signed `oreOffers`; nothing about the ore or its price is the client's.
 const buySchema = {
+  tags: ['cargo'],
+  summary: 'Buy ore at a dock',
+  description: 'Buys from an ore offer of the docked receipt and stows the ore in a new cargo lease; reconnect the engine with the answered token.',
+  security: SECURITY,
+  response: buyResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -76,16 +101,33 @@ const OVERFLOW = Symbol('credit-overflow');
 // The fencing position and hold an engine record carries, as `applyCargoWrite` takes it.
 const writeOf = (record, lots) => ({ leaseId: record.leaseId, sessionId: record.sessionId, seq: record.seq, lots });
 
+const holdSchema = {
+  tags: ['cargo'],
+  summary: 'The stored hold',
+  description: 'The hold as this service stores it, for display while no engine session is connected.',
+  security: SECURITY,
+  response: holdResponses
+};
+
+const leaseSchema = {
+  tags: ['cargo'],
+  summary: 'Take a cargo lease',
+  description: 'Issues a new cargo lease, which fences every earlier one, and a token carrying it; the engine loads the hold from that token.',
+  security: SECURITY,
+  response: leaseResponses
+};
+
 export default async function cargoRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
   // The stored hold, for display while no engine session is connected.
-  fastify.get('/cargo', { config: { docked: 'none' } }, async (request) => holdView(await currentLease(prisma, request.user.sub)));
+  fastify.get('/cargo', { schema: holdSchema, config: { docked: 'none' } }, async (request) => holdView(await currentLease(prisma, request.user.sub)));
 
   // Issues a new lease, which fences every earlier one, and a token carrying it: the engine loads
   // the hold from the token's `cargo` claim when a connection begins with it.
-  fastify.post('/cargo/lease', { config: { docked: 'none' } }, async (request) => {
+  fastify.post('/cargo/lease', { schema: leaseSchema, config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const { ship, lease } = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);

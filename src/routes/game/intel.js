@@ -36,12 +36,20 @@ import {
   visibleAt
 } from '../../lib/intel.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { poolResponses, gatherResponses, guildYardLeadResponses, guildYardsResponses } from '../../schemas/intel.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 
 // The pilot's side of the terminal is a GET, so the docked receipt travels in the query as the JSON of the same object every other route takes
 // in its body (`receipt`). It is optional in the schema so that its absence is answered with the coded 403, as elsewhere.
 const poolSchema = {
+  tags: ['intel'],
+  summary: 'The intel terminal\'s view of the pilot',
+  description: 'While docked: the pilot\'s clearance and budget, the dock\'s sighting log and the unlocks held. The pool itself comes from the engine.',
+  security: SECURITY,
+  response: poolResponses,
   querystring: {
     type: 'object',
     additionalProperties: false,
@@ -53,6 +61,11 @@ const poolSchema = {
 };
 
 const gatherSchema = {
+  tags: ['intel'],
+  summary: 'Gather an intel item',
+  description: 'While docked: charges for an item of the engine\'s signed pool and answers the voucher the engine redeems for its detail.',
+  security: SECURITY,
+  response: gatherResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -71,6 +84,11 @@ const gatherSchema = {
 // `claim` is the GuildYardLeadClaim the engine returned in IntelDetailResponse.guild_yard_lead, as proto-JSON;
 // leadClaimFromJson reads it field by field.
 const leadSchema = {
+  tags: ['intel'],
+  summary: 'Keep a guild shipyard lead',
+  description: 'Keeps a lead the engine signed for a gathered item, once per shipyard.',
+  security: SECURITY,
+  response: guildYardLeadResponses,
   body: { type: 'object', additionalProperties: false, required: ['claim'], properties: { claim: { type: 'object' } } }
 };
 
@@ -84,7 +102,16 @@ const ACCESS_REFUSED_BODY = (clearance) => ({
 // A tx body returns `fail(...)` to refuse; the rest of the transaction's writes never happen.
 const fail = (status, body) => ({ failure: { status, body } });
 
+const guildYardsSchema = {
+  tags: ['intel'],
+  summary: 'Known guild shipyards',
+  description: 'Every guild shipyard the pilot holds a lead to.',
+  security: SECURITY,
+  response: guildYardsResponses
+};
+
 export default async function intelRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -329,7 +356,7 @@ export default async function intelRoutes(fastify) {
   });
 
   // Every guild shipyard the pilot holds a lead to, the earliest learned first: the client's map markers.
-  fastify.get('/intel/guild-yards', { config: { docked: 'none' } }, async (request) => ({
+  fastify.get('/intel/guild-yards', { schema: guildYardsSchema, config: { docked: 'none' } }, async (request) => ({
     guild_yards: (await knownGuildYardsOf(prisma, request.user.sub)).map(leadView)
   }));
 }

@@ -15,6 +15,11 @@ import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } f
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { quirkCredits } from '../../config/pilot-quirks.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import {
+  registerPlanetResponses, claimSystemResponses, inventoryResponses, queryResponses, sellResponses
+} from '../../schemas/charts.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const PLANET_CHART_PAYOUT = 500;
 const SYSTEM_CHART_PAYOUT = 2500;
@@ -26,6 +31,11 @@ const signature = { type: 'string', minLength: 1, maxLength: 512 };
 const digest32 = { type: 'string', pattern: '^[A-Za-z0-9+/]{43}=$' };
 
 const registerPlanetSchema = {
+  tags: ['charts'],
+  summary: 'Register a planet chart',
+  description: 'Records a planet survey the engine signed. A newer key for an unsold chart replaces it; only a new chart earns captain XP.',
+  security: SECURITY,
+  response: registerPlanetResponses,
   body: {
     type: 'object',
     required: ['chartKey', 'surveyBytesBase64'],
@@ -48,6 +58,11 @@ const registerPlanetSchema = {
 };
 
 const claimSystemSchema = {
+  tags: ['charts'],
+  summary: 'Claim a system chart',
+  description: 'Records a fully charted system the engine signed, once per pilot and system.',
+  security: SECURITY,
+  response: claimSystemResponses,
   body: {
     type: 'object',
     required: ['systemKey'],
@@ -71,6 +86,11 @@ const claimSystemSchema = {
 };
 
 const querySchema = {
+  tags: ['charts'],
+  summary: 'One chart, or a system\'s charts',
+  description: 'With `planetId`, that planet chart and its survey; with `systemH3`, the system chart and the planets charted there. Exactly one of the two.',
+  security: SECURITY,
+  response: queryResponses,
   querystring: {
     type: 'object',
     properties: {
@@ -81,6 +101,11 @@ const querySchema = {
 };
 
 const sellSchema = {
+  tags: ['charts'],
+  summary: 'Sell a chart',
+  description: 'Sells a planet or system chart while docked, once. The crew aboard take their share of the reward first.',
+  security: SECURITY,
+  response: sellResponses,
   body: {
     type: 'object',
     properties: {
@@ -124,7 +149,16 @@ function systemView(c) {
   };
 }
 
+const inventorySchema = {
+  tags: ['charts'],
+  summary: 'The pilot\'s charts',
+  description: 'Every planet and system chart the pilot holds, without the surveys.',
+  security: SECURITY,
+  response: inventoryResponses
+};
+
 export default async function chartsRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -233,7 +267,7 @@ export default async function chartsRoutes(fastify) {
     }
   });
 
-  fastify.get('/charts/inventory', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/charts/inventory', { schema: inventorySchema, config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const [planets, systems] = await Promise.all([
       prisma.planetChart.findMany({ where: { playerId }, orderBy: { discoveredAt: 'asc' } }),

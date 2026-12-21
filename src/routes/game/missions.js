@@ -56,6 +56,11 @@ import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { quirkCredits, quirkMult } from '../../config/pilot-quirks.js';
 import { recordOnboardingCharting } from '../../lib/onboarding.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import {
+  cooldownResponses, lockoutsResponses, acceptResponses, activeResponses, abandonResponses, disembarkResponses, completeResponses, seizureResponses
+} from '../../schemas/missions.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
@@ -66,6 +71,11 @@ const missionEnumSchema = (values) => ({ anyOf: [
 ] });
 
 const cooldownSchema = {
+  tags: ['missions'],
+  summary: 'A station\'s mission cooldown',
+  description: 'Whether the mission board of one origin station is shut to the pilot, by a cooldown or a station lockout, and until when.',
+  security: SECURITY,
+  response: cooldownResponses,
   querystring: {
     type: 'object',
     required: ['originId'],
@@ -130,6 +140,11 @@ const offerSchema = {
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400. A survivor passage needs none (isAcceptedInFlight).
 const acceptSchema = {
+  tags: ['missions'],
+  summary: 'Accept a mission',
+  description: 'Accepts an offer the engine signed. `offer` is relayed unchanged; `dockedReceipt` proves the pilot is docked at its origin (a survivor passage accepted in flight needs none). Refusals are coded: see each status.',
+  security: SECURITY,
+  response: acceptResponses,
   body: {
     type: 'object',
     required: ['offer'],
@@ -140,6 +155,11 @@ const acceptSchema = {
 // `missionId` names the held mission to abandon; it may be left out while only one is held. A
 // `dockedReceipt` says where the ship is docked, which decides a passage's terms (see the route).
 const abandonSchema = {
+  tags: ['missions'],
+  summary: 'Abandon a mission',
+  description: 'Drops a held mission and applies what abandoning it costs. Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional.',
+  security: SECURITY,
+  response: abandonResponses,
   body: {
     type: ['object', 'null'],
     additionalProperties: false,
@@ -150,6 +170,11 @@ const abandonSchema = {
 // `missionId` names the abandoned passage whose hostages to drop. The receipt is optional here for the
 // same reason as on accept: its absence is answered with a coded 403.
 const disembarkSchema = {
+  tags: ['missions'],
+  summary: 'Put hostages ashore',
+  description: 'Releases the passengers of an abandoned passage at the station the docked receipt names, charging the standing penalty. `result` names the outcome, refusals included.',
+  security: SECURITY,
+  response: disembarkResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -161,6 +186,11 @@ const disembarkSchema = {
 // A `CustomsSeizureClaim` the engine signed when customs captured the pilot, relayed from the frame that ended
 // the docking. The claim is the whole body: the capture is proved by its signature alone.
 const seizureSchema = {
+  tags: ['missions'],
+  summary: 'Settle a customs seizure',
+  description: 'Applies a capture by customs the engine signed: the fine, the lost mission, standing, damage, crew morale and lockouts. A repeat of the same capture applies nothing and answers the first result.',
+  security: SECURITY,
+  response: seizureResponses,
   body: { type: 'object', required: ['claim'], additionalProperties: false, properties: { claim: customsSeizureSchema } }
 };
 
@@ -170,6 +200,11 @@ const OVERFLOW = Symbol('credit-overflow');
 const UNAFFORDABLE_BRIBE = Symbol('bribe-unaffordable');
 
 const completeSchema = {
+  tags: ['missions'],
+  summary: 'Complete a mission',
+  description: 'Settles a completion claim the engine signed: pay less the crew\'s share, captain XP, standing and, for a gather mission, the delivered cargo.',
+  security: SECURITY,
+  response: completeResponses,
   body: {
     type: 'object',
     required: ['claim'],
@@ -236,7 +271,24 @@ const payoutTermOf = (type) => (type === 'MISSION_TYPE_CONVOY_ESCORT' ? 'combatP
   : ['MISSION_TYPE_PASSAGE', 'MISSION_TYPE_RESCUE_PASSAGE'].includes(type) ? 'passagePayoutMult' : null);
 const CARGO_SUFFIX = ['leaseId', 'sessionId', 'cargoSeq', 'remaining'];
 
+const lockoutsSchema = {
+  tags: ['missions'],
+  summary: 'Station lockouts and guild bans',
+  description: 'The station lockouts and guild bans still running against the pilot.',
+  security: SECURITY,
+  response: lockoutsResponses
+};
+
+const activeSchema = {
+  tags: ['missions'],
+  summary: 'The missions the pilot holds',
+  description: 'The missions held, the limit of each type, what abandoning would cost and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed.',
+  security: SECURITY,
+  response: activeResponses
+};
+
 export default async function missionsRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -304,7 +356,7 @@ export default async function missionsRoutes(fastify) {
   // The pilot's station lockouts (customs captures' and combat crimes') still running, by station: each refuses that
   // station's docking services and mission board (see POST /missions/seizure). `guild_bans` are the guild bans still
   // running (eotha-contracts 1.47.0), by guild: each bars every shipyard of the guild.
-  fastify.get('/missions/lockouts', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/missions/lockouts', { schema: lockoutsSchema, config: { docked: 'none' } }, async (request) => {
     const nowMs = Date.now();
     const bans = await activeGuildBans(prisma, request.user.sub, nowMs);
     return {
@@ -462,7 +514,7 @@ export default async function missionsRoutes(fastify) {
   });
 
   // `active` (the oldest mission) and `cancelled_mission` are kept for clients that hold one mission.
-  fastify.get('/missions/active', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/missions/active', { schema: activeSchema, config: { docked: 'none' } }, async (request) => {
     const { missions, cancelled } = await loadActive(request);
     const standings = await standingsOf(prisma, request.user.sub);
     const body = {

@@ -11,6 +11,7 @@ import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
 import { DockableKind, DockClass, SecurityLevel, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import { crewBoardClock } from '../src/lib/crew-board-clock.js';
 import { appRateLimitOptions } from '../src/config/rate-limit.js';
+import { auditAnswers } from './answer-checks.js';
 
 const dbName = new URL(process.env.DATABASE_URL ?? 'postgresql://localhost/').pathname.slice(1);
 if (!dbName.endsWith('_test')) {
@@ -57,6 +58,13 @@ export const rtseKey = claimPair.privateKey;
 // The login token key. It must never verify engine claims.
 export const loginKey = privateKey;
 export const app = (await import('../src/app.js')).default;
+// Every answer a suite gets from these route groups is checked against the schema the route declares (nothing dropped by
+// serialisation, no field, type or status the schema does not name). The groups not listed are proved by
+// tests/*-answers.test.js with expectConforms.
+export const AUDITED_TAGS = Object.freeze([
+  'session', 'trade', 'missions', 'charts', 'cargo', 'refine', 'npc', 'factions', 'catalog', 'expeditions', 'combat', 'intel', 'customs'
+]);
+auditAnswers(app, AUDITED_TAGS);
 
 // Stops the crew board's clock for this test file and returns the time it reads. A board generated with that time is
 // the one the routes serve, however long the test takes or however close a window boundary is.
