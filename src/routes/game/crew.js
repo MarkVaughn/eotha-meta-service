@@ -22,6 +22,12 @@ import { crewBoardClock } from '../../lib/crew-board-clock.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { hasInfirmary, isTraumatized, treatedMorale, treatmentFee } from '../../lib/infirmary.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { SECURITY } from '../../schemas/shared.js';
+import {
+  activateResponses, boardResponses, dismissResponses, hireResponses, juryRigResponses, listResponses, payArrearsResponses,
+  promoteResponses, shoreLeaveResponses, standbyResponses, treatTraumaResponses
+} from '../../schemas/crew.js';
 
 // `dockedReceipt` is optional in the schema on purpose, like the captain trait route: its absence is
 // answered with the coded 403 `docked_receipt_required` rather than a generic schema 400.
@@ -31,7 +37,19 @@ const receiptProperties = {
 };
 const crewIdProperty = { type: 'string', pattern: UUID_PATTERN.source };
 
+const listSchema = {
+  tags: ['crew'],
+  summary: 'The pilot\'s crew roster',
+  description: 'The crew aboard the active ship, those on Harbor Standby, the berth tension of the crew aboard and the limits of the lounge (hull crew limit, life support berths, standby). Not a docked service: it can be read anywhere.',
+  security: SECURITY,
+  response: listResponses
+};
 const boardSchema = {
+  tags: ['crew'],
+  summary: 'The station\'s crew board',
+  description: 'Docked only: the body carries the engine-signed docked receipt (and optionally the stationId it must be for). Answers the four candidates the station offers in the current 30-minute window, the same for every pilot, each with whether this pilot can hire them and why not. A candidate already on the pilot\'s roster is left out. Refused with 403 without a current receipt for this pilot (or for another station than stationId) or while the station or the mercenary guild has locked the pilot out, with 402 at the guild shipyard until the berth fee is paid, and with 503 when the service has no engine claim key.',
+  security: SECURITY,
+  response: boardResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -39,6 +57,11 @@ const boardSchema = {
   }
 };
 const hireSchema = {
+  tags: ['crew'],
+  summary: 'Hire a candidate',
+  description: 'Docked only. Hires `candidateId` from the station\'s current board: pays the signing bonus and puts the new crew member aboard, re-signing the token with the crew\'s attributes. Refused with 404 when the station does not offer the candidate (its board may have refreshed), 403 for a standing with the station\'s faction below what the rank asks (insufficient_faction_rep) or a docked-receipt or lockout refusal, 402 when the bonus is not covered, 400 when the hull has no crew slot or no life support berth is free, and 409 when the candidate is already on the roster or a crew member of that class is already aboard. The answer to a refusal carries the reasons (unavailableReasons).',
+  security: SECURITY,
+  response: hireResponses,
   body: {
     type: 'object',
     required: ['candidateId'],
@@ -46,16 +69,46 @@ const hireSchema = {
     properties: { candidateId: { type: 'string', pattern: '^cand-[0-3]-[0-9a-f]{8}$' }, ...receiptProperties }
   }
 };
-const crewActionSchema = {
-  body: {
-    type: 'object',
-    required: ['crewId'],
-    additionalProperties: false,
-    properties: { crewId: crewIdProperty, ...receiptProperties }
-  }
+const crewActionBody = {
+  type: 'object',
+  required: ['crewId'],
+  additionalProperties: false,
+  properties: { crewId: crewIdProperty, ...receiptProperties }
 };
+// The routes that act on one crew member of the roster share their request body; each has its own answers.
+const crewActionSchema = (docs) => ({ tags: ['crew'], security: SECURITY, ...docs, body: crewActionBody });
+const dismissSchema = crewActionSchema({
+  summary: 'Dismiss a crew member',
+  description: 'Docked only. Removes the crew member (aboard or on standby) from the roster for good; the signing bonus is not refunded. While the pilot holds a mission, dismissing one aboard costs the crew still aboard morale (crew_morale in the answer). Refused with 404 for no such crew member, 409 while customs are holding them (crew_detained), and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  response: dismissResponses
+});
+const standbySchema = crewActionSchema({
+  summary: 'Move a crew member to Harbor Standby',
+  description: 'Docked only. Moves a crew member aboard to Harbor Standby for a fee (feeCredits): off the ship\'s berths, still on the roster. While the pilot holds a mission it costs the crew morale (crew_morale in the answer). Refused with 404 for no such crew member, 409 when they are not aboard, are held by customs or Harbor Standby is full, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  response: standbyResponses
+});
+const activateSchema = crewActionSchema({
+  summary: 'Bring a crew member back from Harbor Standby',
+  description: 'Docked only. Brings a crew member from Harbor Standby aboard, subject to the same class, hull and berth limits as a hire; no fee. Refused with 404 for no such crew member, 409 when they are not on standby, have resigned (a resigned member must be recovered with shore leave first) or their class is already aboard, 400 when the hull has no crew slot or no berth is free (the answer carries the reasons), and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  response: activateResponses
+});
+const promoteSchema = crewActionSchema({
+  summary: 'Train a crew member into the next rank',
+  description: 'Docked only. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 when they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  response: promoteResponses
+});
+const treatTraumaSchema = crewActionSchema({
+  summary: 'Treat a crew member\'s expedition trauma',
+  description: 'Docked only, at a station with an infirmary. Pays the infirmary to clear the trauma of a crew member aboard at once and raise their morale to at least the nominal floor; the fee follows the patient\'s rank and is waived by an active Adept or Master Doctor aboard. Refused with 404 for no such crew member, 409 when the station has no infirmary, the crew member is not aboard or not traumatized, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  response: treatTraumaResponses
+});
 
 const juryRigSchema = {
+  tags: ['crew'],
+  summary: 'Set an Engineer\'s overdrive',
+  description: 'Docked only. Chooses which installed components an active Engineer operates one tier higher while their morale is Nominal or better (as many as their rank allows: none for a Novice, one for an Adept, two for a Master). Nothing is bought and no stored component changes. Refused with 404 for no such crew member, 409 when they are not an Engineer or not aboard, too many components were chosen, a chosen component is not installed (COMPONENT_NOT_INSTALLED) or is already Tier 5, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  security: SECURITY,
+  response: juryRigResponses,
   body: {
     type: 'object', required: ['crewId', 'componentTypes'], additionalProperties: false,
     properties: {
@@ -67,6 +120,11 @@ const juryRigSchema = {
 };
 
 const payArrearsSchema = {
+  tags: ['crew'],
+  summary: 'Pay crew arrears',
+  description: 'Pays the wages a deferred settlement left owing, for the crew member named by `crewId` or, without it, for all of them, from the pilot\'s credits; each paid member recovers morale up to the rested cap. Working crew need no receipt; resigned crew need a docked receipt for a new docking and cost twice their arrears. A bulk request without that proof pays the working members and lists the skipped resignations (skipped). Refused with 404 for an unknown crewId, 409 when nothing is owed or the named member has resigned and no new docking came with the request, 402 when the total is not covered, and, when a receipt is sent, the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  security: SECURITY,
+  response: payArrearsResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -74,6 +132,11 @@ const payArrearsSchema = {
   }
 };
 const shoreLeaveSchema = {
+  tags: ['crew'],
+  summary: 'Apply a dock to the crew (shore leave)',
+  description: 'Docked only. Credits the crew with the docking the receipt vouches for, once per docking: fatigue from the flight, flight stipends, shore-leave recovery. Resigned crew (aboard or on standby) are resolved here: they leave, or with payResignedArrears are rescued for twice their arrears. The answer lists the crew aboard afterwards. Refused with the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  security: SECURITY,
+  response: shoreLeaveResponses,
   body: { type: 'object', additionalProperties: false, properties: {
     ...receiptProperties, payResignedArrears: { type: 'boolean', default: false }
   } }
@@ -144,6 +207,7 @@ const reasonRefusal = (reason, reasons) => {
 };
 
 export default async function crewRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -183,7 +247,7 @@ export default async function crewRoutes(fastify) {
   }
 
   // The pilot's roster and the limits the lounge shows.
-  fastify.get('/crew', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/crew', { schema: listSchema, config: { docked: 'none' } }, async (request) => {
     const ship = await readActiveShip(prisma, request.user);
     const standby = await standbyCrewOf(prisma, request.user.sub);
     return {
@@ -297,7 +361,7 @@ export default async function crewRoutes(fastify) {
   const moraleCostBody = (effects) => (effects.length > 0 ? { crew_morale: effects } : {});
 
   // Lets a crew member go. The signing bonus is not refunded.
-  fastify.post('/crew/dismiss', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/dismiss', { schema: dismissSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -316,7 +380,7 @@ export default async function crewRoutes(fastify) {
   });
 
   // Moves an active crew member to Harbor Standby for a fee: off the ship's berths, still on the roster.
-  fastify.post('/crew/standby', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/standby', { schema: standbySchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -344,7 +408,7 @@ export default async function crewRoutes(fastify) {
 
   // Brings a crew member from Harbor Standby back aboard, subject to the same class, hull and berth
   // limits as a hire. No fee and no new signing bonus.
-  fastify.post('/crew/activate', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/activate', { schema: activateSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -396,7 +460,7 @@ export default async function crewRoutes(fastify) {
 
   // Trains a crew member into the next rank at a station lounge: needs the Seniority XP for it and its
   // fee, and a morale that has not fallen to Mutinous. Their wage share steps up with the rank.
-  fastify.post('/crew/promote', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/promote', { schema: promoteSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     const playerId = request.user.sub;
     const outcome = await prisma.$transaction(async (tx) => {
@@ -423,7 +487,7 @@ export default async function crewRoutes(fastify) {
 
   // Pays a station infirmary to clear a crew member's expedition trauma at once and bring their morale up to
   // the nominal floor. The fee follows the patient's rank and is waived by an active Adept or Master Doctor.
-  fastify.post('/crew/treat-trauma', { schema: crewActionSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+  fastify.post('/crew/treat-trauma', { schema: treatTraumaSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     if (!hasInfirmary(request.body.dockedReceipt)) return reply.code(STATUS.station_has_no_infirmary).send(refusal({ code: 'station_has_no_infirmary' }));
     const playerId = request.user.sub;

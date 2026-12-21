@@ -8,11 +8,19 @@ import { innStayCredits, nextStayAtMs, restCrew } from '../../lib/inn.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { quirkCredits } from '../../config/pilot-quirks.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { SECURITY } from '../../schemas/shared.js';
+import { captainResponses, restResponses, traitResponses } from '../../schemas/captain.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400. `stationId`, when sent, is the dock
 // the client believes the ship is at; a receipt from any other dock is refused.
 const traitSchema = {
+  tags: ['captain'],
+  summary: 'Unlock a captain trait',
+  description: "Docked only: the body carries the engine-signed docked receipt (and optionally the stationId the client believes the ship is at). Spends one trait point on `traitId`, if the captain has a point and enough points in the trait's branch, and answers with a token re-signed with the new ship attributes. Refused 403 without a current receipt for this pilot (and stationId), 409 when the trait is already unlocked or no point is available, 400 prerequisite_not_met when the branch lacks points. The refusals carry the code in `error`.",
+  security: SECURITY,
+  response: traitResponses,
   body: {
     type: 'object',
     required: ['traitId'],
@@ -26,6 +34,11 @@ const traitSchema = {
 };
 
 const restSchema = {
+  tags: ['captain'],
+  summary: "Stay the night at the dock's inn",
+  description: "Docked only: the body carries the engine-signed docked receipt (and optionally the stationId the client believes the ship is at). The captain pays 5 to 15 credits (by the dock's wealth) and the crew aboard take shore leave, up to the rested morale cap, on top of the free leave the docking gave. The receipt's docking is recorded first. Refused 409 rest_cooldown until the inn's cooldown since the last paid stay at this dock has passed, 402 insufficient_credits, and 403 without a current receipt for this pilot (and stationId). Refusals charge and change nothing and carry the code in `error`.",
+  security: SECURITY,
+  response: restResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -58,7 +71,16 @@ const STATUS = { trait_already_unlocked: 409, prerequisite_not_met: 400, no_trai
 // `{ error: <code>, message, ...details }`, the shape the captain routes answer refusals with.
 const refusal = ({ code, ...details }) => ({ error: code, message: MESSAGES[code], ...details });
 
+const captainSchema = {
+  tags: ['captain'],
+  summary: "The pilot's captain",
+  description: "The captain's level, XP, unlocked traits and trait points. A pilot with no captain yet gets a Level 1 starter.",
+  security: SECURITY,
+  response: captainResponses
+};
+
 export default async function captainRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -86,7 +108,7 @@ export default async function captainRoutes(fastify) {
     return dockedGateRefusal(request, prisma, dockedReceipt);
   }
 
-  fastify.get('/captain', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/captain', { schema: captainSchema, config: { docked: 'none' } }, async (request) => {
     const ship = await readActiveShip(prisma, request.user);
     return { captain: captainView(ship.captain) };
   });

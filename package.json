@@ -12,6 +12,8 @@
     "keys:generate": "node scripts/generate-keys.js",
     "check": "bash scripts/check.sh full",
     "check:fast": "bash scripts/check.sh fast",
+    "openapi:export": "node scripts/export-openapi.js",
+    "openapi:check": "node scripts/export-openapi.js --check",
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
@@ -19,6 +21,7 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/jwt": "^10.2.9",
     "@fastify/rate-limit": "^11.3.0",
+    "@fastify/swagger": "^9.10.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "argon2": "^0.45.2",
@@ -34,6 +37,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "ajv": "^8.20.0",
     "typescript": "^7.0.2"
   }
 }

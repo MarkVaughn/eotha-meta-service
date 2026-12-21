@@ -1,0 +1,88 @@
+name: Release OpenAPI
+
+# Attaches the OpenAPI document of the meta-service (openapi/meta-service.openapi.json, exported from the routes' schemas and
+# kept equal to the code by the OpenAPI export check in ci.yml) to the GitHub Release of a release (checkpoint) tag, as
+# openapi-<tag>.json, next to the contract assets the other repositories attach (ast-<tag>.json, descriptors-<tag>.json, ...).
+#
+# A checkpoint pushes the tag first and opens the Release (a draft) a little later, so this waits for the Release of the tag
+# to exist before it uploads, and fails after ten minutes if none appears. Run it again with workflow_dispatch once the
+# Release exists. Uploading replaces an asset of the same name, so a re-run is safe.
+on:
+  push:
+    tags:
+      # CalVer checkpoint tags: 20261115 or 20261115.1
+      - '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
+      - '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag whose Release gets the document (for example 20261115 or 20261115.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  attach:
+    name: Attach OpenAPI document
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Resolve release tag
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            tag="$INPUT_TAG"
+          elif [ "$REF_TYPE" = tag ]; then
+            tag="$REF_NAME"
+          else
+            echo "::error::This workflow runs for release tags only (ref $REF_NAME is a $REF_TYPE)."
+            exit 1
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^[0-9]{8}(\.[0-9]+)?$'; then
+            echo "::error::'$tag' is not a CalVer release tag (YYYYMMDD or YYYYMMDD.N)."
+            exit 1
+          fi
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.name }}
+          persist-credentials: false
+
+      - name: Upload the OpenAPI document to the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          source=openapi/meta-service.openapi.json
+          [ -f "$source" ] || { echo "::error::$source does not exist at $TAG; the tag predates the exported document."; exit 1; }
+          asset="$RUNNER_TEMP/openapi-$TAG.json"
+          cp "$source" "$asset"
+          for attempt in $(seq 1 20); do
+            # gh finds a draft Release by its tag too.
+            if gh release view "$TAG" --json tagName > /dev/null 2>&1; then
+              gh release upload "$TAG" "$asset" --clobber
+              echo "Attached openapi-$TAG.json to the Release of $TAG."
+              exit 0
+            fi
+            echo "No Release for $TAG yet (attempt $attempt of 20); waiting 30 seconds."
+            sleep 30
+          done
+          echo "::error::No GitHub Release exists for $TAG. Open it, then run this workflow again with the tag."
+          exit 1

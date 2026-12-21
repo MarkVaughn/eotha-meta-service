@@ -8,11 +8,19 @@ import { guildBanRefusal } from '../../lib/guild-ban.js';
 import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
 import { lockPilot } from '../../lib/ship.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { buyBerthResponses, listPermitsResponses } from '../../schemas/dock.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 // The berth is bought from space with the yard's hail receipt (eotha-contracts 1.45.0), before docking: the engine
 // docks a pilot at the yard only with the permit it buys. `stationId`, when sent, is the yard the client believes it
 // hailed; a receipt from any other dock is refused.
 const paySchema = {
+  tags: ['dock'],
+  summary: 'Buy a berth permit at a guild shipyard',
+  description: 'Pays the guild shipyard\'s berth fee with the yard\'s hail receipt (`hailReceipt`, from hailing the yard before docking) and answers a signed berth permit, which the engine requires to dock the pilot at the yard. The permit is bound to the pilot, the yard and its system and runs one hour. All or nothing: the balance never goes below zero. A receipt that already bought a permit is answered with the same permit, uncharged, at any time; so is a new hail while the pilot holds a permit for the yard with at least 10 minutes left. Refused when the receipt is not valid for this pilot or not for a shipyard berth (403 hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_wrong_station), is stale (403 hail_receipt_expired), when the yard or the guild has barred the pilot (403 station_locked_out), when the balance is short (402 insufficient_credits), or when the service has no signing key (503).',
+  security: SECURITY,
+  response: buyBerthResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -23,6 +31,14 @@ const paySchema = {
       dockedReceipt: false
     }
   }
+};
+
+const listPermitsSchema = {
+  tags: ['dock'],
+  summary: 'The berth fee and the pilot\'s berth permits',
+  description: 'The guild shipyard\'s berth fee and the pilot\'s berth permits that have not expired, each signed as the engine takes it, so a client can show the price before it pays and dock again with a permit it already holds. Changes nothing. Answers 503 when the service has no voucher signing key.',
+  security: SECURITY,
+  response: listPermitsResponses
 };
 
 const KEY_NOT_CONFIGURED = {
@@ -42,6 +58,7 @@ class BerthRefused extends Error {
 const NOT_DOCKED = { docked: 'none' };
 
 export default async function dockRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -79,7 +96,7 @@ export default async function dockRoutes(fastify) {
 
   // The berth fee and the pilot's berth permits that still run, each signed as the engine takes it, so a client can
   // show the price before it pays and dock again with a permit it already holds. Changes nothing.
-  fastify.get('/dock/berth/permits', { config: NOT_DOCKED }, async (request, reply) => {
+  fastify.get('/dock/berth/permits', { schema: listPermitsSchema, config: NOT_DOCKED }, async (request, reply) => {
     const voucherKey = fastify.intelVoucherKey;
     if (!voucherKey) return reply.code(503).send(KEY_NOT_CONFIGURED);
     const playerId = request.user.sub;

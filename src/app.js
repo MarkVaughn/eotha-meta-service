@@ -6,6 +6,9 @@ import { appRateLimitOptions } from './config/rate-limit.js';
 import { corsOrigin } from './lib/cors-origins.js';
 import { errorHandler } from './lib/error-handler.js';
 import { stopOnSignals } from './lib/shutdown.js';
+import swagger from '@fastify/swagger';
+import { swaggerOptions } from './config/openapi.js';
+import { addSharedSchemas } from './schemas/index.js';
 import rateLimitPlugin from './plugins/rate-limit.js';
 import prismaPlugin from './plugins/prisma.js';
 import prunePlugin from './plugins/prune.js';
@@ -55,6 +58,11 @@ fastify.setErrorHandler(errorHandler);
 for (const contentType of ['application/protobuf', 'application/x-protobuf']) {
   fastify.addContentTypeParser(contentType, { parseAs: 'buffer' }, (request, body, done) => done(null, body));
 }
+
+// The OpenAPI document (openapi/meta-service.openapi.json): the plugin must come before any route, which it reads as it is
+// registered, and the schemas the routes reference by id before the routes themselves.
+await fastify.register(swagger, swaggerOptions);
+addSharedSchemas(fastify);
 
 // Register Plugins
 await fastify.register(cors, {

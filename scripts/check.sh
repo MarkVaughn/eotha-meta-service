@@ -2,7 +2,7 @@
 # Local verification entry point. Usage: scripts/check.sh [fast|full]
 #   fast  syntax check of every JS file, Prisma schema validation. No database, no file writes.
 #   full  fast, then the DATABASE_URL guard, the contract drift check (skips if no sibling ../eotha-contracts checkout), then the gates .github/workflows/ci.yml runs after `pnpm install --frozen-lockfile`:
-#         build, migrate deploy, schema drift check, test suite. Needs DATABASE_URL (a database ending in _test).
+#         build, migrate deploy, schema drift check, OpenAPI export check, test suite. Needs DATABASE_URL (a database ending in _test).
 # Each step is named; the first failure names the step and exits non-zero.
 set -uo pipefail
 
@@ -57,5 +57,6 @@ step "contract drift (vendored vs eotha-contracts)" bash scripts/check-contract-
 step "build (prisma generate)" pnpm run build
 step "prisma migrate deploy" pnpm exec prisma migrate deploy
 step "schema drift check" pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+step "openapi export (committed vs code)" pnpm run openapi:check
 step "test suite (pnpm test)" pnpm test
 echo "check passed"

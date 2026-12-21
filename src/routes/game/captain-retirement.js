@@ -25,6 +25,9 @@ import {
 } from '../../lib/retirement.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { CREDIT_REASONS, changeCredits, nonceRef } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { SECURITY } from '../../schemas/shared.js';
+import { doctrineResponses, juryRigResponses, retireResponses, retiredResponses } from '../../schemas/captain-retirement.js';
 
 // `dockedReceipt` is optional in the schema on purpose, like the captain trait route: its absence is
 // answered with the coded 403 `docked_receipt_required` rather than a generic schema 400.
@@ -34,6 +37,11 @@ const receiptProperties = {
 };
 
 const retireSchema = {
+  tags: ['captain-retirement'],
+  summary: 'Retire the captain and install a successor',
+  description: "Docked only: the body carries the engine-signed docked receipt. Retires the current captain into the Hall of Command and installs the successor (an Academy recruit, or a promoted Adept or Master from the crew) at Level 1, optionally choosing the Legacy Doctrine the retired captain leaves. An early discharge (below the honors level) costs credits and must name its retirementTier. The receipt's nonce keys the retirement: a retried request is answered with the retirement it made (replayed true). Refused when a mission is held (409), the successor is not eligible, or the receipt is missing, not the pilot's, stale or for another station (403). Refusals change nothing and carry the code in `error`.",
+  security: SECURITY,
+  response: retireResponses,
   body: {
     type: 'object',
     required: ['successorType'],
@@ -50,6 +58,11 @@ const retireSchema = {
 };
 
 const doctrineSchema = {
+  tags: ['captain-retirement'],
+  summary: "Choose or switch a retired captain's Legacy Doctrine",
+  description: "Docked only: the body carries the engine-signed docked receipt. Chooses the Legacy Doctrine of a retired captain's slot if it holds none yet (legacyDoctrineId) and switches it on or off (active); at most two are in force. The token carries the changed attributes. Refused 404 for a retired captain that is not the pilot's, 409 when the slot is missing, empty, already holds another doctrine or the limit is reached, and 403 without a current receipt. Refusals carry the code in `error`.",
+  security: SECURITY,
+  response: doctrineResponses,
   body: {
     type: 'object',
     required: ['retiredCaptainId', 'active'],
@@ -64,6 +77,11 @@ const doctrineSchema = {
 };
 
 const juryRigSchema = {
+  tags: ['captain-retirement'],
+  summary: "Select an Engineer captain's overdriven components",
+  description: "Docked only: the body carries the engine-signed docked receipt. Replaces the selection of components an Engineer captain (promoted from an Engineer) overdrives: at most as many of the installed ENGINES, ENERGY, RADAR or SHIELDS as its rank has slots, none at Tier 5, each signed one tier higher. The token carries the changed attributes. Refused 409 for a captain who is not an Engineer or a selection that does not fit, and 403 without a current receipt. Refusals carry the code in `error`.",
+  security: SECURITY,
+  response: juryRigResponses,
   body: {
     type: 'object',
     required: ['componentTypes'],
@@ -132,7 +150,16 @@ const STATUS = {
 // `{ error: <code>, message, ...details }`, the shape the captain routes answer refusals with.
 const refusal = ({ code, ...details }) => ({ error: code, message: MESSAGES[code], ...details });
 
+const retiredSchema = {
+  tags: ['captain-retirement'],
+  summary: 'The Hall of Command',
+  description: "Every captain the pilot has retired (oldest first), the Legacy Doctrines in force, how many may be in force at once, and the catalog of doctrines.",
+  security: SECURITY,
+  response: retiredResponses
+};
+
 export default async function captainRetirementRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -172,7 +199,7 @@ export default async function captainRetirementRoutes(fastify) {
   }
 
   // The Hall of Command: every captain the pilot has retired, and the Legacy Doctrines they hold.
-  fastify.get('/captain/retired', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/captain/retired', { schema: retiredSchema, config: { docked: 'none' } }, async (request) => {
     // Creates a first-time pilot's ship and captain, as every ship read does.
     await readActiveShip(prisma, request.user);
     const rows = await retiredCaptainsOf(prisma, request.user.sub);
