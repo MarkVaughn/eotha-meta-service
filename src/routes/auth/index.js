@@ -17,6 +17,7 @@ import { DEFAULT_HARBOR } from '../../config/harbor.js';
 import { ensureHarbor, spawnPointOf } from '../../lib/harbor.js';
 import { RefreshError } from '../../lib/refresh-tokens.js';
 import { registerGoogleRoutes } from './google.js';
+import { addSharedSchemas } from '../../schemas/index.js';
 import {
   registerSchema, loginSchema, devLoginSchema, guestSchema, refreshSchema, logoutSchema, linkEmailSchema
 } from './schema.js';
@@ -25,6 +26,7 @@ import { CREDIT_REASONS, changeCredits, openingLedger } from '../../lib/credits.
 const DEV_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
 export default async function authRoutes(fastify, opts) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   const devLoginEnabled = opts.devLogin ?? env.NODE_ENV === 'development';
   // Nothing verifies that the caller owns an address, so taking a new one (registering or linking) is a

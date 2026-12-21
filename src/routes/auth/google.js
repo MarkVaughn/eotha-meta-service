@@ -1,5 +1,5 @@
 import { createGoogleSignIn, GoogleSignInError } from '../../lib/google-signin.js';
-import { googleStartSchema, googleExchangeSchema } from './schema.js';
+import { googleStartSchema, googleCallbackSchema, googleExchangeSchema } from './schema.js';
 
 const hasCredentials = (request) => Boolean(request.headers.authorization || request.headers['x-eotha-token']);
 
@@ -42,7 +42,7 @@ export function registerGoogleRoutes(fastify, { issueSession, clientMeta }) {
   });
 
   // Step 2. The redirect URI registered in Google Cloud: `<public base URL>/auth/callback/google`.
-  fastify.get('/callback/google', async (request, reply) => {
+  fastify.get('/callback/google', { schema: googleCallbackSchema }, async (request, reply) => {
     const { location, cookies, error } = await google.callback({ query: request.query, cookie: request.headers.cookie });
     if (error) request.log.error(error, 'Google callback failed.');
     reply.header('cache-control', 'no-store');

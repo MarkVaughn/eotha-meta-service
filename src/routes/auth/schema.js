@@ -1,7 +1,16 @@
 import { DEFAULT_HARBOR } from '../../config/harbor.js';
 import { DEVICE_ID_MAX_LENGTH, DEVICE_ID_MIN_LENGTH } from '../../config/auth.js';
+import {
+  devLoginResponses, googleCallbackResponses, googleExchangeResponses, googleStartResponses, guestResponses, linkEmailResponses,
+  loginResponses, logoutResponses, refreshResponses, registerResponses
+} from '../../schemas/auth.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 export const registerSchema = {
+  tags: ['auth'],
+  summary: 'Register an email account (development only)',
+  description: 'Development only: the route is not registered in production, where nothing verifies that the caller owns an address. Needs device attestation unless the service allows unattested sign-in.',
+  response: registerResponses,
   body: {
     type: 'object',
     required: ['email', 'password', 'callsign', 'latitude', 'longitude', 'h3Index', 'deviceId'],
@@ -15,48 +24,6 @@ export const registerSchema = {
       h3Index: { type: 'string', maxLength: 15 }
     }
   },
-  response: {
-    201: {
-      type: 'object',
-      properties: {
-        id: { type: 'string' },
-        callsign: { type: 'string' }
-      }
-    }
-  }
-};
-
-const spawnPointSchema = {
-  type: 'object',
-  properties: {
-    latitude: { type: 'number' },
-    longitude: { type: 'number' },
-    h3_index: { type: 'string' }
-  }
-};
-
-// Everything a sign-in, guest login or refresh hands back: a short-lived access JWT (the one the
-// RTSE verifies), the rotating refresh token, and the access token's lifetime in seconds.
-const sessionResponse = {
-  type: 'object',
-  properties: {
-    token: { type: 'string' },
-    refreshToken: { type: 'string' },
-    expiresIn: { type: 'integer' },
-    gateway_ws_url: { type: 'string' },
-    created: { type: 'boolean' },
-    // Where the pilot stands in the story (src/lib/onboarding.js onboardingView).
-    onboarding: { type: 'object', additionalProperties: true },
-    player: {
-      type: 'object',
-      properties: {
-        id: { type: 'string' },
-        callsign: { type: 'string' },
-        anonymous: { type: 'boolean' },
-        spawn_point: spawnPointSchema
-      }
-    }
-  }
 };
 
 // Where the browser reports the player is (WGS84 degrees), sent on the sign-ins that may create a
@@ -69,6 +36,10 @@ const reportedLocation = {
 };
 
 export const loginSchema = {
+  tags: ['auth'],
+  summary: 'Sign in with email and password',
+  description: 'Needs device attestation (X-Attestation-Platform and X-Attestation-Token headers) unless the service allows unattested sign-in. Failed attempts on one account are throttled per client address.',
+  response: loginResponses,
   body: {
     type: 'object',
     required: ['email', 'password', 'deviceId'],
@@ -78,10 +49,13 @@ export const loginSchema = {
       deviceId: { type: 'string', minLength: DEVICE_ID_MIN_LENGTH, maxLength: DEVICE_ID_MAX_LENGTH }
     }
   },
-  response: { 200: sessionResponse }
 };
 
 export const guestSchema = {
+  tags: ['auth'],
+  summary: 'Sign in as a guest',
+  description: 'Instant launch: the first call from a device creates an anonymous player, later calls from the same device resume it. Needs device attestation unless the service allows unattested sign-in.',
+  response: guestResponses,
   body: {
     type: 'object',
     required: ['deviceId'],
@@ -90,38 +64,56 @@ export const guestSchema = {
       ...reportedLocation
     }
   },
-  response: { 200: sessionResponse }
 };
 
 export const googleStartSchema = {
+  tags: ['auth'],
+  summary: 'Start Sign in with Google',
+  description: 'Only available when the service has Google credentials configured. Anonymous: signs in (or up) with Google. With a guest\'s access token: links Google to that guest in place. Navigate the browser to the answered url, keeping the cookies this sets.',
+  security: [{}, ...SECURITY],
+  response: googleStartResponses,
   body: {
     type: ['object', 'null'],
     properties: { returnTo: { type: 'string', maxLength: 512 } }
-  },
-  response: {
-    200: { type: 'object', properties: { url: { type: 'string' } } }
   }
 };
 
+export const googleCallbackSchema = {
+  tags: ['auth'],
+  summary: 'Return from Google (browser redirect)',
+  description: 'Only available when the service has Google credentials configured. The redirect URI registered with Google (<public base URL>/auth/callback/google): Google sends the browser here with its own query (code, state, error); the answer is always a redirect.',
+  response: googleCallbackResponses
+};
+
 export const googleExchangeSchema = {
+  tags: ['auth'],
+  summary: 'Exchange the Google sign-in code for a session',
+  description: 'Only available when the service has Google credentials configured. Trades the one-time code from the redirect fragment (valid for 60 seconds, once) for the game session; a new Google player\'s harbor is placed at the optional latitude and longitude.',
+  response: googleExchangeResponses,
   body: {
     type: 'object',
     required: ['code'],
     properties: { code: { type: 'string', minLength: 1, maxLength: 128 }, ...reportedLocation }
-  },
-  response: { 200: sessionResponse }
+  }
 };
 
 export const refreshSchema = {
+  tags: ['auth'],
+  summary: 'Refresh the session',
+  description: 'Consumes the refresh token and answers a new access token with its replacement. Presenting a token that was already consumed ends the whole login.',
+  response: refreshResponses,
   body: {
     type: 'object',
     required: ['refreshToken'],
     properties: { refreshToken: { type: 'string', minLength: 1, maxLength: 256 } }
-  },
-  response: { 200: sessionResponse }
+  }
 };
 
 export const logoutSchema = {
+  tags: ['auth'],
+  summary: 'End the login',
+  description: 'Ends the login the refresh token belongs to; the session tokens of that login stop working for writes.',
+  response: logoutResponses,
   body: {
     type: 'object',
     required: ['refreshToken'],
@@ -130,6 +122,11 @@ export const logoutSchema = {
 };
 
 export const linkEmailSchema = {
+  tags: ['auth'],
+  summary: 'Link an email and password to the guest (development only)',
+  description: 'Development only: the route is not registered in production. Needs the guest\'s access token.',
+  security: SECURITY,
+  response: linkEmailResponses,
   body: {
     type: 'object',
     required: ['email', 'password'],
@@ -138,27 +135,14 @@ export const linkEmailSchema = {
       password: { type: 'string', minLength: 6 },
       callsign: { type: 'string', minLength: 3 }
     }
-  },
-  response: {
-    200: {
-      type: 'object',
-      properties: {
-        token: { type: 'string' },
-        expiresIn: { type: 'integer' },
-        player: {
-          type: 'object',
-          properties: {
-            id: { type: 'string' },
-            callsign: { type: 'string' },
-            anonymous: { type: 'boolean' }
-          }
-        }
-      }
-    }
   }
 };
 
 export const devLoginSchema = {
+  tags: ['auth'],
+  summary: 'Dev login (development only)',
+  description: 'Development only: the route is not registered in production. Mints a real token for a persisted pilot (created on first use) so the dev client and the engine exercise the same code paths as production sessions.',
+  response: devLoginResponses,
   querystring: {
     type: 'object',
     properties: {
@@ -166,42 +150,6 @@ export const devLoginSchema = {
       latitude: { type: 'string', default: String(DEFAULT_HARBOR.latitude), pattern: '^-?\\d+(\\.\\d+)?$' },
       longitude: { type: 'string', default: String(DEFAULT_HARBOR.longitude), pattern: '^-?\\d+(\\.\\d+)?$' },
       h3: { type: 'string', default: DEFAULT_HARBOR.h3Index, maxLength: 15 }
-    }
-  },
-  response: {
-    200: {
-      type: 'object',
-      properties: {
-        token: { type: 'string' },
-        gateway_ws_url: { type: 'string' },
-        player: {
-          type: 'object',
-          properties: {
-            id: { type: 'string' },
-            callsign: { type: 'string' },
-            dev: { type: 'boolean' },
-            ship: {
-              type: 'object',
-              properties: {
-                components: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      type: { type: 'string' },
-                      tier: { type: 'integer' },
-                      quality: { type: 'string' },
-                      healthPct: { type: 'integer' }
-                    }
-                  }
-                },
-                ship_attributes: { type: 'object', additionalProperties: { type: 'number' } }
-              }
-            },
-            spawn_point: spawnPointSchema
-          }
-        }
-      }
     }
   }
 };

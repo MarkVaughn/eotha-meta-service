@@ -63,6 +63,11 @@ jobs:
       - name: Check Schema Drift
         run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
+      # The exported OpenAPI document (openapi/meta-service.openapi.json) is generated from the routes' schemas. Fails when it
+      # differs from what the code generates: run `pnpm run openapi:export` against a test database and commit the result.
+      - name: Check OpenAPI Export
+        run: pnpm run openapi:check
+
       # Tests sign with a throwaway Ed25519 keypair and run against the Postgres service above.
       - name: Run Test Suite
         run: pnpm test

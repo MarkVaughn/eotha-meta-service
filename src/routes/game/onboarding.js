@@ -7,10 +7,21 @@ import {
 } from '../../lib/onboarding.js';
 import { factionsClaim } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import {
+  advanceResponses, motivationResponses, namePilotResponses, onboardingResponses, pilotResponses, playerHailsResponses, skipResponses,
+  stanceResponses
+} from '../../schemas/onboarding.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const oneOf = (values) => ({ type: 'string', enum: values });
 
 const pilotSchema = {
+  tags: ['onboarding'],
+  summary: 'Name the pilot',
+  description: 'Sets the pilot\'s name, gender preference and portrait, once: they are fixed from then on, and the starter captain takes the name. Rolls the pilot\'s backstory and starts the story at STORY_STANCE. The answer carries a reissued token. Refused when the name or portrait is not allowed (400) or the pilot already has a name (409).',
+  security: SECURITY,
+  response: namePilotResponses,
   body: {
     type: 'object',
     required: ['pilotName', 'gender', 'portrait'],
@@ -48,13 +59,53 @@ const pilotSchema = {
   }
 };
 
-const bodyOf = (properties) => ({
+const bodyOf = (properties, docs) => ({
+  tags: ['onboarding'],
+  security: SECURITY,
+  ...docs,
   body: { type: 'object', required: Object.keys(properties), additionalProperties: false, properties }
 });
-const stanceSchema = bodyOf({ stance: oneOf(STANCES) });
-const motivationSchema = bodyOf({ motivation: oneOf(MOTIVATIONS) });
-const advanceSchema = bodyOf({ step: oneOf(Object.keys(ONBOARDING_STEPS)) });
-const hailsSchema = bodyOf({ playerHails: { type: 'boolean' } });
+const stanceSchema = bodyOf({ stance: oneOf(STANCES) }, {
+  summary: 'Take a stance on the pilot\'s story',
+  description: 'Records how the pilot meets the loss the backstory tells of (one of the `stanceOptions` of the onboarding view) and moves the story to MOTIVATION_SELECT. The standing the stance moves is applied with the motivation. Refused when the story is not at this step (409 onboarding_wrong_step) or the stance is not offered (400 stance_not_offered).',
+  response: stanceResponses
+});
+const motivationSchema = bodyOf({ motivation: oneOf(MOTIVATIONS) }, {
+  summary: 'Choose the pilot\'s motivation',
+  description: 'Takes one of the three `offeredMotivations`: rolls its pilot quirk onto the starter captain, applies the standing the stance calls for (once) and moves the story to M0_INTRO. Refused when the story is not at this step (409 onboarding_wrong_step) or the motivation is not offered (400 motivation_not_offered).',
+  response: motivationResponses
+});
+const advanceSchema = bodyOf({ step: oneOf(Object.keys(ONBOARDING_STEPS)) }, {
+  summary: 'Complete a starter mission',
+  description: 'Completes the starter mission `step` (M0 to M7) when what it asks for is on record, grants its reward once and moves to the next. Repeating a step already passed answers `granted: null` and changes nothing. Refused when the pilot is not at that step (409 onboarding_wrong_step), the step is not done yet (409 onboarding_step_incomplete) or a navigator reward has no berth and no Harbor Standby place (409 onboarding_crew_roster_full).',
+  response: advanceResponses
+});
+const hailsSchema = bodyOf({ playerHails: { type: 'boolean' } }, {
+  summary: 'Allow or refuse hails from other pilots',
+  description: 'Sets whether other pilots may hail this pilot. The reissued token carries the choice to the engine.',
+  response: playerHailsResponses
+});
+const onboardingSchema = {
+  tags: ['onboarding'],
+  summary: 'The pilot\'s onboarding',
+  description: 'Where the pilot stands in the first-run story and starter missions: the backstory, the stances or motivations on offer and the rewards already claimed.',
+  security: SECURITY,
+  response: onboardingResponses
+};
+const readPilotSchema = {
+  tags: ['onboarding'],
+  summary: 'The pilot\'s identity',
+  description: 'The pilot\'s name, gender preference and portrait, or nulls with needsPilotSetup true before the pilot is named. Only the pilot itself can read it.',
+  security: SECURITY,
+  response: pilotResponses
+};
+const skipSchema = {
+  tags: ['onboarding'],
+  summary: 'Skip the rest of the onboarding',
+  description: 'Leaves the story and starter missions; rewards already granted stay and nothing more is granted. Skipping when already skipped answers the same. Refused when the pilot is not named yet or the missions are already completed (409 onboarding_wrong_step).',
+  security: SECURITY,
+  response: skipResponses
+};
 
 const MESSAGES = {
   pilot_name_length: `A pilot name is ${PILOT_NAME_MIN_LENGTH} to ${PILOT_NAME_MAX_LENGTH} characters.`,
@@ -87,12 +138,13 @@ const PILOT_FIELDS = { pilotName: true, pilotGender: true, pilotPortrait: true, 
 // The pilot's own identity, story and hail setting, read and set by that pilot only: no route tells another player a
 // pilot's name. Whatever changes a token claim answers with a reissued token.
 export default async function onboardingRoutes(fastify, opts) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
   const readPilot = (playerId) => prisma.player.findUnique({ where: { id: playerId }, select: PILOT_FIELDS });
 
-  fastify.get('/onboarding/pilot', { config: { docked: 'none' } }, async (request, reply) => {
+  fastify.get('/onboarding/pilot', { schema: readPilotSchema, config: { docked: 'none' } }, async (request, reply) => {
     const player = await readPilot(request.user.sub);
     if (!player) return reply.code(404).send({ error: 'player_not_found' });
     return pilotView(player);
@@ -157,7 +209,7 @@ export default async function onboardingRoutes(fastify, opts) {
     };
   }
 
-  fastify.get('/onboarding', { config: { docked: 'none' } }, async (request) => onboardingOf(prisma, request.user.sub));
+  fastify.get('/onboarding', { schema: onboardingSchema, config: { docked: 'none' } }, async (request) => onboardingOf(prisma, request.user.sub));
 
   fastify.post('/onboarding/stance', { schema: stanceSchema, config: { docked: 'none' } }, (request, reply) =>
     stepRoute(request, reply, (tx) => chooseStance(tx, request.user.sub, request.body.stance)));
@@ -169,7 +221,7 @@ export default async function onboardingRoutes(fastify, opts) {
   fastify.post('/onboarding/advance', { schema: advanceSchema, config: { docked: 'none' } }, (request, reply) =>
     stepRoute(request, reply, (tx, ship) => advanceOnboarding(tx, request.user.sub, ship, request.body.step)));
 
-  fastify.post('/onboarding/skip', { config: { docked: 'none' } }, (request, reply) =>
+  fastify.post('/onboarding/skip', { schema: skipSchema, config: { docked: 'none' } }, (request, reply) =>
     stepRoute(request, reply, (tx) => skipOnboarding(tx, request.user.sub)));
 
   // Whether other pilots may hail this one. The reissued token carries the choice to the engine.

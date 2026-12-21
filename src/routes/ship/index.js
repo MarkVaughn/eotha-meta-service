@@ -33,13 +33,29 @@ import { standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { quirkSum } from '../../config/pilot-quirks.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { SECURITY } from '../../schemas/shared.js';
+import { devPassengersResponses, loadoutResponses, repairResponses, upgradeResponses } from '../../schemas/ship.js';
 
 // `dockedReceipt` is optional here on purpose: the route answers its absence with the coded 403
 // `docked_receipt_required` rather than a generic schema 400.
 // The lowest hull tier that may fit a planetary lander.
 const LANDER_MIN_HULL_TIER = 2;
 
+const loadoutSchema = {
+  tags: ['ship'],
+  summary: 'The pilot\'s active ship',
+  description: 'The components, their repair prices and the attributes they add up to. A pilot with no ship yet gets the default one.',
+  security: SECURITY,
+  response: loadoutResponses
+};
+
 const upgradeSchema = {
+  tags: ['ship'],
+  summary: 'Fit or upgrade a component',
+  description: 'Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price.',
+  security: SECURITY,
+  response: upgradeResponses,
   body: {
     type: 'object',
     required: ['componentType', 'targetTier'],
@@ -54,6 +70,11 @@ const upgradeSchema = {
 
 // `componentTypes` limits the repair to those components (all damaged ones by default).
 const repairSchema = {
+  tags: ['ship'],
+  summary: 'Repair damaged components',
+  description: 'Docked only: the body carries the engine-signed docked receipt. Restores the damaged components (those named in `componentTypes`, or all) to 100% health for their repair prices.',
+  security: SECURITY,
+  response: repairResponses,
   body: {
     type: 'object',
     properties: {
@@ -65,6 +86,11 @@ const repairSchema = {
 
 // Development-only: sets the passenger count directly, as a testing aid outside missions.
 const devPassengersSchema = {
+  tags: ['ship'],
+  summary: 'Set the passengers aboard (development only)',
+  description: 'Development only: the route is not registered in production.',
+  security: SECURITY,
+  response: devPassengersResponses,
   body: {
     type: 'object',
     required: ['passengersAboard'],
@@ -74,6 +100,7 @@ const devPassengersSchema = {
 };
 
 export default async function shipRoutes(fastify, opts) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   // In production the test-only passenger route is never registered.
   const devPassengers = opts.devPassengers ?? devPassengersEnabled();
@@ -87,7 +114,7 @@ export default async function shipRoutes(fastify, opts) {
 
   const fail = (status, error, extra = {}) => ({ failure: { status, body: { error, ...extra } } });
 
-  fastify.get('/loadout', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/loadout', { schema: loadoutSchema, config: { docked: 'none' } }, async (request) => {
     const ship = await readActiveShip(prisma, request.user);
     return toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
   });
