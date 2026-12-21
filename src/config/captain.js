@@ -219,8 +219,8 @@ export const traitHullBudgetBonus = (traitIds) => traitIds.reduce((sum, id) => s
 
 // Limits on attributes the traits and the crew move: Mach 1 is the engine's top speed, stealth is a
 // fraction, and the engine clamps docking time, extraction rate and tuning tolerance to these ranges.
-const ATTRIBUTE_CEILINGS = { max_speed_mps: 343, stealth_rating: 1, extraction_rate_mult: 3, tuning_tolerance_hz: 250 };
-const ATTRIBUTE_FLOORS = { docking_time_mult: 0.5, extraction_rate_mult: 0.5, tuning_tolerance_hz: 50 };
+export const ATTRIBUTE_CEILINGS = { max_speed_mps: 343, stealth_rating: 1, extraction_rate_mult: 3, tuning_tolerance_hz: 250 };
+export const ATTRIBUTE_FLOORS = { docking_time_mult: 0.5, extraction_rate_mult: 0.5, tuning_tolerance_hz: 50 };
 
 // Arithmetic on attributes is rounded to this many decimals so 0.8 + 0.15 signs as 0.95.
 const round6 = (value) => Math.round(value * 1e6) / 1e6;

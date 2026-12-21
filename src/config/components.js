@@ -86,17 +86,17 @@ export function repairQuote(componentType, tier, healthPct, traits = []) {
 
 // Components a ship has unless one is installed: a missing or invalid entry means none (Tier 0), not Tier 1.
 // A lander must never materialize on a ship that has not bought one.
-const ABSENT_BY_DEFAULT = ['LANDER'];
+export const ABSENT_BY_DEFAULT = ['LANDER'];
 
 // Nominal/baseline values used for optional components at Tier 0 (unequipped);
 // any attribute not listed here defaults to 0 when its component is Tier 0.
-const ZERO_TIER_OVERRIDES = {
+export const ZERO_TIER_OVERRIDES = {
   signature_dissipation_rate: 1.0,
   sensor_cooldown_mult: 1.0
 };
 
 // Attribute values indexed by tier (index 0 = Tier 1)
-const TIER_TABLE = {
+export const TIER_TABLE = {
   HULL: {
     max_hull_hp: [100, 250, 500, 1000, 2000],
     dry_mass_kg: [1000, 1500, 2200, 3000, 4000],
@@ -162,7 +162,7 @@ export function defaultComponents() {
 // Hull tier caps the combined tier points of all other installed subsystems.
 // Explicit table (not derived from the component count) so adding a component cannot
 // silently change balance; Tier 1 fits the default loadout (7 Tier 1 subsystems).
-const HULL_BUDGETS = [7, 11, 19, 28, 37];
+export const HULL_BUDGETS = [7, 11, 19, 28, 37];
 
 // Only hull tier and captain traits set the installed subsystem budget. Engineer overdrive is
 // effective operation of selected components, not extra points or persisted upgrades.
@@ -185,7 +185,7 @@ export function clampPassengers(count, capacity) {
 
 // Attributes no component sets: their values before captain traits and crew (eotha-contracts
 // ShipAttributes fields 21-23, and 25-30, matching the engine's `ShipAttributes::tier_one()`).
-const BASE_ATTRIBUTES = {
+export const BASE_ATTRIBUTES = {
   docking_time_mult: 1.0,
   extraction_rate_mult: 1.0,
   tuning_tolerance_hz: 100.0,
