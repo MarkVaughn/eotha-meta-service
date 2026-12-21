@@ -15937,6 +15937,1161 @@
         }
       }
     },
+    "/game/catalog": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "integer"
+                    },
+                    "hash": {
+                      "type": "string"
+                    },
+                    "ship": {
+                      "type": "object",
+                      "properties": {
+                        "componentTypes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "essentialComponents": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "optionalComponents": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "absentByDefault": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "minTier": {
+                          "type": "integer"
+                        },
+                        "maxTier": {
+                          "type": "integer"
+                        },
+                        "maxTierByType": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "defaultTiers": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "hullTierComponentHeadroom": {
+                          "type": "integer"
+                        },
+                        "hullBudgets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "tierUpgradeCost": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "landerTierUpgradeCost": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "quality": {
+                          "type": "object",
+                          "properties": {
+                            "grades": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "defaultQuality": {
+                              "type": "string"
+                            },
+                            "priceMult": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "effectiveness": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "scaledAttributes": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "inverseAttributes": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "attributeCeilings": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "grades",
+                            "defaultQuality",
+                            "priceMult",
+                            "effectiveness",
+                            "scaledAttributes",
+                            "inverseAttributes",
+                            "attributeCeilings"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "pricing": {
+                          "type": "object",
+                          "properties": {
+                            "regradeSurchargeRate": {
+                              "type": "number"
+                            },
+                            "maxDiscount": {
+                              "type": "number"
+                            },
+                            "priceFloorMin": {
+                              "type": "number"
+                            },
+                            "priceFloorRate": {
+                              "type": "number"
+                            },
+                            "blackMarketMinMult": {
+                              "type": "number"
+                            },
+                            "blackMarketMaxMult": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "regradeSurchargeRate",
+                            "maxDiscount",
+                            "priceFloorMin",
+                            "priceFloorRate",
+                            "blackMarketMinMult",
+                            "blackMarketMaxMult"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "repair": {
+                          "type": "object",
+                          "properties": {
+                            "creditsPerPct": {
+                              "type": "number"
+                            },
+                            "listPriceShare": {
+                              "type": "number"
+                            },
+                            "minComponentHealthPct": {
+                              "type": "number"
+                            },
+                            "advancedMechanicsMinHealthPct": {
+                              "type": "number"
+                            },
+                            "healthScaledAttributes": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "creditsPerPct",
+                            "listPriceShare",
+                            "minComponentHealthPct",
+                            "advancedMechanicsMinHealthPct",
+                            "healthScaledAttributes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "tierTable": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        },
+                        "zeroTierOverrides": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        },
+                        "baseAttributes": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        },
+                        "effectAttributeCeilings": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        },
+                        "effectAttributeFloors": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        }
+                      },
+                      "required": [
+                        "componentTypes",
+                        "essentialComponents",
+                        "optionalComponents",
+                        "absentByDefault",
+                        "minTier",
+                        "maxTier",
+                        "maxTierByType",
+                        "defaultTiers",
+                        "hullTierComponentHeadroom",
+                        "hullBudgets",
+                        "tierUpgradeCost",
+                        "landerTierUpgradeCost",
+                        "quality",
+                        "pricing",
+                        "repair",
+                        "tierTable",
+                        "zeroTierOverrides",
+                        "baseAttributes",
+                        "effectAttributeCeilings",
+                        "effectAttributeFloors"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "captain": {
+                      "type": "object",
+                      "properties": {
+                        "maxLevel": {
+                          "type": "integer"
+                        },
+                        "levelXp": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "branches": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "tier2BranchPrereq": {
+                          "type": "integer"
+                        },
+                        "tier3BranchPrereq": {
+                          "type": "integer"
+                        },
+                        "traits": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "branch": {
+                                "type": "string"
+                              },
+                              "tier": {
+                                "type": "integer"
+                              },
+                              "summary": {
+                                "type": "string"
+                              },
+                              "ship": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "mult": {
+                                      "type": "number"
+                                    },
+                                    "add": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "hullBudgetBonus": {
+                                "type": "number"
+                              },
+                              "crew": {
+                                "type": "object",
+                                "properties": {
+                                  "crewSlots": {
+                                    "type": "integer"
+                                  },
+                                  "wageMult": {
+                                    "type": "number"
+                                  },
+                                  "signingMult": {
+                                    "type": "number"
+                                  },
+                                  "startMorale": {
+                                    "type": "number"
+                                  },
+                                  "moraleDecayMult": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "branch",
+                              "tier",
+                              "summary",
+                              "ship",
+                              "hullBudgetBonus",
+                              "crew"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "legacyDoctrines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "tier": {
+                                "type": "integer"
+                              },
+                              "summary": {
+                                "type": "string"
+                              },
+                              "ship": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "mult": {
+                                      "type": "number"
+                                    },
+                                    "add": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "crew": {
+                                "type": "object",
+                                "properties": {
+                                  "crewSlots": {
+                                    "type": "integer"
+                                  },
+                                  "wageMult": {
+                                    "type": "number"
+                                  },
+                                  "signingMult": {
+                                    "type": "number"
+                                  },
+                                  "startMorale": {
+                                    "type": "number"
+                                  },
+                                  "moraleDecayMult": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [],
+                                "additionalProperties": false
+                              },
+                              "xpMult": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "tier",
+                              "summary",
+                              "ship",
+                              "crew",
+                              "xpMult"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "retirement": {
+                          "type": "object",
+                          "properties": {
+                            "honorsRetireMinLevel": {
+                              "type": "integer"
+                            },
+                            "earlyDischargeFeeCredits": {
+                              "type": "integer"
+                            },
+                            "maxActiveLegacyDoctrines": {
+                              "type": "integer"
+                            },
+                            "promoteCrewMinMorale": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "honorsRetireMinLevel",
+                            "earlyDischargeFeeCredits",
+                            "maxActiveLegacyDoctrines",
+                            "promoteCrewMinMorale"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "maxLevel",
+                        "levelXp",
+                        "branches",
+                        "tier2BranchPrereq",
+                        "tier3BranchPrereq",
+                        "traits",
+                        "legacyDoctrines",
+                        "retirement"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "crew": {
+                      "type": "object",
+                      "properties": {
+                        "ranks": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "wageShareBp": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "signingBonusCredits": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "minWageBp": {
+                          "type": "integer"
+                        },
+                        "maxTotalWageBp": {
+                          "type": "integer"
+                        },
+                        "repReqScore": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "independentStationRepReqScore": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "maxCrewByHullTier": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "maxActiveCrewPerClass": {
+                          "type": "integer"
+                        },
+                        "maxStandbyCrew": {
+                          "type": "integer"
+                        },
+                        "standbyTransferFeeCredits": {
+                          "type": "integer"
+                        },
+                        "lifeSupportBerthsByTier": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "training": {
+                          "type": "object",
+                          "properties": {
+                            "xpReq": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "integer"
+                              }
+                            },
+                            "feeCredits": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "integer"
+                              }
+                            }
+                          },
+                          "required": [
+                            "xpReq",
+                            "feeCredits"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "morale": {
+                          "type": "object",
+                          "properties": {
+                            "initial": {
+                              "type": "number"
+                            },
+                            "max": {
+                              "type": "number"
+                            },
+                            "inspiredThreshold": {
+                              "type": "number"
+                            },
+                            "nominalThreshold": {
+                              "type": "number"
+                            },
+                            "disgruntledThreshold": {
+                              "type": "number"
+                            },
+                            "multipliers": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "bands": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "initial",
+                            "max",
+                            "inspiredThreshold",
+                            "nominalThreshold",
+                            "disgruntledThreshold",
+                            "multipliers",
+                            "bands"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "capabilityBits": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "perks": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "classes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "effects": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "attr": {
+                                      "type": "string"
+                                    },
+                                    "pct": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "add": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "attr"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "juryRigSlots": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer"
+                                }
+                              },
+                              "capabilities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "bit": {
+                                      "type": "integer"
+                                    },
+                                    "rank": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "bit",
+                                    "rank"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "resists": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  }
+                                }
+                              },
+                              "perks": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "effects",
+                              "juryRigSlots",
+                              "capabilities",
+                              "resists",
+                              "perks"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "quirks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "category": {
+                                "type": "string"
+                              },
+                              "weight": {
+                                "type": "integer"
+                              },
+                              "summary": {
+                                "type": "string"
+                              },
+                              "wageBp": {
+                                "type": "number"
+                              },
+                              "signingMult": {
+                                "type": "number"
+                              },
+                              "startMorale": {
+                                "type": "number"
+                              },
+                              "stat": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "delta": {
+                                      "type": "number"
+                                    },
+                                    "rank": {
+                                      "type": "string"
+                                    },
+                                    "minMorale": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "delta"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "zeroWhenDisgruntled": {
+                                "type": "boolean"
+                              },
+                              "inspiredAt": {
+                                "type": "number"
+                              },
+                              "moraleShift": {
+                                "type": "number"
+                              },
+                              "xpMult": {
+                                "type": "number"
+                              },
+                              "feeMult": {
+                                "type": "number"
+                              },
+                              "idleGrace": {
+                                "type": "number"
+                              },
+                              "idleDecay": {
+                                "type": "number"
+                              },
+                              "shoreLeaveDelta": {
+                                "type": "number"
+                              },
+                              "enduranceMult": {
+                                "type": "number"
+                              },
+                              "outpostGain": {
+                                "type": "number"
+                              },
+                              "luck": {
+                                "type": "number"
+                              },
+                              "homeMoraleGain": {
+                                "type": "number"
+                              },
+                              "homeXpMult": {
+                                "type": "number"
+                              },
+                              "homeReputationBonus": {
+                                "type": "number"
+                              },
+                              "betrayalPenalty": {
+                                "type": "number"
+                              },
+                              "lateMoralePenalty": {
+                                "type": "number"
+                              },
+                              "abandonPenalty": {
+                                "type": "number"
+                              },
+                              "homeAbandonPenalty": {
+                                "type": "number"
+                              },
+                              "covertAcceptPenalty": {
+                                "type": "number"
+                              },
+                              "homeStationGain": {
+                                "type": "number"
+                              },
+                              "homeOutpostGain": {
+                                "type": "number"
+                              },
+                              "homeRestedCap": {
+                                "type": "number"
+                              },
+                              "awayStationGain": {
+                                "type": "number"
+                              },
+                              "awayOutpostGain": {
+                                "type": "number"
+                              },
+                              "awayFatigueMult": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "key",
+                              "name",
+                              "category",
+                              "weight",
+                              "summary"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "motivations": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "pilotQuirks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "motivation": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "ship": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "mult": {
+                                      "type": "number"
+                                    },
+                                    "add": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "crew": {
+                                "type": "object",
+                                "properties": {
+                                  "crewSlots": {
+                                    "type": "integer"
+                                  },
+                                  "wageMult": {
+                                    "type": "number"
+                                  },
+                                  "signingMult": {
+                                    "type": "number"
+                                  },
+                                  "startMorale": {
+                                    "type": "number"
+                                  },
+                                  "moraleDecayMult": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [],
+                                "additionalProperties": false
+                              },
+                              "terms": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "number"
+                                }
+                              },
+                              "xpMult": {
+                                "type": "number"
+                              },
+                              "inspectShield": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "motivation",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "ranks",
+                        "wageShareBp",
+                        "signingBonusCredits",
+                        "minWageBp",
+                        "maxTotalWageBp",
+                        "repReqScore",
+                        "independentStationRepReqScore",
+                        "maxCrewByHullTier",
+                        "maxActiveCrewPerClass",
+                        "maxStandbyCrew",
+                        "standbyTransferFeeCredits",
+                        "lifeSupportBerthsByTier",
+                        "training",
+                        "morale",
+                        "capabilityBits",
+                        "perks",
+                        "classes",
+                        "quirks",
+                        "motivations",
+                        "pilotQuirks"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "factions": {
+                      "type": "object",
+                      "properties": {
+                        "ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "rivals": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "minStanding": {
+                          "type": "integer"
+                        },
+                        "maxStanding": {
+                          "type": "integer"
+                        },
+                        "rivalCapThreshold": {
+                          "type": "integer"
+                        },
+                        "rivalCap": {
+                          "type": "integer"
+                        },
+                        "paragonThreshold": {
+                          "type": "integer"
+                        },
+                        "nonParagonCapWhenParagonActive": {
+                          "type": "integer"
+                        },
+                        "flyingColorsMinRep": {
+                          "type": "integer"
+                        },
+                        "flyingColorsRepGrowthMult": {
+                          "type": "number"
+                        },
+                        "spawnControlledStanding": {
+                          "type": "integer"
+                        },
+                        "spawnNeighborStanding": {
+                          "type": "integer"
+                        },
+                        "hostileStandingMax": {
+                          "type": "integer"
+                        },
+                        "standingTiers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "min": {
+                                "type": [
+                                  "null",
+                                  "integer"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "min"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "outfittingBands": {
+                          "type": "object",
+                          "properties": {
+                            "ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "hostileMaxStanding": {
+                              "type": "integer"
+                            },
+                            "unfriendlyMaxStanding": {
+                              "type": "integer"
+                            },
+                            "friendlyMinStanding": {
+                              "type": "integer"
+                            },
+                            "trustedMinStanding": {
+                              "type": "integer"
+                            },
+                            "flyingColorsMinStanding": {
+                              "type": "integer"
+                            },
+                            "paragonMinStanding": {
+                              "type": "integer"
+                            },
+                            "discount": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ids",
+                            "hostileMaxStanding",
+                            "unfriendlyMaxStanding",
+                            "friendlyMinStanding",
+                            "trustedMinStanding",
+                            "flyingColorsMinStanding",
+                            "paragonMinStanding",
+                            "discount"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "miningPermit": {
+                          "type": "object",
+                          "properties": {
+                            "ttlMs": {
+                              "type": "integer"
+                            },
+                            "costs": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": [
+                                  "null",
+                                  "integer"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "ttlMs",
+                            "costs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "exportTollBp": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        }
+                      },
+                      "required": [
+                        "ids",
+                        "rivals",
+                        "minStanding",
+                        "maxStanding",
+                        "rivalCapThreshold",
+                        "rivalCap",
+                        "paragonThreshold",
+                        "nonParagonCapWhenParagonActive",
+                        "flyingColorsMinRep",
+                        "flyingColorsRepGrowthMult",
+                        "spawnControlledStanding",
+                        "spawnNeighborStanding",
+                        "hostileStandingMax",
+                        "standingTiers",
+                        "outfittingBands",
+                        "miningPermit",
+                        "exportTollBp"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "portrait": {
+                      "type": "object",
+                      "properties": {
+                        "options": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "options"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemaVersion",
+                    "hash",
+                    "ship",
+                    "captain",
+                    "crew",
+                    "factions",
+                    "portrait"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/game/ship/undock": {
       "post": {
         "summary": "Apply the engine's undock receipt",
