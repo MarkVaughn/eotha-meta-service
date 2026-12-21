@@ -41,7 +41,7 @@ describe('the docked route registry', () => {
     const none = routesOf('none');
     for (const route of [
       'POST /game/charts/register-planet', 'POST /game/charts/claim-system', 'POST /game/dock/berth', 'GET /game/dock/berth/permits',
-      'GET /game/credits', 'GET /ship/loadout', 'POST /game/intel/guild-yard-lead', 'GET /game/intel/guild-yards'
+      'GET /game/credits', 'GET /game/catalog', 'GET /ship/loadout', 'POST /game/intel/guild-yard-lead', 'GET /game/intel/guild-yards'
     ]) {
       assert.ok(none.includes(route), route);
     }

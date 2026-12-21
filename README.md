@@ -65,6 +65,7 @@ eotha-meta-service/
 │   │   ├── auth.js             # Better Auth instance (Player as user, anonymous plugin)
 │   │   ├── berth.js            # The guild shipyard berth: which docks charge one, the permit covering a docking, the 402 refusal of an unpaid docking
 │   │   ├── berth-permit.js     # Signs guild shipyard berth permits (EOTHA_BERTH_PERMIT_V1) with the service's voucher key
+│   │   ├── catalog.js          # Builds the game catalog from the config modules and its content hash
 │   │   ├── captain.js          # Lazy captain creation, XP awards, captain view, the effect ids in force
 │   │   ├── retirement.js       # RetiredCaptain snapshot and view
 │   │   ├── cargo.js            # Verifies signed cargo manifests and sale records; the cargo fencing rule
@@ -126,6 +127,8 @@ eotha-meta-service/
 │   │   │   └── schema.js       # Fastify JSON request/response schemas
 │   │   └── game/
 │   │       ├── captain.js      # Captain view and docked trait unlocks
+│   │       ├── catalog.js      # GET /game/catalog: the config tables clients cache, with a content hash and If-None-Match
+│   │       ├── catalog-schema.js # The response schema of the catalog
 │       ├── captain-retirement.js # Docked captain retirement, succession and Legacy Doctrines
 │   │       ├── cargo.js        # Cargo lease, stored hold, manifest relay and ore sale routes
 │   │       ├── combat.js       # Combat outcome settlement relay
@@ -571,6 +574,18 @@ All Protected. See [Customs](#customs).
   - `{ success, owed_credits, fines: [{ station_id, faction_id, capture_tier, fine_credits, owed_credits, assessed_at_ms, lockout_until_ms }], credits }`: the pilot's assessed customs fines that are not yet paid, oldest first. `station_id` is the station that assessed the fine, `faction_id` the faction governing it (`""` for an independent station), `owed_credits` what is left of it and `lockout_until_ms` the end of the lockout that station still holds (0 for none). The top-level `owed_credits` is their sum. Changes nothing.
 - `POST /game/customs/settle`
   - Body `{ hailReceipt }` or `{ dockedReceipt }`, exactly one (eotha-contracts `CustomsSettleRequest`; neither or both is a schema `400`). `hailReceipt` is an engine-signed `StationHailReceipt` for a settle hail (`hailIntent` 6), relayed within 60 s of `issuedAtMs`; `dockedReceipt` is a current docked receipt. Pays, in full, the pilot's unpaid fines of the receipt's station and, when the receipt names a governing faction, of every station of that faction, and ends the customs lockout of each station paid. Returns `{ success, paid_credits, credits, station_ids, token }`; with nothing to pay it answers `paid_credits: 0` and `station_ids: []` and changes nothing, so a receipt can be sent again. `402 { code: "customs_fine_unaffordable", owed_credits, credits }` when the balance is short of the whole sum (nothing changes), `403` with `code` `hail_receipt_invalid` / `hail_receipt_wrong_intent` / `hail_receipt_expired` / `docked_receipt_invalid` / `docked_receipt_expired`, `503 CLAIM_KEY_NOT_CONFIGURED`. A station lockout, a guild ban, an unpaid berth, standing and colors never refuse it.
+
+### Catalog
+- `GET /game/catalog` (Protected; needs no docked receipt)
+  - The tables a client would otherwise copy out of `src/config`, built by `src/lib/catalog.js` from those modules alone: the service stays the one owner of every value, and a value changes in `src/config` and nowhere else.
+  - Answers `{ schemaVersion, hash, ship, captain, crew, factions, portrait }`:
+    - `ship`: the component types, tiers and hull budgets; the credits to reach each tier (`tierUpgradeCost`, with its own `landerTierUpgradeCost`); the quality grades' price and effectiveness multipliers; the outfitting price rules and repair prices; and the inputs of the derived ship statistics (`tierTable`, the attribute each tier of each component sets, `baseAttributes`, `zeroTierOverrides`, the ceilings and floors the effects are held to).
+    - `captain`: the level curve (`levelXp`, cumulative XP, index 0 is level 1), the 18 traits (each with its `ship` and `crew` effects and `hullBudgetBonus`), the Legacy Doctrines and the retirement terms.
+    - `crew`: the ranks, wage and signing terms, morale bands, the eleven classes with their per-rank effects, resistances, perks and capability bits, the twenty quirks Q01 to Q20 with every effect the service applies, the eight motivations and the starter pilot quirks.
+    - `factions`: the faction ids, rivals and standing caps, the seven standing tiers (`min` is `null` for the lowest, which has no lower bound), the outfitting bands with their thresholds and discounts, and the mining permit and export toll prices by tier (a permit cost of `null` means none is sold).
+    - `portrait`: `options`, the closed portrait vocabulary a saved portrait is drawn from, in the order the service holds it.
+  - `hash` is the SHA-256, in lowercase hex, of the canonical JSON of the answer without `hash` (every object's keys sorted, no whitespace), so it is the same on every instance running the same code and changes whenever any value does. The response also carries it as `ETag: "<hash>"` with `Cache-Control: private, no-cache`: a client keeps the answer, sends the hash it holds as `If-None-Match` (weak comparison; a list and `*` are understood) and receives `304` with no body while nothing changed. It must still send its login: an unauthenticated request is `401`, a `304` included.
+  - Read-only and pilot-independent: no field depends on who asks. The `ship` pricing tables are the list prices; what a dock charges a pilot (standing, wealth, quirks, black market) is still quoted by the service.
 
 ### Game Sessions
 - `GET /game/session` (Protected)
