@@ -24589,6 +24589,9 @@
               }
             }
           },
+          "304": {
+            "description": "The catalog still has the hash sent as `If-None-Match`. No body."
+          },
           "401": {
             "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
             "content": {

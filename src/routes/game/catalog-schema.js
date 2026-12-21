@@ -218,6 +218,7 @@ export const catalogSchema = {
       crew: crewTables,
       factions: factionTables,
       portrait: portraitTables
-    })
+    }),
+    304: { type: 'null', description: 'The catalog still has the hash sent as `If-None-Match`. No body.' }
   }
 };

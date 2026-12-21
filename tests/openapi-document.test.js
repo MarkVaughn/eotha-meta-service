@@ -118,7 +118,10 @@ describe('the OpenAPI document', () => {
         const { responses } = byKey.get(key);
         const success = Object.keys(responses).filter((status) => /^(2|3)\d\d$/.test(status));
         assert.ok(success.length > 0, `${key} declares no success answer`);
-        for (const status of success) assert.ok(responses[status].content?.[JSON_TYPE]?.schema, `${key} ${status} has no JSON schema`);
+        for (const status of success) {
+          if (status === '304') assert.equal(responses[status].content, undefined, `${key} 304 has a body`);
+          else assert.ok(responses[status].content?.[JSON_TYPE]?.schema, `${key} ${status} has no JSON schema`);
+        }
         for (const status of ['429', '500']) assert.ok(responses[status], `${key} does not declare ${status}`);
       }
     }

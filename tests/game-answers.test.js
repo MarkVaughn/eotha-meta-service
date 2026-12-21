@@ -35,11 +35,14 @@ describe('answers of the game routes', () => {
   test('a session is missing, then opened and read back', async () => {
     const pilot = await newPilot('Session');
     const missing = await call(pilot, 'GET', '/game/session');
-    if (missing.statusCode === 404) await expectConforms(missing, 'GET', '/game/session');
+    assert.equal(missing.statusCode, 404, missing.body);
+    await expectConforms(missing, 'GET', '/game/session');
     const opened = await call(pilot, 'POST', '/game/session', { rtseHost: 'localhost:8080' });
     assert.equal(opened.statusCode, 200, opened.body);
     await expectConforms(opened, 'POST', '/game/session');
-    await expectConforms(await call(pilot, 'GET', '/game/session'), 'GET', '/game/session');
+    const read = await call(pilot, 'GET', '/game/session');
+    assert.equal(read.statusCode, 200, read.body);
+    await expectConforms(read, 'GET', '/game/session');
   });
 
   test('the station board, a new cargo lease and a chart that is not there', async () => {
