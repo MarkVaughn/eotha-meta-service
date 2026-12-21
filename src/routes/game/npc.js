@@ -22,16 +22,34 @@ import {
 import { LEDGER_REASONS, adjustReputation, factionsClaim } from '../../lib/reputation.js';
 import { lockActiveShip, lockPilot, reissueToken, toLoadout } from '../../lib/ship.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { ransomResponses, tradeResponses, rescueResponses } from '../../schemas/npc.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const ransomSchema = {
+  tags: ['npc'],
+  summary: 'Pay a pirate\'s ransom',
+  description: 'Debits a ransom the engine signed, once per encounter, and answers the signed voucher the engine takes.',
+  security: SECURITY,
+  response: ransomResponses,
   body: { type: 'object', required: ['ransomReceipt'], properties: { ransomReceipt: ransomReceiptSchema } }
 };
 
 const tradeSchema = {
+  tags: ['npc'],
+  summary: 'Trade with an NPC ship',
+  description: 'Settles a trade record the engine signed: a purchase debits and answers a voucher; a sale credits the pilot less the crew\'s share.',
+  security: SECURITY,
+  response: tradeResponses,
   body: { type: 'object', required: ['tradeRecord'], properties: { tradeRecord: tradeRecordSchema } }
 };
 
 const rescueSchema = {
+  tags: ['npc'],
+  summary: 'Claim a rescue reward',
+  description: 'Settles the reward for repairing a stranded merchant: credits, captain XP and standing, once per rescue.',
+  security: SECURITY,
+  response: rescueResponses,
   body: { type: 'object', required: ['rescueReward'], properties: { rescueReward: rescueRewardSchema } }
 };
 
@@ -73,6 +91,7 @@ async function debit(tx, playerId, amount, entry) {
 }
 
 export default async function npcRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 

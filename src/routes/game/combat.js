@@ -11,9 +11,17 @@ import {
   verifyCombatOutcomeClaim
 } from '../../lib/combat-settlement.js';
 import { reissueToken, toLoadout } from '../../lib/ship.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { settleResponses } from '../../schemas/combat.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 // `claim` is a CombatOutcomeClaim as camelCase proto-JSON; claimFromJson reads it field by field.
 const settleSchema = {
+  tags: ['combat'],
+  summary: 'Settle a fight',
+  description: 'Settles a combat outcome claim the engine signed and answers the settlement summary. A claim settled before is answered with its first summary (replayed true).',
+  security: SECURITY,
+  response: settleResponses,
   body: { type: 'object', required: ['claim'], properties: { claim: { type: 'object' } } }
 };
 
@@ -23,6 +31,7 @@ const MALFORMED = refusal(400, 'The body does not hold a combat outcome claim.',
 const INVALID = refusal(403, 'The combat outcome claim is not valid for this pilot.', 'combat_claim_invalid');
 
 export default async function combatRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 

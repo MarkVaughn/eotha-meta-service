@@ -13,10 +13,20 @@ import { factionsClaim, renounceParagon, standingsOf } from '../../lib/reputatio
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleMiningViolation } from '../../lib/penalty-settlement.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import {
+  colorsResponses, renounceResponses, permitsResponses, permitResponses, violationResponses
+} from '../../schemas/factions.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 // `dockedReceipt` is optional in both schemas on purpose: the routes answer its absence with the
 // coded 403 `docked_receipt_required` rather than a generic schema 400.
 const colorsSchema = {
+  tags: ['factions'],
+  summary: 'Fly or strike a faction\'s colors',
+  description: 'While docked, flies a faction\'s colors (which needs standing with it) or, with a null factionId, strikes them.',
+  security: SECURITY,
+  response: colorsResponses,
   body: {
     type: 'object',
     required: ['factionId'],
@@ -30,6 +40,11 @@ const colorsSchema = {
 };
 
 const renounceSchema = {
+  tags: ['factions'],
+  summary: 'Renounce Paragon standing',
+  description: 'While docked, gives up Paragon standing with a faction so another may reach it.',
+  security: SECURITY,
+  response: renounceResponses,
   body: {
     type: 'object',
     required: ['currentParagonFactionId'],
@@ -44,6 +59,11 @@ const renounceSchema = {
 // Exactly one proof of where the permit is bought (eotha-contracts MiningPermitRequest, a oneof): a hail from space or,
 // since 1.41.0, a docking. Neither or both is a schema 400.
 const permitSchema = {
+  tags: ['factions'],
+  summary: 'Buy a mining permit',
+  description: 'Buys a two hour permit for the system of the station a hail receipt or a docked receipt names (exactly one). A receipt is redeemed once.',
+  security: SECURITY,
+  response: permitResponses,
   body: {
     type: 'object',
     additionalProperties: false,
@@ -53,6 +73,11 @@ const permitSchema = {
 };
 
 const violationSchema = {
+  tags: ['factions'],
+  summary: 'Settle a mining violation',
+  description: 'Applies a violation notice the engine signed: standing lost and a customs citation. A repeat applies nothing.',
+  security: SECURITY,
+  response: violationResponses,
   body: {
     type: 'object',
     required: ['notice'],
@@ -85,7 +110,16 @@ const STATUS = {
 // `{ error: <code>, message, ...details }`, the shape the faction routes answer refusals with.
 const refusal = ({ code, ...details }) => ({ error: code, message: MESSAGES[code], ...details });
 
+const permitsSchema = {
+  tags: ['factions'],
+  summary: 'Mining permits',
+  description: 'The pilot\'s mining permits that still run.',
+  security: SECURITY,
+  response: permitsResponses
+};
+
 export default async function factionsRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -173,7 +207,7 @@ export default async function factionsRoutes(fastify) {
   });
 
   // The pilot's mining permits that still run.
-  fastify.get('/factions/mining-permits', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/factions/mining-permits', { schema: permitsSchema, config: { docked: 'none' } }, async (request) => {
     const permits = await activeMiningPermits(prisma, request.user.sub, Date.now());
     return { permits: permits.map(permitView) };
   });

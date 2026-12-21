@@ -26,7 +26,36 @@ const GROUP_ROUTES = {
     'POST /game/onboarding/motivation', 'POST /game/onboarding/advance', 'POST /game/onboarding/skip', 'POST /game/settings/player-hails'
   ],
   dock: ['GET /game/dock/berth/permits', 'POST /game/dock/berth'],
-  undock: ['POST /game/ship/undock']
+  undock: ['POST /game/ship/undock'],
+  session: ['GET /game/session', 'POST /game/session'],
+  trade: ['GET /game/prices', 'GET /game/credits', 'GET /game/trades', 'POST /game/trade/sell'],
+  missions: [
+    'GET /game/missions/cooldown', 'GET /game/missions/lockouts', 'POST /game/missions/accept',
+    'GET /game/missions/active', 'POST /game/missions/abandon', 'POST /game/missions/disembark',
+    'POST /game/missions/complete', 'POST /game/missions/seizure'
+  ],
+  charts: [
+    'POST /game/charts/register-planet', 'POST /game/charts/claim-system', 'GET /game/charts/inventory',
+    'GET /game/charts/query', 'POST /game/charts/sell'
+  ],
+  cargo: [
+    'GET /game/cargo', 'POST /game/cargo/lease', 'POST /game/cargo/manifest', 'POST /game/cargo/sell',
+    'POST /game/cargo/buy', 'POST /game/cargo/clear-export'
+  ],
+  refine: ['GET /game/cargo/refine', 'POST /game/cargo/refine', 'POST /game/cargo/refine/collect'],
+  npc: ['POST /game/npc/ransom', 'POST /game/npc/trade', 'POST /game/npc/rescue'],
+  factions: [
+    'POST /game/factions/colors', 'POST /game/factions/renounce-paragon', 'GET /game/factions/mining-permits',
+    'POST /game/factions/mining-permit', 'POST /game/factions/mining-violation'
+  ],
+  catalog: ['GET /game/catalog'],
+  expeditions: ['POST /game/expeditions/crew-manifest', 'POST /game/expeditions/settle'],
+  combat: ['POST /game/combat/settle'],
+  intel: [
+    'GET /game/intel/pool', 'POST /game/intel/gather', 'POST /game/intel/guild-yard-lead',
+    'GET /game/intel/guild-yards'
+  ],
+  customs: ['GET /game/customs/fines', 'POST /game/customs/settle']
 };
 // The auth routes routed under test are public: the session they open is their answer.
 
@@ -89,7 +118,10 @@ describe('the OpenAPI document', () => {
         const { responses } = byKey.get(key);
         const success = Object.keys(responses).filter((status) => /^(2|3)\d\d$/.test(status));
         assert.ok(success.length > 0, `${key} declares no success answer`);
-        for (const status of success) assert.ok(responses[status].content?.[JSON_TYPE]?.schema, `${key} ${status} has no JSON schema`);
+        for (const status of success) {
+          if (status === '304') assert.equal(responses[status].content, undefined, `${key} 304 has a body`);
+          else assert.ok(responses[status].content?.[JSON_TYPE]?.schema, `${key} ${status} has no JSON schema`);
+        }
         for (const status of ['429', '500']) assert.ok(responses[status], `${key} does not declare ${status}`);
       }
     }

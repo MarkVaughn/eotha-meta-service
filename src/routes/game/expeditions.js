@@ -23,6 +23,9 @@ import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { recordOnboardingExpedition } from '../../lib/onboarding.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { crewManifestResponses, settleResponses } from '../../schemas/expeditions.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const uint32 = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
 const int32 = { type: 'integer', minimum: -2_147_483_648, maximum: 2_147_483_647 };
@@ -77,6 +80,11 @@ const awayTeamClaimSchema = {
 };
 
 const settleSchema = {
+  tags: ['expeditions'],
+  summary: 'Settle an expedition',
+  description: 'Settles an away team claim the engine signed, once. A repeat is refused with the first settlement (409 away_team_claim_replayed).',
+  security: SECURITY,
+  response: settleResponses,
   body: { type: 'object', required: ['claim'], additionalProperties: false, properties: { claim: awayTeamClaimSchema } }
 };
 
@@ -121,6 +129,14 @@ const settlementOf = (record) => ({
   settled_at: record.createdAt.toISOString()
 });
 
+const crewManifestSchema = {
+  tags: ['expeditions'],
+  summary: 'Sign a crew manifest',
+  description: 'Signs the crew manifest the client presents to the engine before an expedition. Each call signs a fresh one.',
+  security: SECURITY,
+  response: crewManifestResponses
+};
+
 /**
  * The two ends of an away-team expedition this service holds. Before the landing it signs the pilot's crew manifest,
  * which tells the engine who the crew are and which expedition result this service recorded last. After it, it settles
@@ -142,6 +158,7 @@ const settlementOf = (record) => ({
  *     settled and recorded for the members who remain, and what it holds for that member is discarded.
  */
 export default async function expeditionRoutes(fastify) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
@@ -149,7 +166,7 @@ export default async function expeditionRoutes(fastify) {
   // the pilot's active ship who are fit to land, as they stand now, the captain's level and the nonce of the last
   // expedition result recorded for the pilot. Each call signs a fresh one (a new nonce, five minutes to live), read
   // under the pilot's lock so it never shows half of a settlement.
-  fastify.post('/expeditions/crew-manifest', { config: { docked: 'none' } }, async (request, reply) => {
+  fastify.post('/expeditions/crew-manifest', { schema: crewManifestSchema, config: { docked: 'none' } }, async (request, reply) => {
     // The engine verifies a manifest against the meta-service keys it is provisioned with, the voucher key ring: one
     // key signs both records, each under its own domain.
     const key = fastify.intelVoucherKey;

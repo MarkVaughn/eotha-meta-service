@@ -1,9 +1,11 @@
 import { CATALOG, catalogEtag, etagMatches } from '../../lib/catalog.js';
+import { addSharedSchemas } from '../../schemas/index.js';
 import { catalogSchema } from './catalog-schema.js';
 
 // The tables a client would otherwise copy out of src/config. The values belong to this service; a client keeps the
 // answer and asks again with the `hash` it holds as `If-None-Match`, which is answered `304` while nothing has changed.
 export default async function catalogRoutes(fastify) {
+  addSharedSchemas(fastify);
   fastify.addHook('onRequest', fastify.authenticate);
 
   fastify.get('/catalog', { schema: catalogSchema, config: { docked: 'none' } }, async (request, reply) => {

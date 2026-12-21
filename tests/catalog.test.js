@@ -170,6 +170,7 @@ describe('GET /game/catalog', () => {
         assert.equal(again.body, '', header);
         assert.equal(again.headers.etag, res.headers.etag, header);
       }
+      assert.ok(app.swagger().paths[CATALOG_URL].get.responses['304'], 'the document does not declare the 304');
     });
 
     test('answers the whole catalog for a hash it does not hold, and for one without quotes', async () => {

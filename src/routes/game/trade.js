@@ -1,9 +1,17 @@
 import { TRADE_RESOURCES, UNIT_PRICES, MAX_TRADE_QUANTITY } from '../../config/trade.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { addSharedSchemas } from '../../schemas/index.js';
+import { pricesResponses, creditsResponses, tradesResponses, sellResponses } from '../../schemas/trade.js';
+import { SECURITY } from '../../schemas/shared.js';
 
 const STOCK_FIELDS = { METAL: 'metalStock', GAS: 'gasStock' };
 
 const sellSchema = {
+  tags: ['trade'],
+  summary: 'Sell harbor stock',
+  description: 'Sells metal or gas from the pilot\'s harbor stock at the harbor\'s unit price. The stock, the sale record and the credits change together. Refused when the pilot has no harbor (404) or the stock does not cover the sale (409, with what is available).',
+  security: SECURITY,
+  response: sellResponses,
   body: {
     type: 'object',
     required: ['resource', 'quantity'],
@@ -14,20 +22,45 @@ const sellSchema = {
   }
 };
 
+const pricesSchema = {
+  tags: ['trade'],
+  summary: 'Harbor unit prices',
+  description: 'What the harbor pays for a unit of each resource it buys.',
+  security: SECURITY,
+  response: pricesResponses
+};
+
+const creditsSchema = {
+  tags: ['trade'],
+  summary: 'The pilot\'s balance',
+  description: 'The pilot\'s credit balance.',
+  security: SECURITY,
+  response: creditsResponses
+};
+
+const tradesSchema = {
+  tags: ['trade'],
+  summary: 'Recent harbor sales',
+  description: 'The pilot\'s last 50 harbor sales, newest first.',
+  security: SECURITY,
+  response: tradesResponses
+};
+
 export default async function tradeRoutes(fastify, opts) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
 
   fastify.addHook('onRequest', fastify.authenticate);
 
-  fastify.get('/prices', { config: { docked: 'none' } }, async () => ({ prices: UNIT_PRICES }));
+  fastify.get('/prices', { schema: pricesSchema, config: { docked: 'none' } }, async () => ({ prices: UNIT_PRICES }));
 
-  fastify.get('/credits', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/credits', { schema: creditsSchema, config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const player = await prisma.player.findUnique({ where: { id: playerId }, select: { credits: true } });
     return { credits: player?.credits ?? 0 };
   });
 
-  fastify.get('/trades', { config: { docked: 'none' } }, async (request) => {
+  fastify.get('/trades', { schema: tradesSchema, config: { docked: 'none' } }, async (request) => {
     const playerId = request.user.sub;
     const trades = await prisma.tradeTransaction.findMany({
       where: { playerId },

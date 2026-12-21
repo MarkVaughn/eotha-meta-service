@@ -1,8 +1,10 @@
 import env from '../../config/env.js';
 import { defaultRtseHost } from '../../lib/gateway-url.js';
+import { addSharedSchemas } from '../../schemas/index.js';
 import { getSessionSchema, createSessionSchema } from './schema.js';
 
 export default async function gameRoutes(fastify, opts) {
+  addSharedSchemas(fastify);
   const prisma = fastify.prisma;
 
   // Protect all game endpoints with JWT authentication

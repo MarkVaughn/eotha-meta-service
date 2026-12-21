@@ -1,6 +1,8 @@
 // The response schema of GET /game/catalog (src/lib/catalog.js builds the body). Every field is described: Fastify serializes
 // the answer through it, so a table the schema leaves out would be dropped from the response, and tests/catalog.test.js
 // compares the response with the config to catch one.
+import { SECURITY, standardErrors } from '../../schemas/shared.js';
+
 const str = { type: 'string' };
 const int = { type: 'integer' };
 const num = { type: 'number' };
@@ -201,7 +203,12 @@ const factionTables = object({
 const portraitTables = object({ options: mapOf(strings) });
 
 export const catalogSchema = {
+  tags: ['catalog'],
+  summary: 'The game tables a client copies',
+  description: 'The ship, captain, crew, faction and portrait tables the service enforces, with a content hash. The answer carries the hash as its entity tag: send it back as `If-None-Match` and an unchanged catalog is answered 304 with no body.',
+  security: SECURITY,
   response: {
+    ...standardErrors(),
     200: object({
       schemaVersion: int,
       // SHA-256 of the canonical JSON of everything below it (keys sorted, no whitespace), as lowercase hex; the entity tag is this in quotes.
@@ -211,6 +218,7 @@ export const catalogSchema = {
       crew: crewTables,
       factions: factionTables,
       portrait: portraitTables
-    })
+    }),
+    304: { type: 'null', description: 'The catalog still has the hash sent as `If-None-Match`. No body.' }
   }
 };
