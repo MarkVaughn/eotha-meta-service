@@ -185,7 +185,7 @@ HOST="0.0.0.0"
 # ACCESS_TOKEN_TTL_SECONDS=900
 # REFRESH_TOKEN_TTL_DAYS=30
 # SESSION_TTL_DAYS=90
-# ACCOUNT_STARTING_CREDITS=500  # credits a new email or Google account starts with, and a guest receives once when it links an account
+# ACCOUNT_STARTING_CREDITS=500  # credits a new email, Google or Apple account starts with, and a guest receives once when it links an account
 # DEV_STARTING_CREDITS=20000  # one-time credits for a new /auth/dev-login pilot (development only)
 # Public base URL of the service as browsers reach it, including a proxy path prefix (see "Sign in with Google")
 # BETTER_AUTH_URL=https://demo.eotha.com/api
@@ -195,7 +195,7 @@ HOST="0.0.0.0"
 # Native sign-in from the apps (see "Native Google and Apple sign-in")
 # APPLE_BUNDLE_ID=
 # GOOGLE_NATIVE_CLIENT_IDS=
-# Lets guest and password sign-in run without device attestation outside development (a browser demo)
+# Lets sign-in (guest, password, native Google and Apple) run without device attestation outside development (a browser demo)
 # ALLOW_UNATTESTED_SIGNIN=true
 # ALLOW_UNATTESTED_PASSWORD_SIGNIN=false  # or ALLOW_UNATTESTED_GUEST_SIGNIN: one kind of sign-in (see "Device attestation")
 # Refuses writes from a token older than the pilot's latest penalty (see "Stale tokens"); off by default
@@ -259,7 +259,9 @@ The service limits requests itself, whatever the proxy in front of it does (`src
 
 | What | Keyed by | Limit |
 | --- | --- | --- |
-| `POST /auth/guest`, `/auth/google/start`, `/auth/google/exchange`, `GET /auth/callback/google` | client address | 30 each |
+| `POST /auth/guest`, `/auth/google/start`, `/auth/google/exchange`, `/auth/google/native`, `/auth/apple/native`, `GET /auth/callback/google` | client address | 30 each |
+| `POST /auth/attestation/challenge` | client address | 90 |
+| `POST /auth/attestation/app-attest/keys` | client address | 20 |
 | `POST /auth/login`, `/auth/register`, `/auth/link/email` | client address | 20 each |
 | `POST /auth/refresh`, `/auth/logout` | client address | 120 each |
 | every other route, with a valid pilot token | pilot | 600 together |
@@ -1329,13 +1331,13 @@ The session token's `active_lockouts` lists only stations, so a ban reaches the 
 - *Refresh token*: opaque, single-use, stored hashed. Every login creates a Better Auth session; that session's refresh tokens form the token family. Each refresh consumes the presented token and issues its successor. Presenting a consumed token means a copy exists, so the family is revoked and the Better Auth session deleted. A refresh also fails once the session expires (`SESSION_TTL_DAYS`, default 90) or is logged out. Better Auth has no built-in rotation or reuse detection, so this is implemented in `src/lib/refresh-tokens.js`.
 - `/auth/dev-login` keeps minting its 24-hour token, because the dev client has no refresh flow.
 
-**Linking.** `POST /auth/link/email` (development only) and Google (below) convert a guest in place (same id, `isAnonymous` becomes false). The conversion is a single guarded update (`convertGuest` in `src/lib/identity.js`), so concurrent link attempts cannot both win.
+**Linking.** `POST /auth/link/email` (development only), Google (below) and [native Google and Apple sign-in](#native-google-and-apple-sign-in) convert a guest in place (same id, `isAnonymous` becomes false). The conversion is a single guarded update (`convertGuest` in `src/lib/identity.js`), so concurrent link attempts cannot both win.
 
 ### Starting credits
 
 Every account starts with `ACCOUNT_STARTING_CREDITS` (`src/config/auth.js`, env `ACCOUNT_STARTING_CREDITS`, default `500`); a guest starts with `0`.
-- A new email account (`POST /auth/register`, development only) and a new Google player have the credits from creation, set in the insert itself (the Better Auth `user.create.before` hook in `src/lib/auth.js` for Google).
-- A guest receives them once when it links an account, Google or (in development) `POST /auth/link/email`. The credit increment is part of the same guarded `UPDATE` that sets `isAnonymous = false` (`convertGuest`), so it commits or fails with the conversion: a retry, a double click or a concurrent link finds the player already converted and grants nothing, and a rejected link (a taken email, say) grants nothing. Credits the guest already holds are kept and the grant is added to them.
+- A new email account (`POST /auth/register`, development only) and a new Google or Apple player have the credits from creation, set in the insert itself (the Better Auth `user.create.before` hook in `src/lib/auth.js` for Google and Apple).
+- A guest receives them once when it links an account, Google, Apple or (in development) `POST /auth/link/email`. The credit increment is part of the same guarded `UPDATE` that sets `isAnonymous = false` (`convertGuest`), so it commits or fails with the conversion: a retry, a double click or a concurrent link finds the player already converted and grants nothing, and a rejected link (a taken email, say) grants nothing. Credits the guest already holds are kept and the grant is added to them.
 - The grant is recorded in `Player.accountCreditsGrantedAt` (null for a guest that has not linked, and for dev-login pilots), the counterpart of `devCreditsGrantedAt`. Dev login is unchanged: it grants only `DEV_STARTING_CREDITS`, never the account credits.
 - Existing accounts are not backfilled; only accounts created, and guests linked, from this change on are granted.
 
@@ -1399,25 +1401,25 @@ Every token issued or reissued, a cargo lease's included, carries these with the
 
 ### Session response
 
-`POST /auth/guest`, `POST /auth/login`, `POST /auth/refresh` and `POST /auth/google/exchange` all return `{ token, refreshToken, expiresIn, gateway_ws_url, player: { id, callsign, anonymous, spawn_point }, onboarding }` (plus `created` for guest and Google; `onboarding` is what `GET /game/onboarding` answers):
+`POST /auth/guest`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/google/exchange` and the [native sign-ins](#native-google-and-apple-sign-in) all return `{ token, refreshToken, expiresIn, gateway_ws_url, player: { id, callsign, anonymous, spawn_point }, onboarding }` (plus `created` for guest, Google and Apple; `onboarding` is what `GET /game/onboarding` answers):
 
-- **Home harbor and spawn point.** A player created without a `SpaceHarbor` (a guest or a Google player) is given one the first time a session is issued (`ensureHarbor` in `src/lib/harbor.js`). The token's `home_h3` claim is the harbor's cell, and `spawn_point` (`{ latitude, longitude, h3_index }`, the shape dev login returns) is the harbor.
-  - **From the browser's location.** `POST /auth/guest` and `POST /auth/google/exchange` take optional `latitude` and `longitude` (numbers, WGS84 degrees; latitude -90 to 90, longitude -180 to 180), which the client gets from the browser's geolocation. When both are usable, the new harbor is placed in the resolution 8 H3 cell (about 0.7 km², `HARBOR_H3_RESOLUTION` in `src/config/harbor.js`) that holds them, at the **center of that cell**: the stored `latitude`, `longitude` and `h3Index` all describe the cell, and the reported coordinates themselves are never stored, so the harbor does not reveal the player's precise position.
+- **Home harbor and spawn point.** A player created without a `SpaceHarbor` (a guest, or a Google or Apple player) is given one the first time a session is issued (`ensureHarbor` in `src/lib/harbor.js`). The token's `home_h3` claim is the harbor's cell, and `spawn_point` (`{ latitude, longitude, h3_index }`, the shape dev login returns) is the harbor.
+  - **From the browser's location.** `POST /auth/guest`, `POST /auth/google/exchange` and the native sign-ins take optional `latitude` and `longitude` (numbers, WGS84 degrees; latitude -90 to 90, longitude -180 to 180), which the client gets from the browser's or device's geolocation. When both are usable, the new harbor is placed in the resolution 8 H3 cell (about 0.7 km², `HARBOR_H3_RESOLUTION` in `src/config/harbor.js`) that holds them, at the **center of that cell**: the stored `latitude`, `longitude` and `h3Index` all describe the cell, and the reported coordinates themselves are never stored, so the harbor does not reveal the player's precise position.
   - **Default.** When they are missing, not numbers (a numeric string such as `"37.7"` included), not finite or out of range, the request is not refused: the new harbor is the default dev login also uses, latitude `37.7749`, longitude `-122.4194`, H3 cell `8828308281fffff` (San Francisco, `DEFAULT_HARBOR` in `src/config/harbor.js`).
-  - **Never moved.** The location only places a harbor the player does not have yet. Players that already have one, whether registered with one, given one by an earlier sign-in or created earlier, keep it unchanged whatever a later sign-in reports; a guest created before harbors existed gets one (from the location, else the default) on its next sign-in, and on its next refresh the default. Linking an email or Google account keeps the guest's harbor. Concurrent first sign-ins create exactly one harbor (an `ON CONFLICT DO NOTHING` insert), and every one of them returns it.
+  - **Never moved.** The location only places a harbor the player does not have yet. Players that already have one, whether registered with one, given one by an earlier sign-in or created earlier, keep it unchanged whatever a later sign-in reports; a guest created before harbors existed gets one (from the location, else the default) on its next sign-in, and on its next refresh the default. Linking an email, Google or Apple account keeps the guest's harbor. Concurrent first sign-ins create exactly one harbor (an `ON CONFLICT DO NOTHING` insert), and every one of them returns it.
   - **Spawn faction standing.** The sign-in that creates the harbor asks the engine which faction controls the harbor's cell and each of its ring-1 neighbors (`GET /internal/v1/territory/{h3_cell}` on the engine's private listener at `RTSE_INTERNAL_URL`, with the `X-Eotha-Workload-Credential` header set to `INTERNAL_RTSE_OUTBOUND_CREDENTIAL`, or `INTERNAL_RTSE_CREDENTIAL` when that is unset; protobuf `eotha.internal.v1.TerritoryLookupResponse`, `src/lib/territory.js`). When a faction controls the cell, the player starts at `+35` with it. When none does, each faction starts at `+5` for every neighboring cell it controls: two `gamma` neighbors and one `alpha` neighbor give `gamma +10` and `alpha +5` (`spawnStandingGains` in `src/config/factions.js`). The standing is written once, through the usual bounds and caps, ledgered as `SPAWN_TERRITORY`, and is already in the first token's `factions` claim. Only the call whose insert created the harbor grants it, so concurrent first sign-ins grant it once; a harbor that already exists (a later sign-in, a registered or dev-login pilot) never does. When `RTSE_INTERNAL_URL` or the credential is unset, or the engine does not answer `200` within 2 seconds, the harbor is created with no standing and the sign-in succeeds; it is not retried later.
 - **`gateway_ws_url`.** The engine WebSocket address, from the same configuration as dev login (`GATEWAY_WS_URL`, else the local default; see [Gateway address](#gateway-address)), never from the request.
-- **Starting credits are unchanged.** Only dev login grants `DEV_STARTING_CREDITS`; new guests and Google players still start with `0` credits.
+- **Starting credits.** See [Starting credits](#starting-credits).
 - Dev login is unchanged. `POST /auth/link/email` still returns only a fresh token (no `gateway_ws_url`).
 
 ### Running the demo with `NODE_ENV=production`
 
-`NODE_ENV=production` (also the default when unset) switches off exactly four things: `GET /auth/dev-login`, `POST /ship/dev/passengers`, `POST /auth/register` and `POST /auth/link/email` (`404`). Also in production, [device attestation](#device-attestation) refuses guest and password sign-in until a verifier is registered, which a browser demo cannot satisfy. For the demo set **`ALLOW_UNATTESTED_SIGNIN=true`**: it lets `POST /auth/guest` and `POST /auth/login` run with no verifier registered, exactly as development does (a registered verifier is still enforced; with none registered, startup logs a warning). It is off by default. It does not turn registration or email linking on. A demo that offers only guest and Google sign-in sets `ALLOW_UNATTESTED_PASSWORD_SIGNIN=false`, which refuses `/auth/login`, and should refuse `/auth/register` and `/auth/link/email` there too as a second line.
+`NODE_ENV=production` (also the default when unset) switches off exactly four things: `GET /auth/dev-login`, `POST /ship/dev/passengers`, `POST /auth/register` and `POST /auth/link/email` (`404`). Also in production, [device attestation](#device-attestation) refuses sign-in until a verifier is registered, which a browser demo cannot satisfy. For the demo set **`ALLOW_UNATTESTED_SIGNIN=true`**: it lets the attested sign-ins run with no verifier registered, exactly as development does (a registered verifier is still enforced; with none registered, startup logs a warning). It is off by default. It does not turn registration or email linking on. A demo that offers only guest and Google sign-in sets `ALLOW_UNATTESTED_PASSWORD_SIGNIN=false`, which refuses `/auth/login`, and should refuse `/auth/register` and `/auth/link/email` there too as a second line.
 
-Guests and Google players get a home harbor, a spawn point and the gateway address just as dev login pilots do (see [Session response](#session-response)). What a production guest or Google player still hits:
+Guests and Google or Apple players get a home harbor, a spawn point and the gateway address just as dev login pilots do (see [Session response](#session-response)). What a production guest, Google or Apple player still hits:
 
-- **Starting credits.** A new Google player starts with `ACCOUNT_STARTING_CREDITS` (500); a guest starts with `0` and receives them when it links an account. `DEV_STARTING_CREDITS` is granted only by dev login. See [Starting credits](#starting-credits).
-- **Guest limits** (apply in every environment): guests cannot upgrade the `HULL` (`403 guest_hull_locked`) or buy a `LANDER` (`403 lander_restricted_guest_or_t1`); linking Google (or, in development, an email) lifts both, keeping the same player. Every upgrade also needs a docked receipt from the engine.
+- **Starting credits.** A new Google or Apple player starts with `ACCOUNT_STARTING_CREDITS` (500); a guest starts with `0` and receives them when it links an account. `DEV_STARTING_CREDITS` is granted only by dev login. See [Starting credits](#starting-credits).
+- **Guest limits** (apply in every environment): guests cannot upgrade the `HULL` (`403 guest_hull_locked`) or buy a `LANDER` (`403 lander_restricted_guest_or_t1`); linking Google or Apple (or, in development, an email) lifts both, keeping the same player. Every upgrade also needs a docked receipt from the engine.
 - **Dev client conveniences** (callsign choice, the 24-hour dev token without refresh) exist only for dev login.
 
 ### Guest hull lock

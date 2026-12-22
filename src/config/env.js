@@ -53,14 +53,14 @@ const envSchema = z.object({
   // Sign in with Google. Both set turns the provider on; both unset leaves it off and changes nothing else.
   GOOGLE_CLIENT_ID: optionalString(z.string().min(1)),
   GOOGLE_CLIENT_SECRET: optionalString(z.string().min(1)),
-  // Lets POST /auth/guest and POST /auth/login run without a registered device-attestation verifier
+  // Lets every attested sign-in (guest, password, native Google and Apple) run without a registered verifier
   // outside development (a browser demo cannot attest). Off by default; a registered verifier still applies.
   ALLOW_UNATTESTED_SIGNIN: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).default('false')).transform((value) => value === 'true'),
   // The same, for one kind of sign-in: guests (POST /auth/guest) or email and password (POST /auth/login and the
   // development-only /auth/register). Unset, each follows ALLOW_UNATTESTED_SIGNIN; set, it replaces it for that kind.
   ALLOW_UNATTESTED_GUEST_SIGNIN: optionalString(z.enum(['true', 'false']).transform((value) => value === 'true')),
   ALLOW_UNATTESTED_PASSWORD_SIGNIN: optionalString(z.enum(['true', 'false']).transform((value) => value === 'true')),
-  // Both set registers the Play Integrity verifier, which every guest and password sign-in must then pass: the
+  // Both set registers the Play Integrity verifier, which every attested sign-in must then pass: the
   // Android app's package name, and the JSON key file of a Google service account that may decode its tokens.
   PLAY_INTEGRITY_PACKAGE_NAME: optionalString(z.string().regex(/^[A-Za-z0-9_.]+$/, 'must be an Android package name')),
   PLAY_INTEGRITY_CREDENTIALS_FILE: optionalString(z.string().min(1)),
@@ -112,7 +112,7 @@ const envSchema = z.object({
   // claim key; unset, no intel can be gathered and no crew manifest signed.
   INTEL_VOUCHER_PRIVATE_KEY_FILE: optionalString(z.string().min(1)),
   INTEL_VOUCHER_KEY_ID: z.string().min(1).default('eotha-meta-service-voucher-v1'),
-  // Credits every registered account starts with: a new email or Google account at creation, a guest once when it links one.
+  // Credits every registered account starts with: a new email, Google or Apple account at creation, a guest once when it links one.
   ACCOUNT_STARTING_CREDITS: z.coerce.number().int().min(0).default(500),
   // Credits a development-login pilot receives once, on its first dev login (never in production).
   DEV_STARTING_CREDITS: z.coerce.number().int().min(0).default(20_000),
