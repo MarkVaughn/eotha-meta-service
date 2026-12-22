@@ -30,17 +30,6 @@ export function createChallengeStore(prisma, { now = Date.now } = {}) {
         where: { id: sha256(challenge), deviceHash: sha256(deviceId), expiresAt: { gt: new Date(now()) } }
       });
       return count === 1;
-    },
-
-    /** Records a token that carries no challenge of ours; false when it was recorded before. */
-    async claim(token, ttlMs) {
-      try {
-        await prisma.attestationChallenge.create({ data: { id: `used:${sha256(token)}`, expiresAt: new Date(now() + ttlMs) } });
-        return true;
-      } catch (err) {
-        if (err.code !== 'P2002') throw err;
-        return false;
-      }
     }
   };
 }

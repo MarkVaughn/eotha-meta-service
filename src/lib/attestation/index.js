@@ -1,4 +1,4 @@
-export const PLATFORMS = ['play-integrity', 'app-attest', 'device-check'];
+export const PLATFORMS = ['play-integrity', 'app-attest'];
 
 /** A refused attestation; `status` and `code` go straight to the client. */
 export class AttestationError extends Error {
@@ -12,7 +12,7 @@ export class AttestationError extends Error {
 /**
  * @typedef {object} Evidence
  * @property {string} platform  One of PLATFORMS.
- * @property {string} token     The Play Integrity token, App Attest assertion or DeviceCheck token, as sent.
+ * @property {string} token     The Play Integrity token or App Attest assertion, as sent.
  * @property {string} [deviceId] The device id from the request body, so a verifier can check that the
  *                               token's nonce / challenge was issued for this request.
  * @property {string} [keyId]    App Attest only: the key that signed the assertion.

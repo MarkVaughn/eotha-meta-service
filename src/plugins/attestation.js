@@ -2,7 +2,6 @@ import fp from 'fastify-plugin';
 import env from '../config/env.js';
 import { createAppAttestVerifier } from '../lib/attestation/app-attest.js';
 import { createChallengeStore } from '../lib/attestation/challenges.js';
-import { createDeviceCheckValidator, createDeviceCheckVerifier, readDeviceCheckKey } from '../lib/attestation/device-check.js';
 import { createPlayIntegrityDecoder, readServiceAccount } from '../lib/attestation/google-decode.js';
 import { AttestationError, createAttestationService } from '../lib/attestation/index.js';
 import { createPlayIntegrityVerifier } from '../lib/attestation/play-integrity.js';
@@ -21,8 +20,6 @@ import { createPlayIntegrityVerifier } from '../lib/attestation/play-integrity.j
  * @param {{ guest?: boolean, password?: boolean, social?: boolean }} [opts.allowUnattested] Overrides the ALLOW_UNATTESTED_* switches (tests).
  * @param {{ packageName: string, credentialsFile: string, fetch?: typeof fetch }} [opts.playIntegrity] Overrides PLAY_INTEGRITY_* (tests).
  * @param {{ appId: string, environment?: 'production'|'development', roots?: string[] }} [opts.appAttest] Overrides APP_ATTEST_* (tests).
- * @param {{ teamId: string, keyId: string, privateKeyFile: string, environment?: 'production'|'development', fetch?: typeof fetch }} [opts.deviceCheck]
- *   Overrides DEVICE_CHECK_* (tests).
  * @param {ReturnType<typeof createChallengeStore>} [opts.challenges] Overrides the database store (tests).
  */
 async function attestationPlugin(fastify, opts) {
@@ -55,18 +52,6 @@ async function attestationPlugin(fastify, opts) {
     appId: env.APP_ATTEST_APP_ID, environment: env.APP_ATTEST_ENVIRONMENT
   });
   if (appAttest) attestation.register(createAppAttestVerifier({ ...appAttest, prisma: fastify.prisma, challenges }));
-
-  const deviceCheck = opts.deviceCheck ?? (env.DEVICE_CHECK_TEAM_ID && {
-    teamId: env.DEVICE_CHECK_TEAM_ID,
-    keyId: env.DEVICE_CHECK_KEY_ID,
-    privateKeyFile: env.DEVICE_CHECK_PRIVATE_KEY_FILE,
-    environment: env.DEVICE_CHECK_ENVIRONMENT
-  });
-  if (deviceCheck) {
-    const { privateKeyFile, ...options } = deviceCheck;
-    const validate = await createDeviceCheckValidator({ ...options, privateKey: readDeviceCheckKey(privateKeyFile) });
-    attestation.register(createDeviceCheckVerifier({ validate, challenges }));
-  }
 
   const unattested = Object.keys(allowUnattested).filter((signIn) => allowUnattested[signIn]);
   if (unattested.length && !attestation.configured && env.NODE_ENV !== 'development') {

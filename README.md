@@ -65,7 +65,7 @@ eotha-meta-service/
 │   │   ├── npc.js              # NPC settlement constants: payment window, trade sides, voucher kinds
 │   │   └── patterns.js         # Shapes of engine identifiers (H3 cells, station ids, UUIDs)
 │   ├── lib/
-│   │   ├── attestation/        # Attestation: verifier registry, challenges, Play Integrity, App Attest and DeviceCheck
+│   │   ├── attestation/        # Attestation: verifier registry, challenges, Play Integrity and App Attest
 │   │   ├── abandon-terms.js    # What abandoning a held mission costs at its origin and away from it, shared by the abandon and GET /missions/active
 │   │   ├── auth.js             # Better Auth instance (Player as user, anonymous plugin)
 │   │   ├── berth.js            # The guild shipyard berth: which docks charge one, the permit covering a docking, the 402 refusal of an unpaid docking
@@ -203,12 +203,9 @@ HOST="0.0.0.0"
 # Play Integrity: registered only when both are set (see "Device attestation")
 # PLAY_INTEGRITY_PACKAGE_NAME=
 # PLAY_INTEGRITY_CREDENTIALS_FILE=
-# App Attest and DeviceCheck for iPhone (see "App Attest", "DeviceCheck")
+# App Attest for iPhone (see "App Attest")
 # APP_ATTEST_APP_ID=ABCDE12345.com.example.game
 # APP_ATTEST_ENVIRONMENT=production
-# DEVICE_CHECK_TEAM_ID=
-# DEVICE_CHECK_KEY_ID=
-# DEVICE_CHECK_PRIVATE_KEY_FILE=
 # Signs the combat claims into session tokens and settles combat outcomes, for engines running with RTSE_COMBAT (see "Combat claims"); off by default
 # COMBAT_ENABLED=true
 # Assesses the fine of a tier 3 or 4 customs capture instead of taking it at once (see "Customs"); off by default: turn
@@ -404,7 +401,7 @@ The request and answer shapes of the routes are described in `openapi/meta-servi
 - `GET /.well-known/jwks.json`
   - The Ed25519 login public keys as a JWK Set (`kid` is the RFC 7638 thumbprint): first the signing key, whose `kid` is set in every token header, then any from `LOGIN_PUBLIC_KEY_FILES`.
 
-(attested) endpoints require `X-Attestation-Platform` (`play-integrity`, `app-attest` or `device-check`) and `X-Attestation-Token` (App Attest also `X-Attestation-Key-Id` and `X-Attestation-Challenge`); see [Device attestation](#device-attestation).
+(attested) endpoints require `X-Attestation-Platform` (`play-integrity` or `app-attest`) and `X-Attestation-Token` (App Attest also `X-Attestation-Key-Id` and `X-Attestation-Challenge`); see [Device attestation](#device-attestation).
 
 ### Service-to-service access
 
@@ -1429,7 +1426,7 @@ Guests cannot upgrade the `HULL` component: `POST /ship/upgrade` refuses it with
 
 ### Device attestation
 
-> **Production sign-in is unavailable until a verifier is registered.** Outside `NODE_ENV=development`, `POST /auth/guest`, `POST /auth/login` (including existing email/password players) and the native Google and Apple sign-ins are refused with `503 attestation_unavailable` unless a verifier is configured ([Play Integrity](#play-integrity), [App Attest](#app-attest), [DeviceCheck](#devicecheck)) or unattested sign-in is allowed.
+> **Production sign-in is unavailable until a verifier is registered.** Outside `NODE_ENV=development`, `POST /auth/guest`, `POST /auth/login` (including existing email/password players) and the native Google and Apple sign-ins are refused with `503 attestation_unavailable` unless a verifier is configured ([Play Integrity](#play-integrity), [App Attest](#app-attest)) or unattested sign-in is allowed.
 
 `POST /auth/guest`, `POST /auth/login`, `POST /auth/register` (development only), `POST /auth/google/native` and `POST /auth/apple/native` are guarded by `fastify.requireAttestation`. It is strict: when verification fails, or when no verifier is configured outside `NODE_ENV=development`, the request is refused (`403` with `attestation_required`, `attestation_platform_unsupported`, `attestation_failed`, `attestation_challenge_invalid` or `attestation_key_unknown`, in both `error` and `code`; `503 attestation_unavailable` when unconfigured). There is no restricted-token fallback. With no verifier registered, the check is skipped in development, so local flows work, and for a kind of sign-in that is allowed unattested: `ALLOW_UNATTESTED_SIGNIN=true` allows every kind, while `ALLOW_UNATTESTED_GUEST_SIGNIN` (`/auth/guest`) and `ALLOW_UNATTESTED_PASSWORD_SIGNIN` (`/auth/login`, `/auth/register`) replace it for their own kind when set. A registered verifier applies to every one of these sign-ins, whatever the switches say: **configuring any verifier shuts out every client that cannot attest, browsers included** (the browser Sign in with Google is not attested and keeps working).
 
@@ -1479,15 +1476,6 @@ On `attestation_key_unknown` the app makes and registers a new key (it does not 
 - It says nothing about who holds the phone, or whether the running app was modified in memory on a compromised device. One genuine device can register many keys and so make many guests: Apple's fraud-risk metric (the attestation's receipt) is not fetched, and only the per-address rate limits bound this.
 - The validation category and bundle version in the authenticator data are not enforced, apart from refusing category 0 ("Invalid").
 - **Not tested against a real iPhone.** The attestation path is proved on Apple's published example (`tests/fixtures/apple/`). Apple publishes no assertion example, so assertions are proved only against a fake device built from the documentation (`tests/fake-iphone.js`). A first run on a phone must confirm both, the `development` environment first.
-
-#### DeviceCheck
-
-| Variable | Value |
-|---|---|
-| `DEVICE_CHECK_TEAM_ID`, `DEVICE_CHECK_KEY_ID`, `DEVICE_CHECK_PRIVATE_KEY_FILE` | The team id, and the id and `.p8` file of a key with DeviceCheck enabled; all three register the verifier |
-| `DEVICE_CHECK_ENVIRONMENT` | `production` (default) or `development`: which of Apple's hosts is asked |
-
-The app sends `X-Attestation-Platform: device-check` and a new `DCDevice` token (base64) in `X-Attestation-Token`; the service asks Apple's `validate_device_token` and remembers the token's hash for 30 days so it is used once. **It is much weaker than App Attest**: it shows only that some app of this team made the token on a genuine Apple device, and nothing binds it to the request. A client may pick either platform, so configuring it beside App Attest lowers the bar to DeviceCheck's: leave it unset unless some supported iPhone cannot use App Attest. The per-device bits are not used. Not tested against Apple's service.
 
 ### Withdrawing a login
 

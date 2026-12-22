@@ -996,11 +996,11 @@ model Verification {
 }
 
 // A server-issued attestation challenge (src/lib/attestation/challenges.js), consumed by deleting it: `id` is the SHA-256
-// of the challenge. Also, as `used:<SHA-256>`, a DeviceCheck token that has been accepted and may not be again.
+// of the challenge.
 model AttestationChallenge {
   id         String   @id
-  // SHA-256 of the device id it was issued to; null for a used token.
-  deviceHash String?
+  // SHA-256 of the device id it was issued to.
+  deviceHash String
   expiresAt  DateTime
   createdAt  DateTime @default(now())
 
