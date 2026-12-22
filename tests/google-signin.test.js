@@ -212,7 +212,8 @@ describe('Sign in with Google: new and returning players', () => {
 
   test('the browser is returned to the client with the code in the fragment, and no Better Auth session cookie', async () => {
     const startRes = await start();
-    const { callback } = await visitGoogle(startRes, newProfile());
+    const profile = newProfile();
+    const { callback } = await visitGoogle(startRes, profile);
     const location = new URL(callback.headers.location);
     assert.equal(location.origin + location.pathname, `${ORIGIN}/`);
     assert.equal(location.search, '');
@@ -220,7 +221,7 @@ describe('Sign in with Google: new and returning players', () => {
     assert.equal(callback.headers['referrer-policy'], 'no-referrer');
     assert.equal(callback.headers['cache-control'], 'no-store');
     assert.ok(callback.cookies.every(({ name, value }) => !/session/.test(name) || value === ''), 'no session cookie is handed to the browser');
-    const player = await app.prisma.account.findFirst({ where: { providerId: 'google' }, orderBy: { createdAt: 'desc' } });
+    const player = await app.prisma.account.findFirst({ where: { providerId: 'google', accountId: profile.sub } });
     track(player.userId);
     assert.equal(await app.prisma.authSession.count({ where: { userId: player.userId } }), 0, 'the callback session is removed; the exchange starts the real one');
   });
@@ -278,25 +279,27 @@ describe('Sign in with Google: one-time code', () => {
 
   test('expires, and an unknown code is refused', async () => {
     const startRes = await start();
-    const { callback } = await visitGoogle(startRes, newProfile());
+    const profile = newProfile();
+    const { callback } = await visitGoogle(startRes, profile);
     const code = fragmentOf(callback).get('eotha_auth_code');
     await app.prisma.verification.updateMany({
       where: { identifier: { startsWith: 'eotha-google-code:' } }, data: { expiresAt: new Date(Date.now() - 1000) }
     });
     assert.equal((await exchange(code)).statusCode, 401);
     assert.equal((await exchange('nope')).statusCode, 401);
-    const player = await app.prisma.account.findFirst({ where: { providerId: 'google' }, orderBy: { createdAt: 'desc' } });
+    const player = await app.prisma.account.findFirst({ where: { providerId: 'google', accountId: profile.sub } });
     track(player.userId);
   });
 
   test('the stored record is a hash of the code, never the code', async () => {
     const startRes = await start();
-    const { callback } = await visitGoogle(startRes, newProfile());
+    const profile = newProfile();
+    const { callback } = await visitGoogle(startRes, profile);
     const code = fragmentOf(callback).get('eotha_auth_code');
     const rows = await app.prisma.verification.findMany({ where: { identifier: { startsWith: 'eotha-google-code:' } } });
     assert.ok(rows.length > 0);
     assert.ok(rows.every((row) => !row.identifier.includes(code) && !row.value.includes(code)));
-    const player = await app.prisma.account.findFirst({ where: { providerId: 'google' }, orderBy: { createdAt: 'desc' } });
+    const player = await app.prisma.account.findFirst({ where: { providerId: 'google', accountId: profile.sub } });
     track(player.userId);
   });
 });

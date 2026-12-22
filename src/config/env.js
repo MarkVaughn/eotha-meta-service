@@ -64,6 +64,21 @@ const envSchema = z.object({
   // Android app's package name, and the JSON key file of a Google service account that may decode its tokens.
   PLAY_INTEGRITY_PACKAGE_NAME: optionalString(z.string().regex(/^[A-Za-z0-9_.]+$/, 'must be an Android package name')),
   PLAY_INTEGRITY_CREDENTIALS_FILE: optionalString(z.string().min(1)),
+  // Set registers the App Attest verifier and lets iPhones register keys: the app identity, `<team id>.<bundle id>`.
+  APP_ATTEST_APP_ID: optionalString(z.string().regex(/^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$/, 'must be <10-character team id>.<bundle id>')),
+  // TestFlight and App Store builds attest in Apple's `production` environment; builds run from Xcode in `development`.
+  APP_ATTEST_ENVIRONMENT: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['production', 'development']).default('production')),
+  // All three set registers the DeviceCheck verifier: the team id, and the id and .p8 file of a key with DeviceCheck.
+  // It proves less than App Attest, and an iPhone may then use either (README "DeviceCheck").
+  DEVICE_CHECK_TEAM_ID: optionalString(z.string().min(1)),
+  DEVICE_CHECK_KEY_ID: optionalString(z.string().min(1)),
+  DEVICE_CHECK_PRIVATE_KEY_FILE: optionalString(z.string().min(1)),
+  DEVICE_CHECK_ENVIRONMENT: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['production', 'development']).default('production')),
+  // Set turns on Sign in with Apple for the iPhone app: its bundle id, the audience of Apple's ID tokens.
+  APPLE_BUNDLE_ID: optionalString(z.string().regex(/^[A-Za-z0-9.-]+$/, 'must be a bundle id')),
+  // Further Google OAuth client ids (comma separated, the iOS client's say) whose native ID tokens are accepted beside
+  // GOOGLE_CLIENT_ID's.
+  GOOGLE_NATIVE_CLIENT_IDS: optionalString(z.string().min(1)),
   // Refuses, on writes, a session token whose `authority_revision` is behind the pilot's (401 `token_stale`). Off by
   // default: turn it on only once the clients refresh their token and retry on that code.
   REFUSE_STALE_TOKENS: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).default('false')).transform((value) => value === 'true'),
@@ -123,6 +138,10 @@ const envSchema = z.object({
   }
   if (Boolean(value.PLAY_INTEGRITY_PACKAGE_NAME) !== Boolean(value.PLAY_INTEGRITY_CREDENTIALS_FILE)) {
     ctx.addIssue({ code: 'custom', path: ['PLAY_INTEGRITY_CREDENTIALS_FILE'], message: 'PLAY_INTEGRITY_PACKAGE_NAME and PLAY_INTEGRITY_CREDENTIALS_FILE must be set together' });
+  }
+  const deviceCheck = [value.DEVICE_CHECK_TEAM_ID, value.DEVICE_CHECK_KEY_ID, value.DEVICE_CHECK_PRIVATE_KEY_FILE];
+  if (deviceCheck.some(Boolean) && !deviceCheck.every(Boolean)) {
+    ctx.addIssue({ code: 'custom', path: ['DEVICE_CHECK_PRIVATE_KEY_FILE'], message: 'DEVICE_CHECK_TEAM_ID, DEVICE_CHECK_KEY_ID and DEVICE_CHECK_PRIVATE_KEY_FILE must be set together' });
   }
   if (Boolean(value.GOOGLE_CLIENT_ID) !== Boolean(value.GOOGLE_CLIENT_SECRET)) {
     ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together' });

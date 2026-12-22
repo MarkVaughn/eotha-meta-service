@@ -22,6 +22,7 @@ export const RETENTION_MS = Object.freeze({
   // Only the current hour's budget is ever read.
   intelBudget: 7 * DAY_MS,
   // Past the expiry of each.
+  attestationChallenge: DAY_MS,
   authSession: 7 * DAY_MS,
   refreshToken: 7 * DAY_MS,
   verification: DAY_MS

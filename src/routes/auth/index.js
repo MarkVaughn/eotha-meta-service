@@ -16,7 +16,9 @@ import { ACCOUNT_STARTING_CREDITS } from '../../config/auth.js';
 import { DEFAULT_HARBOR } from '../../config/harbor.js';
 import { ensureHarbor, spawnPointOf } from '../../lib/harbor.js';
 import { RefreshError } from '../../lib/refresh-tokens.js';
+import { registerAttestationRoutes } from './attestation.js';
 import { registerGoogleRoutes } from './google.js';
+import { registerNativeSignInRoutes } from './native.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import {
   registerSchema, loginSchema, devLoginSchema, guestSchema, refreshSchema, logoutSchema, linkEmailSchema
@@ -260,6 +262,13 @@ export default async function authRoutes(fastify, opts) {
 
   // Endpoint 2f: Sign in with Google (only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set).
   if (fastify.googleSignIn) registerGoogleRoutes(fastify, { issueSession, clientMeta });
+
+  // Endpoint 2g: Attestation challenges and App Attest key registration.
+  registerAttestationRoutes(fastify);
+
+  // Endpoint 2h: Sign-in with the apps' own Google and Apple ID tokens, for each configured provider.
+  const providers = [...(fastify.googleSignIn ? ['google'] : []), ...(fastify.appleSignIn ? ['apple'] : [])];
+  if (providers.length) registerNativeSignInRoutes(fastify, { issueSession, clientMeta, providers });
 
   // Endpoint 3: Dev-Login (development only). Mints a real token for a persisted pilot so the
   // dev client and the RTSE exercise the same code paths as production sessions.

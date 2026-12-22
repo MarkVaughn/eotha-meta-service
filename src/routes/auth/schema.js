@@ -1,7 +1,7 @@
 import { DEFAULT_HARBOR } from '../../config/harbor.js';
 import { DEVICE_ID_MAX_LENGTH, DEVICE_ID_MIN_LENGTH } from '../../config/auth.js';
 import {
-  devLoginResponses, googleCallbackResponses, googleExchangeResponses, googleStartResponses, guestResponses, linkEmailResponses,
+  appAttestKeyResponses, challengeResponses, devLoginResponses, googleCallbackResponses, nativeSignInResponses, googleExchangeResponses, googleStartResponses, guestResponses, linkEmailResponses,
   loginResponses, logoutResponses, refreshResponses, registerResponses
 } from '../../schemas/auth.js';
 import { SECURITY } from '../../schemas/shared.js';
@@ -96,6 +96,53 @@ export const googleExchangeSchema = {
     properties: { code: { type: 'string', minLength: 1, maxLength: 128 }, ...reportedLocation }
   }
 };
+
+const deviceId = { type: 'string', minLength: DEVICE_ID_MIN_LENGTH, maxLength: DEVICE_ID_MAX_LENGTH };
+
+export const challengeSchema = {
+  tags: ['auth'],
+  summary: 'Get an attestation challenge',
+  description: 'A single-use value, issued to one device id and valid for five minutes. It is the Play Integrity request\'s nonce; App Attest signs the SHA-256 of its UTF-8 bytes; a native Google or Apple sign-in puts it in the ID token\'s nonce. Each use needs its own.',
+  response: challengeResponses,
+  body: { type: 'object', required: ['deviceId'], properties: { deviceId } }
+};
+
+export const appAttestKeySchema = {
+  tags: ['auth'],
+  summary: 'Register an App Attest key (iPhone)',
+  description: 'Once per key, before the first sign-in that asserts with it: the key identifier of generateKey(), the object attestKey() returned over SHA-256 of the challenge (base64), and that challenge. Sign-ins then send X-Attestation-Platform app-attest, X-Attestation-Token (the base64 assertion over SHA-256 of a new challenge), X-Attestation-Key-Id and X-Attestation-Challenge, with the same deviceId.',
+  response: appAttestKeyResponses,
+  body: {
+    type: 'object',
+    required: ['deviceId', 'keyId', 'challenge', 'attestation'],
+    properties: {
+      deviceId,
+      keyId: { type: 'string', minLength: 1, maxLength: 64 },
+      challenge: { type: 'string', minLength: 1, maxLength: 256 },
+      attestation: { type: 'string', minLength: 1, maxLength: 32768 }
+    }
+  }
+};
+
+const PROVIDER_NAMES = { google: 'Google', apple: 'Apple' };
+
+export const nativeSignInSchema = (provider) => ({
+  tags: ['auth'],
+  summary: `Sign in with ${PROVIDER_NAMES[provider]} from the app`,
+  description: `Only available when the service has ${PROVIDER_NAMES[provider]} sign-in configured. Takes the ID token of the platform's sign-in sheet, whose nonce claim is a challenge from POST /auth/attestation/challenge (${provider === 'apple' ? 'as sent, or its SHA-256 in hex' : 'as sent'}). Without a token: signs in the identity's player, creating one the first time. With a guest's access token: links the identity to that guest, who keeps the same player id. Needs device attestation like guest sign-in.`,
+  security: [{}, ...SECURITY],
+  response: nativeSignInResponses,
+  body: {
+    type: 'object',
+    required: ['idToken', 'nonce', 'deviceId'],
+    properties: {
+      idToken: { type: 'string', minLength: 1, maxLength: 16384 },
+      nonce: { type: 'string', minLength: 1, maxLength: 256 },
+      deviceId,
+      ...reportedLocation
+    }
+  }
+});
 
 export const refreshSchema = {
   tags: ['auth'],

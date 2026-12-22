@@ -12,15 +12,17 @@ export class AttestationError extends Error {
 /**
  * @typedef {object} Evidence
  * @property {string} platform  One of PLATFORMS.
- * @property {string} token     The Play Integrity token or App Attest / DeviceCheck assertion, as sent.
+ * @property {string} token     The Play Integrity token, App Attest assertion or DeviceCheck token, as sent.
  * @property {string} [deviceId] The device id from the request body, so a verifier can check that the
  *                               token's nonce / challenge was issued for this request.
+ * @property {string} [keyId]    App Attest only: the key that signed the assertion.
+ * @property {string} [challenge] App Attest only: the challenge the assertion signs.
  *
  * @typedef {object} Verifier
  * @property {string} platform
- * @property {(evidence: Evidence) => Promise<{ ok: boolean, reason?: string }>} verify
+ * @property {(evidence: Evidence) => Promise<{ ok: boolean, reason?: string, code?: string }>} verify
  *   Resolves `{ ok: true }` only for a genuine, untampered client. Anything else (including a throw)
- *   is a refusal.
+ *   is a refusal; `code` replaces `attestation_failed` where the client can recover by itself.
  */
 
 /**
@@ -43,8 +45,13 @@ export function createAttestationService({ development = false, log } = {}) {
       return verifiers.size > 0;
     },
 
+    /** The registered verifier of `platform`, if any. */
+    verifier(platform) {
+      return verifiers.get(platform);
+    },
+
     /** Resolves when the evidence is accepted; throws AttestationError otherwise. */
-    async check({ platform, token, deviceId, allowUnattested = false } = {}) {
+    async check({ platform, token, deviceId, keyId, challenge, allowUnattested = false } = {}) {
       if (verifiers.size === 0) {
         if (development || allowUnattested) return;
         throw new AttestationError(503, 'attestation_unavailable');
@@ -57,13 +64,13 @@ export function createAttestationService({ development = false, log } = {}) {
 
       let outcome;
       try {
-        outcome = await verifier.verify({ platform, token, deviceId });
+        outcome = await verifier.verify({ platform, token, deviceId, keyId, challenge });
       } catch (err) {
         log?.error({ err, platform }, 'attestation verifier failed');
       }
       if (outcome?.ok !== true) {
         log?.warn({ platform, reason: outcome?.reason }, 'attestation refused');
-        throw new AttestationError(403, 'attestation_failed');
+        throw new AttestationError(403, outcome?.code ?? 'attestation_failed');
       }
     }
   };
