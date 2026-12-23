@@ -2,7 +2,7 @@
 // verifier the attestation plugin registers from its configuration. Google is a fetch double; no database.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -96,7 +96,7 @@ describe('Play Integrity configuration', () => {
       payload: {
         requestDetails: {
           requestPackageName: packageName,
-          nonce: createHash('sha256').update(deviceId).digest('base64url'),
+          nonce: 'a-server-challenge',
           timestampMillis: String(Date.now())
         },
         appIntegrity: { appRecognitionVerdict: 'PLAY_RECOGNIZED' },
@@ -107,6 +107,8 @@ describe('Play Integrity configuration', () => {
     await server.register(attestationPlugin, {
       development: false,
       allowUnattested: { guest: true },
+      // Stands in for the database store: the challenge was issued to deviceId.
+      challenges: { consume: async (challenge, id) => challenge === 'a-server-challenge' && id === deviceId },
       playIntegrity: { packageName, credentialsFile: keyFile('key.json', JSON.stringify(account)), fetch }
     });
     server.post('/guarded', { preHandler: server.requireAttestation('guest') }, async () => ({ ok: true }));

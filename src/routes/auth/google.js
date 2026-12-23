@@ -1,7 +1,7 @@
 import { createGoogleSignIn, GoogleSignInError } from '../../lib/google-signin.js';
 import { googleStartSchema, googleCallbackSchema, googleExchangeSchema } from './schema.js';
 
-const hasCredentials = (request) => Boolean(request.headers.authorization || request.headers['x-eotha-token']);
+export const hasCredentials = (request) => Boolean(request.headers.authorization || request.headers['x-eotha-token']);
 
 /**
  * Sign in with Google (see src/lib/google-signin.js). Registered only when the provider is

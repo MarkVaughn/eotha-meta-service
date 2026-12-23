@@ -2526,12 +2526,12 @@
             }
           },
           "403": {
-            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it.",
+            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it.",
+                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -2546,7 +2546,9 @@
                       "enum": [
                         "attestation_required",
                         "attestation_platform_unsupported",
-                        "attestation_failed"
+                        "attestation_failed",
+                        "attestation_challenge_invalid",
+                        "attestation_key_unknown"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
                     },
@@ -2675,7 +2677,7 @@
                     },
                     "created": {
                       "type": "boolean",
-                      "description": "Guest login and Google exchange only: true when this call created the player."
+                      "description": "Guest login, Google exchange and native sign-in only: true when this call created the player."
                     },
                     "onboarding": {
                       "$ref": "#/components/schemas/OnboardingView"
@@ -2691,7 +2693,7 @@
                         },
                         "anonymous": {
                           "type": "boolean",
-                          "description": "True for a guest, who has linked no email or Google account."
+                          "description": "True for a guest, who has linked no email, Google or Apple account."
                         },
                         "spawn_point": {
                           "type": "object",
@@ -2775,12 +2777,12 @@
             }
           },
           "403": {
-            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it.",
+            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it.",
+                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -2795,7 +2797,9 @@
                       "enum": [
                         "attestation_required",
                         "attestation_platform_unsupported",
-                        "attestation_failed"
+                        "attestation_failed",
+                        "attestation_challenge_invalid",
+                        "attestation_key_unknown"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
                     },
@@ -2945,7 +2949,7 @@
                     },
                     "created": {
                       "type": "boolean",
-                      "description": "Guest login and Google exchange only: true when this call created the player."
+                      "description": "Guest login, Google exchange and native sign-in only: true when this call created the player."
                     },
                     "onboarding": {
                       "$ref": "#/components/schemas/OnboardingView"
@@ -2961,7 +2965,7 @@
                         },
                         "anonymous": {
                           "type": "boolean",
-                          "description": "True for a guest, who has linked no email or Google account."
+                          "description": "True for a guest, who has linked no email, Google or Apple account."
                         },
                         "spawn_point": {
                           "type": "object",
@@ -3016,12 +3020,12 @@
             }
           },
           "403": {
-            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it.",
+            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it.",
+                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -3036,7 +3040,9 @@
                       "enum": [
                         "attestation_required",
                         "attestation_platform_unsupported",
-                        "attestation_failed"
+                        "attestation_failed",
+                        "attestation_challenge_invalid",
+                        "attestation_key_unknown"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
                     },
@@ -3189,7 +3195,7 @@
                     },
                     "created": {
                       "type": "boolean",
-                      "description": "Guest login and Google exchange only: true when this call created the player."
+                      "description": "Guest login, Google exchange and native sign-in only: true when this call created the player."
                     },
                     "onboarding": {
                       "$ref": "#/components/schemas/OnboardingView"
@@ -3205,7 +3211,7 @@
                         },
                         "anonymous": {
                           "type": "boolean",
-                          "description": "True for a guest, who has linked no email or Google account."
+                          "description": "True for a guest, who has linked no email, Google or Apple account."
                         },
                         "spawn_point": {
                           "type": "object",
@@ -3835,7 +3841,7 @@
                     },
                     "created": {
                       "type": "boolean",
-                      "description": "Guest login and Google exchange only: true when this call created the player."
+                      "description": "Guest login, Google exchange and native sign-in only: true when this call created the player."
                     },
                     "onboarding": {
                       "$ref": "#/components/schemas/OnboardingView"
@@ -3851,7 +3857,7 @@
                         },
                         "anonymous": {
                           "type": "boolean",
-                          "description": "True for a guest, who has linked no email or Google account."
+                          "description": "True for a guest, who has linked no email, Google or Apple account."
                         },
                         "spawn_point": {
                           "type": "object",
@@ -3953,6 +3959,851 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/attestation/challenge": {
+      "post": {
+        "summary": "Get an attestation challenge",
+        "tags": [
+          "auth"
+        ],
+        "description": "A single-use value, issued to one device id and valid for five minutes. It is the Play Integrity request's nonce; App Attest signs the SHA-256 of its UTF-8 bytes; a native Google or Apple sign-in puts it in the ID token's nonce. Each use needs its own.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "deviceId"
+                ],
+                "properties": {
+                  "deviceId": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A new challenge for this device id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "challenge": {
+                      "type": "string",
+                      "description": "32 random bytes, base64url without padding."
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Lifetime of the challenge, in seconds."
+                    }
+                  },
+                  "required": [
+                    "challenge",
+                    "expiresIn"
+                  ],
+                  "description": "A new challenge for this device id."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/attestation/app-attest/keys": {
+      "post": {
+        "summary": "Register an App Attest key (iPhone)",
+        "tags": [
+          "auth"
+        ],
+        "description": "Once per key, before the first sign-in that asserts with it: the key identifier of generateKey(), the object attestKey() returned over SHA-256 of the challenge (base64), and that challenge. Sign-ins then send X-Attestation-Platform app-attest, X-Attestation-Token (the base64 assertion over SHA-256 of a new challenge), X-Attestation-Key-Id and X-Attestation-Challenge, with the same deviceId.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "deviceId",
+                  "keyId",
+                  "challenge",
+                  "attestation"
+                ],
+                "properties": {
+                  "deviceId": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128
+                  },
+                  "keyId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "challenge": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "attestation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The key is registered; assert with it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "keyId"
+                  ],
+                  "description": "The key is registered; assert with it."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The challenge is unknown, used, expired or another device's, or the attestation did not verify.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The challenge is unknown, used, expired or another device's, or the attestation did not verify.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "attestation_challenge_invalid",
+                        "attestation_failed"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This key is registered already: assert with it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "This key is registered already: assert with it.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "attestation_key_exists"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "App Attest is not configured on this service.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "App Attest is not configured on this service.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "attestation_unavailable"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/google/native": {
+      "post": {
+        "summary": "Sign in with Google from the app",
+        "tags": [
+          "auth"
+        ],
+        "description": "Only available when the service has Google sign-in configured. Takes the ID token of the platform's sign-in sheet, whose nonce claim is a challenge from POST /auth/attestation/challenge (as sent). Without a token: signs in the identity's player, creating one the first time. With a guest's access token: links the identity to that guest, who keeps the same player id. Needs device attestation like guest sign-in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken",
+                  "nonce",
+                  "deviceId"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16384
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128
+                  },
+                  "latitude": {
+                    "description": "Latitude in degrees, -90 to 90. Optional; anything else is ignored."
+                  },
+                  "longitude": {
+                    "description": "Longitude in degrees, -180 to 180. Optional; anything else is ignored."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed in, or the calling guest is now linked; created says whether this call created the player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "description": "The short-lived access token (a JWT); send it as a bearer token."
+                    },
+                    "refreshToken": {
+                      "type": "string",
+                      "description": "Rotating: each use of POST /auth/refresh consumes it and answers its successor."
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Lifetime of the access token, in seconds."
+                    },
+                    "gateway_ws_url": {
+                      "type": "string",
+                      "description": "The WebSocket URL of the realtime gateway."
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "description": "Guest login, Google exchange and native sign-in only: true when this call created the player."
+                    },
+                    "onboarding": {
+                      "$ref": "#/components/schemas/OnboardingView"
+                    },
+                    "player": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "callsign": {
+                          "type": "string"
+                        },
+                        "anonymous": {
+                          "type": "boolean",
+                          "description": "True for a guest, who has linked no email, Google or Apple account."
+                        },
+                        "spawn_point": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            },
+                            "h3_index": {
+                              "type": "string",
+                              "description": "The H3 cell of the home harbor."
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude",
+                            "h3_index"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "callsign",
+                        "anonymous",
+                        "spawn_point"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "refreshToken",
+                    "expiresIn",
+                    "gateway_ws_url",
+                    "onboarding",
+                    "player"
+                  ],
+                  "description": "Signed in, or the calling guest is now linked; created says whether this call created the player."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "error invalid_id_token: the ID token did not verify. error invalid_nonce: the nonce is not a live challenge of this device id. With an access token, the usual refusals of one too (code session_revoked or token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "attestation_required",
+                        "attestation_platform_unsupported",
+                        "attestation_failed",
+                        "attestation_challenge_invalid",
+                        "attestation_key_unknown"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "already_linked: the calling player is not a guest. identity_already_linked: the identity belongs to another player; sign in without a token to use that one. email_in_use: another player has the identity's email; sign in the way that player did.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "already_linked: the calling player is not a guest. identity_already_linked: the identity belongs to another player; sign in without a token to use that one. email_in_use: another player has the identity's email; sign in the way that player did.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "already_linked",
+                        "identity_already_linked",
+                        "email_in_use"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No attestation verifier is registered and unattested sign-in is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "No attestation verifier is registered and unattested sign-in is not allowed.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "attestation_unavailable"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/apple/native": {
+      "post": {
+        "summary": "Sign in with Apple from the app",
+        "tags": [
+          "auth"
+        ],
+        "description": "Only available when the service has Apple sign-in configured. Takes the ID token of the platform's sign-in sheet, whose nonce claim is a challenge from POST /auth/attestation/challenge (as sent, or its SHA-256 in hex). Without a token: signs in the identity's player, creating one the first time. With a guest's access token: links the identity to that guest, who keeps the same player id. Needs device attestation like guest sign-in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken",
+                  "nonce",
+                  "deviceId"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16384
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128
+                  },
+                  "latitude": {
+                    "description": "Latitude in degrees, -90 to 90. Optional; anything else is ignored."
+                  },
+                  "longitude": {
+                    "description": "Longitude in degrees, -180 to 180. Optional; anything else is ignored."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed in, or the calling guest is now linked; created says whether this call created the player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "description": "The short-lived access token (a JWT); send it as a bearer token."
+                    },
+                    "refreshToken": {
+                      "type": "string",
+                      "description": "Rotating: each use of POST /auth/refresh consumes it and answers its successor."
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Lifetime of the access token, in seconds."
+                    },
+                    "gateway_ws_url": {
+                      "type": "string",
+                      "description": "The WebSocket URL of the realtime gateway."
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "description": "Guest login, Google exchange and native sign-in only: true when this call created the player."
+                    },
+                    "onboarding": {
+                      "$ref": "#/components/schemas/OnboardingView"
+                    },
+                    "player": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "callsign": {
+                          "type": "string"
+                        },
+                        "anonymous": {
+                          "type": "boolean",
+                          "description": "True for a guest, who has linked no email, Google or Apple account."
+                        },
+                        "spawn_point": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            },
+                            "h3_index": {
+                              "type": "string",
+                              "description": "The H3 cell of the home harbor."
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude",
+                            "h3_index"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "callsign",
+                        "anonymous",
+                        "spawn_point"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "refreshToken",
+                    "expiresIn",
+                    "gateway_ws_url",
+                    "onboarding",
+                    "player"
+                  ],
+                  "description": "Signed in, or the calling guest is now linked; created says whether this call created the player."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "error invalid_id_token: the ID token did not verify. error invalid_nonce: the nonce is not a live challenge of this device id. With an access token, the usual refusals of one too (code session_revoked or token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "attestation_required",
+                        "attestation_platform_unsupported",
+                        "attestation_failed",
+                        "attestation_challenge_invalid",
+                        "attestation_key_unknown"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "already_linked: the calling player is not a guest. identity_already_linked: the identity belongs to another player; sign in without a token to use that one. email_in_use: another player has the identity's email; sign in the way that player did.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "already_linked: the calling player is not a guest. identity_already_linked: the identity belongs to another player; sign in without a token to use that one. email_in_use: another player has the identity's email; sign in the way that player did.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "already_linked",
+                        "identity_already_linked",
+                        "email_in_use"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No attestation verifier is registered and unattested sign-in is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "No attestation verifier is registered and unattested sign-in is not allowed.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "attestation_unavailable"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
                 }
               }
             }

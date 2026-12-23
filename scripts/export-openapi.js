@@ -6,8 +6,8 @@
 //
 // The document is built from the real app, which connects to PostgreSQL while it loads (as it does in tests and CI),
 // so DATABASE_URL must name a reachable database; nothing is read from or written to it. The app is loaded the way the
-// development server is, with Sign in with Google configured, so the routes that exist only in development or only with
-// Google are described too (their descriptions say so). Throwaway keys stand in for the login keypair.
+// development server is, with Sign in with Google and Apple configured, so the routes that exist only in development or
+// only with a provider are described too (their descriptions say so). Throwaway keys stand in for the login keypair.
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,9 +34,11 @@ Object.assign(process.env, {
   KEYS_DIR: keysDir,
   GOOGLE_CLIENT_ID: 'openapi-export',
   GOOGLE_CLIENT_SECRET: 'openapi-export',
-  BETTER_AUTH_URL: 'http://localhost:3000'
+  BETTER_AUTH_URL: 'http://localhost:3000',
+  APPLE_BUNDLE_ID: 'openapi.export'
 });
-for (const name of ['INTERNAL_PORT', 'INTERNAL_HOST', 'LOGIN_PUBLIC_KEY_FILES', 'PLAY_INTEGRITY_PACKAGE_NAME', 'PLAY_INTEGRITY_CREDENTIALS_FILE']) {
+for (const name of ['INTERNAL_PORT', 'INTERNAL_HOST', 'LOGIN_PUBLIC_KEY_FILES', 'PLAY_INTEGRITY_PACKAGE_NAME', 'PLAY_INTEGRITY_CREDENTIALS_FILE',
+  'APP_ATTEST_APP_ID', 'GOOGLE_NATIVE_CLIENT_IDS']) {
   delete process.env[name];
 }
 

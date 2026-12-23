@@ -30,8 +30,8 @@ const withOpeningLedger = (prisma) => prisma.$extends({
  * legacy SHA-256 upgrade), which is why `emailAndPassword` is not enabled here.
  *
  * Sign in with Google is a Better Auth social provider, on only when `google` credentials are given;
- * without them nothing here changes. The browser flow around it lives in src/lib/google-signin.js.
- * Adding Apple later: see "Linking Apple and Google later" in the README.
+ * without them nothing here changes. The browser flow around it lives in src/lib/google-signin.js. Sign in with Apple
+ * is on only when `apple` is given. The apps' own ID tokens, of either, are driven by src/lib/native-signin.js.
  *
  * @param {object} opts
  * @param {import('@prisma/client').PrismaClient} opts.prisma
@@ -39,12 +39,34 @@ const withOpeningLedger = (prisma) => prisma.$extends({
  * @param {string} opts.baseURL Public base URL of this service as browsers reach it, including any
  *   proxy path prefix (https://demo.eotha.com/api). Better Auth's own base is `<baseURL>/auth`, so the
  *   Google redirect URI is `<baseURL>/auth/callback/google`.
- * @param {{ clientId: string, clientSecret: string }} [opts.google]
+ * @param {{ clientId: string, clientSecret: string, nativeClientIds?: string[] }} [opts.google]
+ * @param {{ bundleId: string }} [opts.apple]
  * @param {number} opts.sessionTtlSeconds
  * @param {(link: { userId: string, provider: string }) => Promise<void>} opts.onAccountLinked
  *   Runs after Better Auth records a new external account on a player (any provider but the password).
  */
-export function createAuth({ prisma, secret, baseURL, sessionTtlSeconds, onAccountLinked, google }) {
+export function createAuth({ prisma, secret, baseURL, sessionTtlSeconds, onAccountLinked, google, apple }) {
+  // A callsign is a unique handle other services see; never derive it from a provider's profile name.
+  const randomCallsign = () => `Pilot-${randomBytes(6).toString('hex')}`;
+  // The audiences accepted on a Google ID token. The first is the web client, which the browser flow uses.
+  const googleClientId = google?.nativeClientIds?.length ? [google.clientId, ...google.nativeClientIds] : google?.clientId;
+  const socialProviders = {
+    ...(google && {
+      google: { clientId: googleClientId, clientSecret: google.clientSecret, mapProfileToUser: () => ({ name: randomCallsign() }) }
+    }),
+    // Only ID tokens from the app are verified, against the bundle id; there is no Apple web flow and so no secret.
+    ...(apple && {
+      apple: {
+        clientId: apple.bundleId,
+        appBundleIdentifier: apple.bundleId,
+        mapProfileToUser: (profile) => ({
+          name: randomCallsign(),
+          // Apple may name no address; Player.email is required and unique.
+          email: profile.email ?? `${profile.sub}@apple.eotha.invalid`
+        })
+      }
+    })
+  };
   return betterAuth({
     appName: 'Eotha',
     baseURL: authBaseUrl(baseURL),
@@ -69,31 +91,22 @@ export function createAuth({ prisma, secret, baseURL, sessionTtlSeconds, onAccou
     },
     account: {
       modelName: 'account',
-      // Google may be attached to a guest in place (the guest's placeholder email never matches), but a
-      // Google sign-in never silently attaches to an existing player just because the emails match.
-      accountLinking: { enabled: true, trustedProviders: ['google'], allowDifferentEmails: true, disableImplicitLinking: true }
+      // Google or Apple may be attached to a guest in place (the guest's placeholder email never matches), but a
+      // sign-in with either never silently attaches to an existing player just because the emails match.
+      accountLinking: { enabled: true, trustedProviders: ['google', 'apple'], allowDifferentEmails: true, disableImplicitLinking: true }
     },
     verification: { modelName: 'verification' },
-    ...(google && {
-      socialProviders: {
-        google: {
-          clientId: google.clientId,
-          clientSecret: google.clientSecret,
-          // A callsign is a unique handle other services see; never derive it from the Google profile name.
-          mapProfileToUser: () => ({ name: `Pilot-${randomBytes(6).toString('hex')}` })
-        }
-      }
-    }),
+    ...((google || apple) && { socialProviders }),
     plugins: [
       anonymous({
         emailDomainName: 'guest.eotha.invalid',
-        generateName: () => `Pilot-${randomBytes(6).toString('hex')}`
+        generateName: randomCallsign
       })
     ],
     databaseHooks: {
       user: {
         create: {
-          // A new Google player starts with the account credits. A guest (the anonymous plugin's user) starts
+          // A new Google or Apple player starts with the account credits. A guest (the anonymous plugin's user) starts
           // with none; it is granted them once, when it links an account (src/lib/identity.js convertGuest).
           before: async (user) => {
             if (user.isAnonymous) return;

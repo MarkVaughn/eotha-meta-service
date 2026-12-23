@@ -19,7 +19,11 @@ export const SIGN_IN_LIMITS = Object.freeze({
   'POST /auth/logout': 120,
   'POST /auth/google/start': 30,
   'GET /auth/callback/google': 30,
-  'POST /auth/google/exchange': 30
+  'POST /auth/google/exchange': 30,
+  'POST /auth/google/native': 30,
+  'POST /auth/apple/native': 30,
+  'POST /auth/attestation/challenge': 90,
+  'POST /auth/attestation/app-attest/keys': 20
 });
 
 // Never limited: health probes, and the engine's control plane, which presents the workload credential and must not

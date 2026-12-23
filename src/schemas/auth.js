@@ -1,6 +1,6 @@
 import { COMPONENT_TYPES } from '../config/components.js';
 import { QUALITY_GRADES } from '../config/outfitting.js';
-import { array, boolean, enumOf, errorBody, integer, object, standardErrors, string } from './shared.js';
+import { apiError, array, boolean, enumOf, errorBody, integer, object, standardErrors, string } from './shared.js';
 
 // Answer schemas of the /auth routes (src/routes/auth). A sign-in is the one place a client has no token yet, so these
 // routes are public (no bearer security) except linking an email and the start of Sign in with Google, which may carry one.
@@ -19,7 +19,7 @@ const onboarding = { $ref: 'OnboardingView#' };
 const sessionPlayer = object({
   id: { type: 'string' },
   callsign: { type: 'string' },
-  anonymous: { type: 'boolean', description: 'True for a guest, who has linked no email or Google account.' },
+  anonymous: { type: 'boolean', description: 'True for a guest, who has linked no email, Google or Apple account.' },
   spawn_point: spawnPoint
 }, { required: ['id', 'callsign', 'anonymous', 'spawn_point'] });
 
@@ -29,7 +29,7 @@ const sessionProperties = {
   refreshToken: { type: 'string', description: 'Rotating: each use of POST /auth/refresh consumes it and answers its successor.' },
   expiresIn: { type: 'integer', description: 'Lifetime of the access token, in seconds.' },
   gateway_ws_url: { type: 'string', description: 'The WebSocket URL of the realtime gateway.' },
-  created: { type: 'boolean', description: 'Guest login and Google exchange only: true when this call created the player.' },
+  created: { type: 'boolean', description: 'Guest login, Google exchange and native sign-in only: true when this call created the player.' },
   onboarding,
   player: sessionPlayer
 };
@@ -38,8 +38,8 @@ const session = (description) => ({ ...object(sessionProperties, { required: ses
 
 const attestationRefusals = {
   403: errorBody({}, {
-    description: 'Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it.',
-    codes: ['attestation_required', 'attestation_platform_unsupported', 'attestation_failed']
+    description: 'Device attestation was refused: none sent, the platform is not supported, or the verifier rejected it. attestation_challenge_invalid: get a new challenge and try again. attestation_key_unknown (App Attest): make and register a new key.',
+    codes: ['attestation_required', 'attestation_platform_unsupported', 'attestation_failed', 'attestation_challenge_invalid', 'attestation_key_unknown']
   }),
   503: errorBody({}, { description: 'No attestation verifier is registered and unattested sign-in is not allowed.', codes: ['attestation_unavailable'] })
 };
@@ -115,6 +115,39 @@ export const googleExchangeResponses = {
   200: session('Signed in with the Google account; created says whether this call created the player.'),
   ...publicErrors,
   401: codedError(['invalid_code'], 'The one-time code is unknown, used, expired or its player is gone.')
+};
+
+export const challengeResponses = {
+  200: {
+    ...object({
+      challenge: { type: 'string', description: '32 random bytes, base64url without padding.' },
+      expiresIn: { type: 'integer', description: 'Lifetime of the challenge, in seconds.' }
+    }, { required: ['challenge', 'expiresIn'] }),
+    description: 'A new challenge for this device id.'
+  },
+  ...publicErrors
+};
+
+export const appAttestKeyResponses = {
+  201: { ...object({ keyId: string }, { required: ['keyId'] }), description: 'The key is registered; assert with it.' },
+  ...publicErrors,
+  403: errorBody({}, {
+    description: 'The challenge is unknown, used, expired or another device\'s, or the attestation did not verify.',
+    codes: ['attestation_challenge_invalid', 'attestation_failed']
+  }),
+  409: errorBody({}, { description: 'This key is registered already: assert with it.', codes: ['attestation_key_exists'] }),
+  503: errorBody({}, { description: 'App Attest is not configured on this service.', codes: ['attestation_unavailable'] })
+};
+
+export const nativeSignInResponses = {
+  200: session('Signed in, or the calling guest is now linked; created says whether this call created the player.'),
+  ...publicErrors,
+  401: {
+    ...apiError,
+    description: 'error invalid_id_token: the ID token did not verify. error invalid_nonce: the nonce is not a live challenge of this device id. With an access token, the usual refusals of one too (code session_revoked or token_stale).'
+  },
+  409: codedError(['already_linked', 'identity_already_linked', 'email_in_use'], 'already_linked: the calling player is not a guest. identity_already_linked: the identity belongs to another player; sign in without a token to use that one. email_in_use: another player has the identity\'s email; sign in the way that player did.'),
+  ...attestationRefusals
 };
 
 export const devLoginResponses = {

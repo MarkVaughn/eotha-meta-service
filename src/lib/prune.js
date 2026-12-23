@@ -34,6 +34,7 @@ const RULES = [
   },
   { table: 'RefreshToken', keep: RETENTION_MS.refreshToken, where: (cutoff) => Prisma.sql`t."expiresAt" < ${utc(cutoff)}` },
   { table: 'auth_session', keep: RETENTION_MS.authSession, where: (cutoff) => Prisma.sql`t."expiresAt" < ${utc(cutoff)}` },
+  { table: 'AttestationChallenge', keep: RETENTION_MS.attestationChallenge, where: (cutoff) => Prisma.sql`t."expiresAt" < ${utc(cutoff)}` },
   { table: 'auth_verification', keep: RETENTION_MS.verification, where: (cutoff) => Prisma.sql`t."expiresAt" < ${utc(cutoff)}` }
 ];
 

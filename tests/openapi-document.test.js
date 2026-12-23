@@ -12,7 +12,10 @@ after(closeApp);
 // only with Sign in with Google configured are not routed under test; their answers are proved in tests/auth-dev-answers.test.js and
 // tests/auth-google-answers.test.js, and the exported file carries them.
 const GROUP_ROUTES = {
-  auth: ['POST /auth/login', 'POST /auth/guest', 'POST /auth/refresh', 'POST /auth/logout'],
+  auth: [
+    'POST /auth/login', 'POST /auth/guest', 'POST /auth/refresh', 'POST /auth/logout', 'POST /auth/attestation/challenge',
+    'POST /auth/attestation/app-attest/keys'
+  ],
   ship: ['GET /ship/loadout', 'POST /ship/dev/passengers', 'POST /ship/upgrade', 'POST /ship/repair'],
   crew: [
     'GET /game/crew', 'POST /game/crew/board', 'POST /game/crew/hire', 'POST /game/crew/dismiss', 'POST /game/crew/standby',

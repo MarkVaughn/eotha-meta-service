@@ -671,7 +671,7 @@ describe('device attestation', () => {
   describe('Play Integrity policy', () => {
     const packageName = 'test.eotha.game';
     const deviceId = 'device-id-for-the-policy-test';
-    const nonce = createHash('sha256').update(deviceId).digest('base64url');
+    const nonce = 'server-issued-challenge';
     const now = 1_800_000_000_000;
     const payload = (patch = {}) => ({
       requestDetails: { requestPackageName: packageName, nonce, timestampMillis: String(now - 1000) },
@@ -679,12 +679,25 @@ describe('device attestation', () => {
       deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] },
       ...patch
     });
-    const verify = (decoded, id = deviceId) =>
-      createPlayIntegrityVerifier({ packageName, decode: async () => decoded, now: () => now })
+    // Stands in for the challenge store: one challenge, issued to deviceId, consumed once.
+    const store = () => {
+      let live = true;
+      return { consume: async (challenge, id) => live && challenge === nonce && id === deviceId && !(live = false) };
+    };
+    const verify = (decoded, id = deviceId, challenges = store()) =>
+      createPlayIntegrityVerifier({ packageName, decode: async () => decoded, challenges, now: () => now })
         .verify({ token: 't', deviceId: id });
 
     test('accepts a recognized app on a certified device', async () => {
       assert.deepEqual(await verify(payload()), { ok: true });
+    });
+
+    test('accepts a challenge once, so a captured token cannot be replayed', async () => {
+      const challenges = store();
+      assert.deepEqual(await verify(payload(), deviceId, challenges), { ok: true });
+      const replayed = await verify(payload(), deviceId, challenges);
+      assert.equal(replayed.ok, false);
+      assert.equal(replayed.code, 'attestation_challenge_invalid');
     });
 
     test('refuses a tampered app, an uncertified device, another package, a stale or foreign nonce', async () => {

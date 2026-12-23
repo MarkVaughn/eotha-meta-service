@@ -5,7 +5,7 @@ The **Eotha Meta-Game Service** (`eotha-meta-service`) is the core orchestration
 ## Architecture & Features
 
 - **Asymmetric Authentication (Ed25519 / EdDSA)**: Mints cryptographic JWT tokens signed by a private key. The public key is shared out-of-band with the Rust RTSE cluster for zero-latency local verification without database queries.
-- **Better Auth identity layer**: [Better Auth](https://better-auth.com) owns users, sessions, linked accounts and the anonymous-guest flow inside this Fastify app and database. Its `user` is the existing `Player` model, so the player id stays the one stable identity across guest, email and Google (Apple later) accounts. See [Authentication model](#authentication-model).
+- **Better Auth identity layer**: [Better Auth](https://better-auth.com) owns users, sessions, linked accounts and the anonymous-guest flow inside this Fastify app and database. Its `user` is the existing `Player` model, so the player id stays the one stable identity across guest, email, Google and Apple accounts. See [Authentication model](#authentication-model).
 - **Dev Login (`GET /auth/dev-login`)**: Development-only (`NODE_ENV=development`; not routed otherwise). Creates or reuses a persisted pilot with the given callsign and mints the same Ed25519 token a normal login would, for rapid CLI and integration testing. A pilot created by dev login (and an existing dev pilot that has never been granted, holds 0 credits and has no upgraded components) receives `DEV_STARTING_CREDITS` (default 20,000) exactly once, recorded in `Player.devCreditsGrantedAt`, so ship upgrades can be bought; later logins never add more, and guests, linked and registered accounts never get it (they have their own `ACCOUNT_STARTING_CREDITS`, see [Starting credits](#starting-credits)). The first dev login of `Pilot-2-Hamburg` to `Pilot-5-Sydney` also outfits the active ship and sets faction standings once (recorded in `Player.devSeededAt`, ledger reason `DEV_SEED`); `Pilot-1-NY` and other callsigns keep the plain start. The per-callsign tiers and standings are in `DEV_SEED_PILOTS` (`src/config/dev.js`).
 - **`NODE_ENV`**: Defaults to `production` when unset. `pnpm run dev` and `.env.example` set it to `development`, the only value that enables `/auth/dev-login`. For what `production` turns off, see [Running the demo with `NODE_ENV=production`](#running-the-demo-with-node_envproduction).
 - **Fail-Closed Signing Keys**: The service refuses to start if `keys/private.pem` or `keys/public.pem` is missing (there is no fallback secret). `KEYS_DIR` overrides the `keys/` directory. The key can be rotated; see [Service-to-service access](#service-to-service-access).
@@ -65,7 +65,7 @@ eotha-meta-service/
 │   │   ├── npc.js              # NPC settlement constants: payment window, trade sides, voucher kinds
 │   │   └── patterns.js         # Shapes of engine identifiers (H3 cells, station ids, UUIDs)
 │   ├── lib/
-│   │   ├── attestation/        # Device-attestation verifier registry, Play Integrity policy and Google call
+│   │   ├── attestation/        # Attestation: verifier registry, challenges, Play Integrity and App Attest
 │   │   ├── abandon-terms.js    # What abandoning a held mission costs at its origin and away from it, shared by the abandon and GET /missions/active
 │   │   ├── auth.js             # Better Auth instance (Player as user, anonymous plugin)
 │   │   ├── berth.js            # The guild shipyard berth: which docks charge one, the permit covering a docking, the 402 refusal of an unpaid docking
@@ -185,14 +185,17 @@ HOST="0.0.0.0"
 # ACCESS_TOKEN_TTL_SECONDS=900
 # REFRESH_TOKEN_TTL_DAYS=30
 # SESSION_TTL_DAYS=90
-# ACCOUNT_STARTING_CREDITS=500  # credits a new email or Google account starts with, and a guest receives once when it links an account
+# ACCOUNT_STARTING_CREDITS=500  # credits a new email, Google or Apple account starts with, and a guest receives once when it links an account
 # DEV_STARTING_CREDITS=20000  # one-time credits for a new /auth/dev-login pilot (development only)
 # Public base URL of the service as browsers reach it, including a proxy path prefix (see "Sign in with Google")
 # BETTER_AUTH_URL=https://demo.eotha.com/api
 # Sign in with Google: on only when both are set (see "Sign in with Google")
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
-# Lets guest and password sign-in run without device attestation outside development (a browser demo)
+# Native sign-in from the apps (see "Native Google and Apple sign-in")
+# APPLE_BUNDLE_ID=
+# GOOGLE_NATIVE_CLIENT_IDS=
+# Lets sign-in (guest, password, native Google and Apple) run without device attestation outside development (a browser demo)
 # ALLOW_UNATTESTED_SIGNIN=true
 # ALLOW_UNATTESTED_PASSWORD_SIGNIN=false  # or ALLOW_UNATTESTED_GUEST_SIGNIN: one kind of sign-in (see "Device attestation")
 # Refuses writes from a token older than the pilot's latest penalty (see "Stale tokens"); off by default
@@ -200,6 +203,9 @@ HOST="0.0.0.0"
 # Play Integrity: registered only when both are set (see "Device attestation")
 # PLAY_INTEGRITY_PACKAGE_NAME=
 # PLAY_INTEGRITY_CREDENTIALS_FILE=
+# App Attest for iPhone (see "App Attest")
+# APP_ATTEST_APP_ID=ABCDE12345.com.example.game
+# APP_ATTEST_ENVIRONMENT=production
 # Signs the combat claims into session tokens and settles combat outcomes, for engines running with RTSE_COMBAT (see "Combat claims"); off by default
 # COMBAT_ENABLED=true
 # Assesses the fine of a tier 3 or 4 customs capture instead of taking it at once (see "Customs"); off by default: turn
@@ -253,7 +259,9 @@ The service limits requests itself, whatever the proxy in front of it does (`src
 
 | What | Keyed by | Limit |
 | --- | --- | --- |
-| `POST /auth/guest`, `/auth/google/start`, `/auth/google/exchange`, `GET /auth/callback/google` | client address | 30 each |
+| `POST /auth/guest`, `/auth/google/start`, `/auth/google/exchange`, `/auth/google/native`, `/auth/apple/native`, `GET /auth/callback/google` | client address | 30 each |
+| `POST /auth/attestation/challenge` | client address | 90 |
+| `POST /auth/attestation/app-attest/keys` | client address | 20 |
 | `POST /auth/login`, `/auth/register`, `/auth/link/email` | client address | 20 each |
 | `POST /auth/refresh`, `/auth/logout` | client address | 120 each |
 | every other route, with a valid pilot token | pilot | 600 together |
@@ -350,7 +358,7 @@ A server that is listening deletes old rows a minute after it starts and then on
 | `UndockRecord`, `MiningPermitRedemption`, `BerthPermitRedemption` | after 30 days, long after their receipts stop being fresh |
 | `PlayerIntelBudget` | 7 days after its hour |
 | `auth_session`, `RefreshToken` | 7 days after expiry |
-| `auth_verification` | 1 day after expiry |
+| `auth_verification`, `AttestationChallenge` | 1 day after expiry |
 
 The daily prune deletes from no other table, and `CreditLedger` is append-only. In particular, the once-only records keyed by a signed claim's nonce, a mission or a site (`CompletedMission`, `AbandonedMission`, `CargoSale`, `NpcSettlement`, `CombatLedger` and the like) are kept, and so are `BoughtOre`'s tallies and `BerthPermit`, which covers a ship for as long as it stays docked.
 
@@ -360,7 +368,7 @@ The daily prune deletes from no other table, and `CreditLedger` is append-only. 
 
 ### OpenAPI document
 The request and answer shapes of the routes are described in `openapi/meta-service.openapi.json` (OpenAPI 3.1), generated from the Fastify route schemas by `@fastify/swagger` (registered in `src/app.js` before any route). The document describes the answers, refusals included, of every route a client calls, one tag per group: **auth** (`/auth`), **ship** (`/ship`) and, under `/game`, **crew**, **captain**, **captain-retirement**, **onboarding**, **dock**, **undock**, **session**, **trade**, **missions**, **charts**, **cargo**, **refine**, **npc**, **factions**, **catalog**, **expeditions**, **combat**, **intel** and **customs**. `/health`, `/ready` and the JWKS, which no client calls, are listed with no tag and no answer schema. The engine's private control plane (`/internal`) is not part of it, and neither are the JSON shapes of the signed records a client relays (docked, undock and hail receipts, mission offers), which eotha-contracts defines.
-- **Export and check.** `DATABASE_URL=<a _test database> pnpm run openapi:export` rewrites the file (the script loads the real app, so it needs a reachable database but touches none of its data) and `pnpm run openapi:check` fails when the committed file differs from what the code generates. CI runs the check in the `Build & Test` job (step `Check OpenAPI Export`) and `pnpm run check` runs it too: a change to a route or a schema must commit the regenerated file. The export loads the app as the development server does, with Sign in with Google configured, so the routes that exist only in development or only with Google are in the document; their descriptions say so.
+- **Export and check.** `DATABASE_URL=<a _test database> pnpm run openapi:export` rewrites the file (the script loads the real app, so it needs a reachable database but touches none of its data) and `pnpm run openapi:check` fails when the committed file differs from what the code generates. CI runs the check in the `Build & Test` job (step `Check OpenAPI Export`) and `pnpm run check` runs it too: a change to a route or a schema must commit the regenerated file. The export loads the app as the development server does, with Sign in with Google and Apple configured, so the routes that exist only in development or only with a provider are in the document; their descriptions say so.
 - **Release asset.** The `Release OpenAPI` workflow (`.github/workflows/release-openapi.yml`) runs when a release tag is pushed (or by hand with a tag), waits for the GitHub Release of that tag (a checkpoint opens it, as a draft, a little after pushing the tag) and attaches the document as `openapi-<tag>.json`, next to the contract assets of the other repositories.
 - **Answer schemas describe the answer exactly.** Fastify serialises an answer through its response schema, which writes only the properties it declares, so an undeclared field would silently vanish from the answer. Write an answer schema in `src/schemas/<group>.js` (read the rules at the top of `src/schemas/shared.js`), attach it to the route's `schema.response` together with `tags`, `summary`, `description` and `security`, and prove it on real answers. For the groups in `AUDITED_TAGS` (`tests/helpers.js`) every answer any suite injects is checked, so a new behaviour test is a schema test too; for the others a test calls `expectConforms(res, method, path)` (`tests/schema-conformance.js`). Either way it checks that serialisation dropped nothing (the object the handler handed to `reply.send` equals the body) and that the body validates against the declared schema made strict (no undeclared property allowed). Refusals are described by status; a client branches on the `code` of the error body (for the older refusals of a few routes the code is the `error` itself, which the schema says). `tests/openapi-document.test.js` pins the document's shape: every route of a described group is tagged, summarised, secured and declares its refusals.
 
@@ -377,7 +385,7 @@ The request and answer shapes of the routes are described in `openapi/meta-servi
 - `POST /auth/guest` (attested)
   - Body `{ deviceId, latitude?, longitude? }` (`deviceId` is a client-generated random id, 16-128 chars, kept in the device keychain; `latitude` and `longitude` are where the browser reports the player is, used only to place a new player's home harbor, see [Session response](#session-response)). The first call from a device creates an anonymous player; later calls resume it. Returns the [session response](#session-response), with `created`. Once the guest has linked an account the device id is refused with `409 device_account_linked`; sign in with the account instead.
 - `POST /auth/login` (attested)
-  - Body `{ email, password, deviceId }`. `deviceId` (16-128 chars) is required because the attestation nonce is bound to it.
+  - Body `{ email, password, deviceId }`. `deviceId` (16-128 chars) is required because the attestation challenge is bound to it.
   - Validates credentials and returns the [session response](#session-response).
 - `POST /auth/refresh`
   - Body `{ refreshToken }`. Rotates the refresh token and returns a new access token in the same shape as login (see [Session response](#session-response)). A token that was already rotated revokes its whole family (`401 refresh_token_reused`).
@@ -388,10 +396,14 @@ The request and answer shapes of the routes are described in `openapi/meta-servi
   - Body `{ email, password, callsign? }`. Links an email and password to the calling guest, keeping the player id, so nothing is lost and guest-only restrictions lift (see [Guest hull lock](#guest-hull-lock)). The guest receives `ACCOUNT_STARTING_CREDITS` once, with the conversion (see [Starting credits](#starting-credits)). Returns a fresh access token.
 - `POST /auth/google/start`, `GET /auth/callback/google`, `POST /auth/google/exchange` (only when Google is configured)
   - Sign in with Google for a browser client; see [Sign in with Google](#sign-in-with-google).
+- `POST /auth/attestation/challenge`, `POST /auth/attestation/app-attest/keys`
+  - A single-use challenge, and an iPhone's App Attest key registration; see [Device attestation](#device-attestation).
+- `POST /auth/google/native`, `POST /auth/apple/native` (attested; only when the provider is configured)
+  - Sign in or link with the app's ID token; see [Native Google and Apple sign-in](#native-google-and-apple-sign-in).
 - `GET /.well-known/jwks.json`
   - The Ed25519 login public keys as a JWK Set (`kid` is the RFC 7638 thumbprint): first the signing key, whose `kid` is set in every token header, then any from `LOGIN_PUBLIC_KEY_FILES`.
 
-(attested) endpoints require `X-Attestation-Platform` (`play-integrity`, `app-attest` or `device-check`) and `X-Attestation-Token`; see [Device attestation](#device-attestation).
+(attested) endpoints require `X-Attestation-Platform` (`play-integrity` or `app-attest`) and `X-Attestation-Token` (App Attest also `X-Attestation-Key-Id` and `X-Attestation-Challenge`); see [Device attestation](#device-attestation).
 
 ### Service-to-service access
 
@@ -1319,13 +1331,13 @@ The session token's `active_lockouts` lists only stations, so a ban reaches the 
 - *Refresh token*: opaque, single-use, stored hashed. Every login creates a Better Auth session; that session's refresh tokens form the token family. Each refresh consumes the presented token and issues its successor. Presenting a consumed token means a copy exists, so the family is revoked and the Better Auth session deleted. A refresh also fails once the session expires (`SESSION_TTL_DAYS`, default 90) or is logged out. Better Auth has no built-in rotation or reuse detection, so this is implemented in `src/lib/refresh-tokens.js`.
 - `/auth/dev-login` keeps minting its 24-hour token, because the dev client has no refresh flow.
 
-**Linking.** `POST /auth/link/email` (development only) and Google (below) convert a guest in place (same id, `isAnonymous` becomes false). The conversion is a single guarded update (`convertGuest` in `src/lib/identity.js`), so concurrent link attempts cannot both win.
+**Linking.** `POST /auth/link/email` (development only), Google (below) and [native Google and Apple sign-in](#native-google-and-apple-sign-in) convert a guest in place (same id, `isAnonymous` becomes false). The conversion is a single guarded update (`convertGuest` in `src/lib/identity.js`), so concurrent link attempts cannot both win.
 
 ### Starting credits
 
 Every account starts with `ACCOUNT_STARTING_CREDITS` (`src/config/auth.js`, env `ACCOUNT_STARTING_CREDITS`, default `500`); a guest starts with `0`.
-- A new email account (`POST /auth/register`, development only) and a new Google player have the credits from creation, set in the insert itself (the Better Auth `user.create.before` hook in `src/lib/auth.js` for Google).
-- A guest receives them once when it links an account, Google or (in development) `POST /auth/link/email`. The credit increment is part of the same guarded `UPDATE` that sets `isAnonymous = false` (`convertGuest`), so it commits or fails with the conversion: a retry, a double click or a concurrent link finds the player already converted and grants nothing, and a rejected link (a taken email, say) grants nothing. Credits the guest already holds are kept and the grant is added to them.
+- A new email account (`POST /auth/register`, development only) and a new Google or Apple player have the credits from creation, set in the insert itself (the Better Auth `user.create.before` hook in `src/lib/auth.js` for Google and Apple).
+- A guest receives them once when it links an account, Google, Apple or (in development) `POST /auth/link/email`. The credit increment is part of the same guarded `UPDATE` that sets `isAnonymous = false` (`convertGuest`), so it commits or fails with the conversion: a retry, a double click or a concurrent link finds the player already converted and grants nothing, and a rejected link (a taken email, say) grants nothing. Credits the guest already holds are kept and the grant is added to them.
 - The grant is recorded in `Player.accountCreditsGrantedAt` (null for a guest that has not linked, and for dev-login pilots), the counterpart of `devCreditsGrantedAt`. Dev login is unchanged: it grants only `DEV_STARTING_CREDITS`, never the account credits.
 - Existing accounts are not backfilled; only accounts created, and guests linked, from this change on are granted.
 
@@ -1389,38 +1401,50 @@ Every token issued or reissued, a cargo lease's included, carries these with the
 
 ### Session response
 
-`POST /auth/guest`, `POST /auth/login`, `POST /auth/refresh` and `POST /auth/google/exchange` all return `{ token, refreshToken, expiresIn, gateway_ws_url, player: { id, callsign, anonymous, spawn_point }, onboarding }` (plus `created` for guest and Google; `onboarding` is what `GET /game/onboarding` answers):
+`POST /auth/guest`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/google/exchange` and the [native sign-ins](#native-google-and-apple-sign-in) all return `{ token, refreshToken, expiresIn, gateway_ws_url, player: { id, callsign, anonymous, spawn_point }, onboarding }` (plus `created` for guest, Google and Apple; `onboarding` is what `GET /game/onboarding` answers):
 
-- **Home harbor and spawn point.** A player created without a `SpaceHarbor` (a guest or a Google player) is given one the first time a session is issued (`ensureHarbor` in `src/lib/harbor.js`). The token's `home_h3` claim is the harbor's cell, and `spawn_point` (`{ latitude, longitude, h3_index }`, the shape dev login returns) is the harbor.
-  - **From the browser's location.** `POST /auth/guest` and `POST /auth/google/exchange` take optional `latitude` and `longitude` (numbers, WGS84 degrees; latitude -90 to 90, longitude -180 to 180), which the client gets from the browser's geolocation. When both are usable, the new harbor is placed in the resolution 8 H3 cell (about 0.7 km², `HARBOR_H3_RESOLUTION` in `src/config/harbor.js`) that holds them, at the **center of that cell**: the stored `latitude`, `longitude` and `h3Index` all describe the cell, and the reported coordinates themselves are never stored, so the harbor does not reveal the player's precise position.
+- **Home harbor and spawn point.** A player created without a `SpaceHarbor` (a guest, or a Google or Apple player) is given one the first time a session is issued (`ensureHarbor` in `src/lib/harbor.js`). The token's `home_h3` claim is the harbor's cell, and `spawn_point` (`{ latitude, longitude, h3_index }`, the shape dev login returns) is the harbor.
+  - **From the browser's location.** `POST /auth/guest`, `POST /auth/google/exchange` and the native sign-ins take optional `latitude` and `longitude` (numbers, WGS84 degrees; latitude -90 to 90, longitude -180 to 180), which the client gets from the browser's or device's geolocation. When both are usable, the new harbor is placed in the resolution 8 H3 cell (about 0.7 km², `HARBOR_H3_RESOLUTION` in `src/config/harbor.js`) that holds them, at the **center of that cell**: the stored `latitude`, `longitude` and `h3Index` all describe the cell, and the reported coordinates themselves are never stored, so the harbor does not reveal the player's precise position.
   - **Default.** When they are missing, not numbers (a numeric string such as `"37.7"` included), not finite or out of range, the request is not refused: the new harbor is the default dev login also uses, latitude `37.7749`, longitude `-122.4194`, H3 cell `8828308281fffff` (San Francisco, `DEFAULT_HARBOR` in `src/config/harbor.js`).
-  - **Never moved.** The location only places a harbor the player does not have yet. Players that already have one, whether registered with one, given one by an earlier sign-in or created earlier, keep it unchanged whatever a later sign-in reports; a guest created before harbors existed gets one (from the location, else the default) on its next sign-in, and on its next refresh the default. Linking an email or Google account keeps the guest's harbor. Concurrent first sign-ins create exactly one harbor (an `ON CONFLICT DO NOTHING` insert), and every one of them returns it.
+  - **Never moved.** The location only places a harbor the player does not have yet. Players that already have one, whether registered with one, given one by an earlier sign-in or created earlier, keep it unchanged whatever a later sign-in reports; a guest created before harbors existed gets one (from the location, else the default) on its next sign-in, and on its next refresh the default. Linking an email, Google or Apple account keeps the guest's harbor. Concurrent first sign-ins create exactly one harbor (an `ON CONFLICT DO NOTHING` insert), and every one of them returns it.
   - **Spawn faction standing.** The sign-in that creates the harbor asks the engine which faction controls the harbor's cell and each of its ring-1 neighbors (`GET /internal/v1/territory/{h3_cell}` on the engine's private listener at `RTSE_INTERNAL_URL`, with the `X-Eotha-Workload-Credential` header set to `INTERNAL_RTSE_OUTBOUND_CREDENTIAL`, or `INTERNAL_RTSE_CREDENTIAL` when that is unset; protobuf `eotha.internal.v1.TerritoryLookupResponse`, `src/lib/territory.js`). When a faction controls the cell, the player starts at `+35` with it. When none does, each faction starts at `+5` for every neighboring cell it controls: two `gamma` neighbors and one `alpha` neighbor give `gamma +10` and `alpha +5` (`spawnStandingGains` in `src/config/factions.js`). The standing is written once, through the usual bounds and caps, ledgered as `SPAWN_TERRITORY`, and is already in the first token's `factions` claim. Only the call whose insert created the harbor grants it, so concurrent first sign-ins grant it once; a harbor that already exists (a later sign-in, a registered or dev-login pilot) never does. When `RTSE_INTERNAL_URL` or the credential is unset, or the engine does not answer `200` within 2 seconds, the harbor is created with no standing and the sign-in succeeds; it is not retried later.
 - **`gateway_ws_url`.** The engine WebSocket address, from the same configuration as dev login (`GATEWAY_WS_URL`, else the local default; see [Gateway address](#gateway-address)), never from the request.
-- **Starting credits are unchanged.** Only dev login grants `DEV_STARTING_CREDITS`; new guests and Google players still start with `0` credits.
+- **Starting credits.** See [Starting credits](#starting-credits).
 - Dev login is unchanged. `POST /auth/link/email` still returns only a fresh token (no `gateway_ws_url`).
 
 ### Running the demo with `NODE_ENV=production`
 
-`NODE_ENV=production` (also the default when unset) switches off exactly four things: `GET /auth/dev-login`, `POST /ship/dev/passengers`, `POST /auth/register` and `POST /auth/link/email` (`404`). Also in production, [device attestation](#device-attestation) refuses guest and password sign-in until a verifier is registered, which a browser demo cannot satisfy. For the demo set **`ALLOW_UNATTESTED_SIGNIN=true`**: it lets `POST /auth/guest` and `POST /auth/login` run with no verifier registered, exactly as development does (a registered verifier is still enforced; with none registered, startup logs a warning). It is off by default. It does not turn registration or email linking on. A demo that offers only guest and Google sign-in sets `ALLOW_UNATTESTED_PASSWORD_SIGNIN=false`, which refuses `/auth/login`, and should refuse `/auth/register` and `/auth/link/email` there too as a second line.
+`NODE_ENV=production` (also the default when unset) switches off exactly four things: `GET /auth/dev-login`, `POST /ship/dev/passengers`, `POST /auth/register` and `POST /auth/link/email` (`404`). Also in production, [device attestation](#device-attestation) refuses sign-in until a verifier is registered, which a browser demo cannot satisfy. For the demo set **`ALLOW_UNATTESTED_SIGNIN=true`**: it lets the attested sign-ins run with no verifier registered, exactly as development does (a registered verifier is still enforced; with none registered, startup logs a warning). It is off by default. It does not turn registration or email linking on. A demo that offers only guest and Google sign-in sets `ALLOW_UNATTESTED_PASSWORD_SIGNIN=false`, which refuses `/auth/login`, and should refuse `/auth/register` and `/auth/link/email` there too as a second line.
 
-Guests and Google players get a home harbor, a spawn point and the gateway address just as dev login pilots do (see [Session response](#session-response)). What a production guest or Google player still hits:
+Guests and Google or Apple players get a home harbor, a spawn point and the gateway address just as dev login pilots do (see [Session response](#session-response)). What a production guest, Google or Apple player still hits:
 
-- **Starting credits.** A new Google player starts with `ACCOUNT_STARTING_CREDITS` (500); a guest starts with `0` and receives them when it links an account. `DEV_STARTING_CREDITS` is granted only by dev login. See [Starting credits](#starting-credits).
-- **Guest limits** (apply in every environment): guests cannot upgrade the `HULL` (`403 guest_hull_locked`) or buy a `LANDER` (`403 lander_restricted_guest_or_t1`); linking Google (or, in development, an email) lifts both, keeping the same player. Every upgrade also needs a docked receipt from the engine.
+- **Starting credits.** A new Google or Apple player starts with `ACCOUNT_STARTING_CREDITS` (500); a guest starts with `0` and receives them when it links an account. `DEV_STARTING_CREDITS` is granted only by dev login. See [Starting credits](#starting-credits).
+- **Guest limits** (apply in every environment): guests cannot upgrade the `HULL` (`403 guest_hull_locked`) or buy a `LANDER` (`403 lander_restricted_guest_or_t1`); linking Google or Apple (or, in development, an email) lifts both, keeping the same player. Every upgrade also needs a docked receipt from the engine.
 - **Dev client conveniences** (callsign choice, the 24-hour dev token without refresh) exist only for dev login.
 
 ### Guest hull lock
 
-Guests cannot upgrade the `HULL` component: `POST /ship/upgrade` refuses it with `403` and `{ "code": "guest_hull_locked" }`; nothing is charged or changed. Other components upgrade as usual. Whether a player is a guest is read server-side from the identity record (`Player.isAnonymous`) on every request, never from the token or the request body, and the access-token claims are unchanged, so the RTSE sees exactly what it did before. Linking an account (Google today, email in development, Apple later) keeps the same player id and lifts the lock immediately, even for tokens issued while the player was still a guest.
+Guests cannot upgrade the `HULL` component: `POST /ship/upgrade` refuses it with `403` and `{ "code": "guest_hull_locked" }`; nothing is charged or changed. Other components upgrade as usual. Whether a player is a guest is read server-side from the identity record (`Player.isAnonymous`) on every request, never from the token or the request body, and the access-token claims are unchanged, so the RTSE sees exactly what it did before. Linking an account (Google or Apple, or email in development) keeps the same player id and lifts the lock immediately, even for tokens issued while the player was still a guest.
 
 ### Device attestation
 
-> **Production sign-in is unavailable until a verifier is registered.** Outside `NODE_ENV=development`, `POST /auth/guest` and `POST /auth/login` (including existing email/password players) are refused with `503 attestation_unavailable` unless [Play Integrity](#play-integrity) is configured or unattested sign-in is allowed.
+> **Production sign-in is unavailable until a verifier is registered.** Outside `NODE_ENV=development`, `POST /auth/guest`, `POST /auth/login` (including existing email/password players) and the native Google and Apple sign-ins are refused with `503 attestation_unavailable` unless a verifier is configured ([Play Integrity](#play-integrity), [App Attest](#app-attest)) or unattested sign-in is allowed.
 
-`POST /auth/guest`, `POST /auth/login` and `POST /auth/register` (development only) are guarded by `fastify.requireAttestation`. It is strict: when verification fails, or when no verifier is configured outside `NODE_ENV=development`, the request is refused (`403 attestation_failed` / `attestation_required`, or `503 attestation_unavailable` when unconfigured). There is no restricted-token fallback. With no verifier registered, the check is skipped in development, so local flows work, and for a kind of sign-in that is allowed unattested: `ALLOW_UNATTESTED_SIGNIN=true` allows both kinds, while `ALLOW_UNATTESTED_GUEST_SIGNIN` (`/auth/guest`) and `ALLOW_UNATTESTED_PASSWORD_SIGNIN` (`/auth/login`, `/auth/register`) replace it for their own kind when set. A registered verifier applies to every one of these sign-ins, whatever the switches say.
+`POST /auth/guest`, `POST /auth/login`, `POST /auth/register` (development only), `POST /auth/google/native` and `POST /auth/apple/native` are guarded by `fastify.requireAttestation`. It is strict: when verification fails, or when no verifier is configured outside `NODE_ENV=development`, the request is refused (`403` with `attestation_required`, `attestation_platform_unsupported`, `attestation_failed`, `attestation_challenge_invalid` or `attestation_key_unknown`, in both `error` and `code`; `503 attestation_unavailable` when unconfigured). There is no restricted-token fallback. With no verifier registered, the check is skipped in development, so local flows work, and for a kind of sign-in that is allowed unattested: `ALLOW_UNATTESTED_SIGNIN=true` allows every kind, while `ALLOW_UNATTESTED_GUEST_SIGNIN` (`/auth/guest`) and `ALLOW_UNATTESTED_PASSWORD_SIGNIN` (`/auth/login`, `/auth/register`) replace it for their own kind when set. A registered verifier applies to every one of these sign-ins, whatever the switches say: **configuring any verifier shuts out every client that cannot attest, browsers included** (the browser Sign in with Google is not attested and keeps working).
 
-Verifiers implement `{ platform, verify({ token, deviceId }) => { ok } }` (`src/lib/attestation/index.js`) and are registered with `fastify.attestation.register(...)` or the plugin's `verifiers` option. `createPlayIntegrityVerifier` implements the Play Integrity verdict policy (package name, `PLAY_RECOGNIZED`, `MEETS_DEVICE_INTEGRITY`, freshness, nonce = base64url SHA-256 of the device id); the Google call that decodes the token is injected as `decode`. **No verifier is registered by default.** App Attest / DeviceCheck verifiers are not written yet.
+Verifiers implement `{ platform, verify(evidence) => { ok, code? } }` (`src/lib/attestation/index.js`) and are registered with `fastify.attestation.register(...)` or the plugin's `verifiers` option. **No verifier is registered by default.**
+
+#### Challenges
+
+`POST /auth/attestation/challenge` `{ deviceId }` answers `{ challenge, expiresIn }`: 32 random bytes as base64url, issued to that device id, valid for five minutes and **consumed once**. Only hashes are stored (`AttestationChallenge`, shared by every replica). Each use needs a challenge of its own:
+
+| Use | How the app binds to the challenge |
+|---|---|
+| Play Integrity | it is the integrity request's `nonce`, as received |
+| App Attest (registration and each sign-in) | SHA-256 of the string's UTF-8 bytes is the `clientDataHash` |
+| Native Google or Apple sign-in | it is the ID token's `nonce` claim (Apple: or its SHA-256 in hex) |
+
+A request that needs both (a native sign-in on an attested service) fetches two.
 
 #### Play Integrity
 
@@ -1431,7 +1455,29 @@ Setting both of these registers the verifier at startup; the service refuses to 
 | `PLAY_INTEGRITY_PACKAGE_NAME` | The Android app's package name |
 | `PLAY_INTEGRITY_CREDENTIALS_FILE` | Path to the JSON key file of a service account in the Google Cloud project that the app's Play Console entry links, with the Play Integrity API enabled |
 
-The service calls `oauth2.googleapis.com` and `playintegrity.googleapis.com`. From then on a guest or password sign-in without a valid Play Integrity token is refused, which includes every browser client; Sign in with Google is not attested.
+The app sends `X-Attestation-Platform: play-integrity` and the integrity token in `X-Attestation-Token`. The policy: this package, `PLAY_RECOGNIZED`, `MEETS_DEVICE_INTEGRITY`, under two minutes old, and a nonce that is a live challenge of the request's `deviceId`. The service calls `oauth2.googleapis.com` and `playintegrity.googleapis.com`.
+
+The nonce was the SHA-256 of the device id until challenges replaced it; a token built that way is now refused. No client sent one (the dev client, the demo and the old Android client sign in unattested), so nothing that worked before stops working.
+
+#### App Attest
+
+| Variable | Value |
+|---|---|
+| `APP_ATTEST_APP_ID` | `<team id>.<bundle id>` of the iPhone app; set registers the verifier |
+| `APP_ATTEST_ENVIRONMENT` | `production` (default; TestFlight and App Store builds) or `development` (builds run from Xcode). A deployment accepts one; keys of the other are unknown to it |
+
+1. **Once per key.** The app calls `generateKey`, fetches a challenge, calls `attestKey` over its hash and sends `POST /auth/attestation/app-attest/keys` `{ deviceId, keyId, challenge, attestation }` (`201 { keyId }`; `403 attestation_challenge_invalid` or `attestation_failed`; `409 attestation_key_exists`; `503` when not configured). The service verifies what Apple's [validation guide](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server) lists (certificate chain to the pinned Apple App Attestation root, all in date; the nonce in the credential certificate; key id = SHA-256 of the public key; app id; environment; counter zero; credential id) and stores the key id, public key, counter and the hash of the device id (`AppAttestKey`).
+2. **Each sign-in.** A new challenge, `generateAssertion` over its hash, and the headers `X-Attestation-Platform: app-attest`, `X-Attestation-Token` (the assertion, base64), `X-Attestation-Key-Id` and `X-Attestation-Challenge`, with the `deviceId` the key was registered under. The signature, app id and a counter above the stored one are checked; the counter only rises.
+
+On `attestation_key_unknown` the app makes and registers a new key (it does not survive a reinstall, though the device id in the Keychain does). On `attestation_challenge_invalid` it fetches a new challenge.
+
+**What this assumes, and what it does not cover.**
+
+- Apple's root and the Secure Enclave are trusted. An accepted attestation means the key was made on a genuine Apple device by this app, and the key cannot leave it.
+- TLS protects the request. The assertion signs the challenge, not the request body, so it proves who is calling, not what they sent.
+- It says nothing about who holds the phone, or whether the running app was modified in memory on a compromised device. One genuine device can register many keys and so make many guests: Apple's fraud-risk metric (the attestation's receipt) is not fetched, and only the per-address rate limits bound this.
+- The validation category and bundle version in the authenticator data are not enforced, apart from refusing category 0 ("Invalid").
+- **Not tested against a real iPhone.** The attestation path is proved on Apple's published example (`tests/fixtures/apple/`). Apple publishes no assertion example, so assertions are proved only against a fake device built from the documentation (`tests/fake-iphone.js`). A first run on a phone must confirm both, the `development` environment first.
 
 ### Withdrawing a login
 
@@ -1441,15 +1487,27 @@ An access token names the login it belongs to in its `sid` claim. Every `POST`, 
 
 A penalty (a customs seizure, a fight, harvester wear and the others) raises the pilot's authority revision, and a token signed before it names the older one in `authority_revision`. With `REFUSE_STALE_TOKENS=true`, those same writes also refuse such a token, with `401 { "code": "token_stale" }`, dev-login tokens included. The client answers it by refreshing its token (dev login: signing in again) and repeating the request; a relayed claim the engine has already delivered is then answered as a repeat. It is **off by default**: turn it on only once every client does that, because the engine settles claims without handing the client a new token.
 
-### Linking Apple and native Google later
+### Native Google and Apple sign-in
 
-Browser Google sign-in exists (see [Sign in with Google](#sign-in-with-google)); Apple and the native Android Google ID-token flow do not. The wiring is in place:
+The apps sign in with the ID token of the platform's own sheet (Credential Manager or Google's SDK; Sign in with Apple), not through the browser:
 
-1. **Apple**: add `socialProviders: { apple: { clientId, clientSecret, appBundleIdentifier } }` to `createAuth` in `src/lib/auth.js` (credentials from env) and add an attested, authenticated route that calls `auth.api.linkSocialAccount` with the iOS `identityToken` for the calling player (`linkSocial`, not `signIn.social`, so the guest keeps its id; Better Auth's sign-in path would create a second user and delete the guest).
-2. **Native Google**: the same with the Android ID token against the already configured `socialProviders.google` (its client id must then accept that token's audience).
-3. **Play Games**: Google's general ID token does not carry the Play Games `playerId`, so it needs a small Better Auth plugin that exchanges the `serverAuthCode`, reads `playerId` from `games/v1/players/me` and records an `account` with `providerId: 'play-games'` for the calling guest (rejecting an identity already linked to another player; the `(providerId, accountId)` unique key backs this up).
+- `POST /auth/google/native` (with Google configured) and `POST /auth/apple/native` (with `APPLE_BUNDLE_ID` set), attested like guest sign-in. Body `{ idToken, nonce, deviceId, latitude?, longitude? }`, where `nonce` is a [challenge](#challenges) the app put in the sheet's request.
+- **Without an access token** it signs in the identity's player, creating one (with the starting credits) the first time, and answers the [session response](#session-response) with `created`.
+- **With a guest's access token** it links the identity to that guest, who keeps the player id; hull and lander limits lift and the starting credits are granted once. Repeating the link is accepted.
+- Refusals: `401 invalid_id_token` (signature, issuer, audience, age or nonce), `401 invalid_nonce` (not a live challenge of this device id), `409 already_linked` (the caller is not a guest), `409 identity_already_linked` (another player has the identity: sign in without a token to use it), `409 email_in_use` (a new identity whose email another player has: it signs in the way that player did; accounts are never joined by email).
 
-Whichever way the account row is created, the `databaseHooks.account.create.after` hook in `src/lib/auth.js` calls `linkExternalAccount`, which promotes the guest, lifting the hull lock. A returning player on a new device signs in with the provider identity instead of linking.
+| Variable | Value |
+|---|---|
+| `APPLE_BUNDLE_ID` | The iPhone app's bundle id, the audience of Apple's tokens; no Apple secret is needed |
+| `GOOGLE_NATIVE_CLIENT_IDS` | Further Google client ids (comma separated, the iOS client) accepted as audience beside `GOOGLE_CLIENT_ID`, which is what Android's Credential Manager is given as its server client id |
+
+The app must ask Apple for the email scope. An identity with no email gets a placeholder address. **Not tested with real Google or Apple tokens**: the tests sign tokens with their own key in place of the providers' published ones.
+
+Account deletion is not built. When it is, Apple also requires revoking the Sign in with Apple tokens, which needs an Apple key and the app's authorization code, neither of which these routes take.
+
+Play Games is not built: Google's general ID token does not carry the Play Games `playerId`, so it needs a small Better Auth plugin that exchanges the `serverAuthCode`, reads `playerId` from `games/v1/players/me` and records an `account` with `providerId: 'play-games'` for the calling guest.
+
+Whichever way the account row is created, the `databaseHooks.account.create.after` hook in `src/lib/auth.js` calls `linkExternalAccount`, which promotes the guest, lifting the hull lock.
 
 ### Engine claim key
 

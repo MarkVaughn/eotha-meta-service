@@ -50,7 +50,7 @@ export function safeReturnTo(value, origin) {
 }
 
 /** The value of a signed cookie as Better Auth reads it back: `value.base64(hmac-sha256)`, URL-encoded. */
-const signedCookieValue = (value, secret) =>
+export const signedCookieValue = (value, secret) =>
   encodeURIComponent(`${value}.${createHmac('sha256', secret).update(value).digest('base64')}`);
 
 const setCookiesOf = (response) => response.headers.getSetCookie();

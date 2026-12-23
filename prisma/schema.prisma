@@ -995,6 +995,33 @@ model Verification {
   @@map("auth_verification")
 }
 
+// A server-issued attestation challenge (src/lib/attestation/challenges.js), consumed by deleting it: `id` is the SHA-256
+// of the challenge.
+model AttestationChallenge {
+  id         String   @id
+  // SHA-256 of the device id it was issued to.
+  deviceHash String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+// An iPhone's App Attest key, registered once per install (src/lib/attestation/app-attest.js). It answers only for the
+// device id it was registered with, and `counter`, the highest one accepted, only rises.
+model AppAttestKey {
+  // The key identifier, base64: the SHA-256 of the public key.
+  keyId       String    @id
+  publicKey   Bytes // SPKI DER
+  counter     BigInt    @default(0)
+  deviceHash  String
+  environment String // production or development
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+
+  @@index([deviceHash])
+}
+
 // Binds an anonymous guest to the install that created it. Only a SHA-256 of the client-supplied
 // device id is stored; the id itself is the guest's credential.
 model GuestDevice {
