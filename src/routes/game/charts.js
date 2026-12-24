@@ -22,7 +22,9 @@ import {
 import { SECURITY } from '../../schemas/shared.js';
 
 const PLANET_CHART_PAYOUT = 500;
-const SYSTEM_CHART_PAYOUT = 2500;
+// A system chart pays a base plus a share for each planet the engine counted and signed into it.
+const SYSTEM_CHART_BASE_PAYOUT = 900;
+const SYSTEM_CHART_PAYOUT_PER_PLANET = 400;
 
 const uint = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const id = { type: 'string', minLength: 1, maxLength: 256 };
@@ -324,7 +326,8 @@ export default async function chartsRoutes(fastify) {
 
     const model = isPlanet ? prisma.planetChart : prisma.systemChart;
     const where = isPlanet ? { playerId, planetId } : { playerId, systemH3 };
-    const existing = await model.findFirst({ where, select: { id: true } });
+    // The planet count that prices a system chart is the stored chart's, never the request's.
+    const existing = await model.findFirst({ where, select: { id: true, ...(!isPlanet && { totalBodiesCharted: true }) } });
     if (!existing) return reply.code(404).send({ error: 'Chart not registered.' });
 
     // The pilot's lock serialises the sale with every other payout, and the crew aboard take their
@@ -335,7 +338,10 @@ export default async function chartsRoutes(fastify) {
       // Guarded on soldAt so a chart pays out at most once.
       const { count } = await txModel.updateMany({ where: { ...where, soldAt: null }, data: { soldAt: new Date() } });
       if (count !== 1) return null;
-      const rewardCredits = quirkCredits(isPlanet ? PLANET_CHART_PAYOUT : SYSTEM_CHART_PAYOUT, ship.traits, 'chartPayoutMult');
+      const basePayout = isPlanet
+        ? PLANET_CHART_PAYOUT
+        : SYSTEM_CHART_BASE_PAYOUT + SYSTEM_CHART_PAYOUT_PER_PLANET * existing.totalBodiesCharted;
+      const rewardCredits = quirkCredits(basePayout, ship.traits, 'chartPayoutMult');
       const payroll = await payrollCrewOf(tx, playerId, ship);
       const payout = deductCrewRevenueShare(payroll, ship.traits, rewardCredits, { deferred: deferCrewPay });
       const newBalance = await changeCredits(tx, playerId, payout.netCredits, {
