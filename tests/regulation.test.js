@@ -915,7 +915,7 @@ describe('POST /game/cargo/clear-export', () => {
     assert.equal(hold.lease_id, session.leaseId);
     assert.equal(hold.lots[0].customs_status, 'PERMITTED_UNDECLARED_EXPORT');
     assert.equal(await app.prisma.cargoLease.count({ where: { playerId: pilot.id } }), 1);
-    await setCredits(pilot, 46);
+    await setCredits(pilot, 55);
     assert.equal((await clearExport(pilot, receipt)).statusCode, 200);
     assert.equal(await creditsOf(pilot), 0);
   });
