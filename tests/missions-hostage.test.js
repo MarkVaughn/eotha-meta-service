@@ -151,6 +151,18 @@ describe('abandon morale', () => {
     assert.equal((await crewRow(resigned)).morale, 0);
   });
 
+  test('a free cancel costs no morale', async () => {
+    const pilot = await newPilot('Mistake');
+    const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: PERFECTIONIST });
+    const offer = research(pilot);
+    const active = await hold(pilot, offer);
+    await setMorale(crew, 75);
+    const res = await abandon(pilot, active.mission_id, receiptAtOrigin(pilot, offer));
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).crew_morale, undefined);
+    assert.equal((await crewRow(crew)).morale, 75);
+  });
+
   test('a hostage abandon and an abandon in port charge the same morale', async () => {
     const pilot = await newPilot('Hostager');
     const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: PERFECTIONIST });
@@ -203,6 +215,8 @@ describe('abandoning a passage away from its origin', () => {
 
     const home = passage(pilot, { required_berths: 1 });
     const held = await hold(pilot, home);
+    // Past the free cancel window, so the cancel at the origin costs what it usually does.
+    await app.prisma.playerMission.updateMany({ where: { playerId: pilot.id }, data: { acceptedAt: new Date(Date.now() - 3 * MIN) } });
     const res = await abandon(pilot, held.mission_id, receiptAtOrigin(pilot, home));
     assert.equal(json(res).outcome, 'MISSION_ABANDON_OUTCOME_CANCELLED');
     assert.equal(json(res).hostage, undefined);

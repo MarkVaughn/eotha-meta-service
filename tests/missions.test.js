@@ -164,17 +164,21 @@ const ABANDON_TABLE = {
 const CANCELLED = 'MISSION_ABANDON_OUTCOME_CANCELLED';
 const HOSTAGE = 'MISSION_ABANDON_OUTCOME_HOSTAGE';
 const terms = (outcome, reputationChange, cooldownMs) => ({ outcome, reputation_change: reputationChange, cooldown_ms: cooldownMs });
+// The free cancel stated for a mission just accepted, and for one with none to use.
+const freeUntil = (active) => ({ available: true, ends_at_ms: active.accepted_at_ms + 2 * MIN_MS });
+const NOT_FREE = { available: false, ends_at_ms: 0 };
 // The terms stated for a default two-passenger passage sponsored by `independent`.
-const passageTerms = (missionId) => ({
-  mission_id: missionId,
+const passageTerms = (active, freeCancel = freeUntil(active)) => ({
+  mission_id: active.mission_id,
   faction_id: 'independent',
   at_origin: terms(CANCELLED, -2, 5 * MIN_MS),
-  away_from_origin: terms(HOSTAGE, 0, 0)
+  away_from_origin: terms(HOSTAGE, 0, 0),
+  free_cancel: freeCancel
 });
 const abandonTerms = (missions = []) => ({ ...ABANDON_TABLE, missions });
 const NO_MISSIONS = { missions: [], limits: LIMITS, abandon_terms: abandonTerms(), active: null, standings: {} };
 const heldBody = (active) =>
-  ({ missions: [active], limits: LIMITS, abandon_terms: abandonTerms([passageTerms(active.mission_id)]), active, standings: {} });
+  ({ missions: [active], limits: LIMITS, abandon_terms: abandonTerms([passageTerms(active)]), active, standings: {} });
 
 const activeMission = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).active;
 const activeIds = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).missions.map((m) => m.mission_id);
@@ -455,7 +459,7 @@ describe('engine-signed missions', () => {
       const again = await accept(pilot, signedOffer(pilot, { origin_station_id: offer.origin_station_id }));
       assert.equal(again.statusCode, 409);
       assert.equal(json(again).code, 'origin_on_cooldown');
-      assert.ok(json(again).remaining_ms > 9 * 60_000 && json(again).remaining_ms <= 10 * 60_000);
+      assert.ok(json(again).remaining_ms > 4 * 60_000 && json(again).remaining_ms <= 5 * 60_000);
 
       await acceptOk(pilot, signedOffer(pilot));
     });
@@ -1010,7 +1014,7 @@ describe('engine-signed missions', () => {
       assert.equal((await complete(pilot, signedClaim(pilot, active))).statusCode, 200);
       const after = await cooldown(pilot, offer.origin_station_id);
       assert.equal(after.active, true);
-      assert.ok(after.remaining_ms > 9 * 60_000 && after.remaining_ms <= 10 * 60_000);
+      assert.ok(after.remaining_ms > 4 * 60_000 && after.remaining_ms <= 5 * 60_000);
       assert.ok(Math.abs(after.available_at_ms - (Date.now() + after.remaining_ms)) < 5_000);
 
       assert.equal((await cooldown(pilot, randomUUID())).active, false);
@@ -1602,14 +1606,16 @@ describe('engine-signed missions', () => {
       test(`abandoning a ${type} signed for '${factionId}' costs no standing but still cools the origin down`, async () => {
         const pilot = await armedPilot();
         const offer = unsponsored(pilot, type, factionId);
-        await acceptOk(pilot, offer);
+        // Past the free cancel window, so the abandon at the origin costs what it usually does.
+        await acceptedAgo(pilot, await acceptOk(pilot, offer), 3 * 60_000);
         // Stated beforehand as it is then applied: no faction to charge, the type's cooldown at the origin.
         const cooldownMs = ABANDON_TABLE.by_type[type].cooldown_ms;
         assert.deepEqual(json(await call(pilot, 'GET', '/game/missions/active')).abandon_terms.missions, [{
           mission_id: offer.mission_id,
           faction_id: null,
           at_origin: terms(CANCELLED, 0, cooldownMs),
-          away_from_origin: type === 'MISSION_TYPE_PASSAGE' ? terms(CANCELLED, 0, 0) : terms(CANCELLED, 0, cooldownMs)
+          away_from_origin: type === 'MISSION_TYPE_PASSAGE' ? terms(CANCELLED, 0, 0) : terms(CANCELLED, 0, cooldownMs),
+          free_cancel: NOT_FREE
         }]);
         const res = await abandonAtOrigin(pilot, offer);
         assert.equal(res.statusCode, 200, res.body);
@@ -1692,6 +1698,7 @@ describe('engine-signed missions', () => {
       const offer = signedOffer(pilot);
       const active = await acceptOk(pilot, offer);
       assert.equal(await aboard(pilot), 2);
+      await acceptedAgo(pilot, active, 3 * MIN); // past the free cancel window
 
       const res = await abandonAt(pilot, active.mission_id, receiptAtOrigin(pilot, offer));
       assert.equal(res.statusCode, 200, res.body);
@@ -1743,16 +1750,17 @@ describe('engine-signed missions', () => {
       const pilot = await newPilot();
       const passageOffer = signedOffer(pilot);
       const researchOffer = research(pilot, { faction_id: 'alpha' });
-      const passage = await acceptOk(pilot, passageOffer);
+      const passage = await acceptedAgo(pilot, await acceptOk(pilot, passageOffer), 3 * MIN); // past the free cancel window
       const survey = await acceptOk(pilot, researchOffer);
       const { abandon_terms: stated } = json(await call(pilot, 'GET', '/game/missions/active'));
       assert.deepEqual(stated, abandonTerms([
-        passageTerms(passage.mission_id),
+        passageTerms(passage, NOT_FREE),
         {
           mission_id: survey.mission_id,
           faction_id: 'alpha',
           at_origin: terms(CANCELLED, -8, 15 * MIN),
-          away_from_origin: terms(CANCELLED, -8, 15 * MIN)
+          away_from_origin: terms(CANCELLED, -8, 15 * MIN),
+          free_cancel: freeUntil(survey)
         }
       ]));
 
@@ -1782,7 +1790,7 @@ describe('engine-signed missions', () => {
       const offer = signedOffer(pilot);
       const active = await acceptOk(pilot, offer);
       const [stated] = json(await call(pilot, 'GET', '/game/missions/active')).abandon_terms.missions;
-      assert.deepEqual(stated, passageTerms(active.mission_id));
+      assert.deepEqual(stated, passageTerms(active));
       const res = await abandonAt(pilot, active.mission_id, dockedReceipt(pilot));
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(json(res).outcome, stated.away_from_origin.outcome);
@@ -1797,7 +1805,8 @@ describe('engine-signed missions', () => {
         mission_id: active.mission_id,
         faction_id: 'independent',
         at_origin: terms(CANCELLED, -2, 5 * MIN),
-        away_from_origin: terms(CANCELLED, 0, 0)
+        away_from_origin: terms(CANCELLED, 0, 0),
+        free_cancel: freeUntil(active)
       }]);
       const res = await abandon(pilot, active.mission_id);
       assert.equal(res.statusCode, 200, res.body);
@@ -1866,21 +1875,124 @@ describe('engine-signed missions', () => {
       const passage = signedOffer(pilot);
       const survey = research(pilot, { origin_station_id: passage.origin_station_id, origin_system_h3: passage.origin_system_h3 });
       const held = await acceptOk(pilot, passage);
-      const done = await acceptOk(pilot, survey);
-      assert.equal((await complete(pilot, signedClaim(pilot, done))).statusCode, 200); // 10 minutes
+      const dropped = await acceptOk(pilot, survey);
+      assert.equal((await abandon(pilot, dropped.mission_id)).statusCode, 200); // 15 minutes
+      await acceptedAgo(pilot, held, 3 * MIN);
       assert.equal((await abandonAt(pilot, held.mission_id, receiptAtOrigin(pilot, passage))).statusCode, 200); // 5 minutes
       const wait = await cooldown(pilot, passage.origin_station_id);
-      assert.ok(wait.remaining_ms > 9 * MIN, JSON.stringify(wait));
+      assert.ok(wait.remaining_ms > 14 * MIN, JSON.stringify(wait));
     });
 
-    test('a cooldown stored before abandons had their own still runs 10 minutes from completion', async () => {
+    test('a cooldown stored before abandons had their own still runs 5 minutes from completion', async () => {
       const pilot = await newPilot();
       const stationId = randomUUID();
       await app.prisma.missionCooldown.create({
-        data: { playerId: pilot.id, originStationId: stationId, completedAt: new Date(Date.now() - 4 * MIN) }
+        data: { playerId: pilot.id, originStationId: stationId, completedAt: new Date(Date.now() - 2 * MIN) }
       });
       const wait = await cooldown(pilot, stationId);
-      assert.ok(wait.remaining_ms > 5 * MIN && wait.remaining_ms <= 6 * MIN, JSON.stringify(wait));
+      assert.ok(wait.remaining_ms > 2 * MIN && wait.remaining_ms <= 3 * MIN, JSON.stringify(wait));
+    });
+
+    // Research offers from one station, so several can be held there at once.
+    const sameStation = (pilot) => {
+      const origin = research(pilot);
+      return () => research(pilot, { origin_station_id: origin.origin_station_id, origin_system_h3: origin.origin_system_h3 });
+    };
+    const freeCancels = async (pilot) =>
+      json(await call(pilot, 'GET', '/game/missions/active')).abandon_terms.missions.map((m) => m.free_cancel);
+    const cancelAtOrigin = (pilot, offer) => abandonAt(pilot, offer.mission_id, receiptAtOrigin(pilot, offer));
+
+    test('a cancel at the origin within 2 minutes of accepting is free', async () => {
+      const pilot = await newPilot();
+      const passage = signedOffer(pilot);
+      const held = await acceptedAgo(pilot, await acceptOk(pilot, passage), 2 * MIN - 5_000);
+      assert.deepEqual(await freeCancels(pilot), [freeUntil(held)]);
+
+      const res = await cancelAtOrigin(pilot, passage);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).outcome, CANCELLED);
+      assert.equal(json(res).reputation_change, 0);
+      assert.deepEqual(json(res).standings, {});
+      assert.equal(tokenAboard(res), 0);
+      assert.equal(await aboard(pilot), 0);
+      assert.equal(await app.prisma.reputationLedger.count({ where: { playerId: pilot.id } }), 0);
+      assert.equal((await cooldown(pilot, passage.origin_station_id)).active, false);
+      const [row] = await abandonRows(pilot);
+      assert.deepEqual([row.reason, row.reputationLoss], ['free_cancel', 0]);
+      // The mission itself is still gone for good.
+      assert.equal(json(await accept(pilot, passage)).code, 'mission_abandoned');
+    });
+
+    test('2 minutes and 1 second after accepting, a cancel at the origin costs the usual terms', async () => {
+      const pilot = await newPilot();
+      const offer = research(pilot);
+      await acceptedAgo(pilot, await acceptOk(pilot, offer), 2 * MIN + 1_000);
+      assert.deepEqual(await freeCancels(pilot), [NOT_FREE]);
+
+      const res = await cancelAtOrigin(pilot, offer);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).reputation_change, -8);
+      assert.equal((await cooldown(pilot, offer.origin_station_id)).active, true);
+      assert.equal((await abandonRows(pilot))[0].reason, 'in_port_origin');
+    });
+
+    test('in flight or at another dock is never free, and a paid cancel does not use up the free one', async () => {
+      const pilot = await newPilot();
+      const next = sameStation(pilot);
+      const [flying, elsewhere, home] = [next(), next(), next()];
+      for (const offer of [flying, elsewhere, home]) await acceptOk(pilot, offer);
+
+      assert.equal(json(await abandon(pilot, flying.mission_id)).reputation_change, -8);
+      assert.equal(json(await abandonAt(pilot, elsewhere.mission_id, dockedReceipt(pilot))).reputation_change, -8);
+      const res = await cancelAtOrigin(pilot, home);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).reputation_change, 0);
+      // The free cancel leaves the cooldown the paid ones started running.
+      const wait = await cooldown(pilot, home.origin_station_id);
+      assert.ok(wait.remaining_ms > 14 * MIN, JSON.stringify(wait));
+    });
+
+    test('a station gives one free cancel in 30 minutes, and each station its own', async () => {
+      const pilot = await newPilot();
+      const next = sameStation(pilot);
+      const [first, second] = [next(), next()];
+      const other = research(pilot);
+      await acceptOk(pilot, first);
+      const heldSecond = await acceptOk(pilot, second);
+      const heldOther = await acceptOk(pilot, other);
+
+      assert.equal(json(await cancelAtOrigin(pilot, first)).reputation_change, 0);
+      assert.deepEqual(await freeCancels(pilot), [NOT_FREE, freeUntil(heldOther)]);
+      const paid = await cancelAtOrigin(pilot, second);
+      assert.equal(paid.statusCode, 200, paid.body);
+      assert.equal(json(paid).reputation_change, -8);
+      assert.equal((await cooldown(pilot, heldSecond.offer.origin_station_id)).active, true);
+      assert.equal(json(await cancelAtOrigin(pilot, other)).reputation_change, 0);
+
+      // 30 minutes after the station's free cancel, it has another.
+      await app.prisma.abandonedMission.updateMany({
+        where: { playerId: pilot.id, missionId: first.mission_id },
+        data: { abandonedAt: new Date(Date.now() - 30 * MIN - 1_000) }
+      });
+      await app.prisma.missionCooldown.deleteMany({ where: { playerId: pilot.id } });
+      const third = next();
+      await acceptOk(pilot, third);
+      assert.equal(json(await cancelAtOrigin(pilot, third)).reputation_change, 0);
+    });
+
+    test('of two concurrent cancels at a station, one is free', async () => {
+      for (let i = 0; i < 3; i += 1) {
+        const pilot = await newPilot();
+        const next = sameStation(pilot);
+        const offers = [next(), next()];
+        for (const offer of offers) await acceptOk(pilot, offer);
+
+        const results = await Promise.all(offers.map((offer) => cancelAtOrigin(pilot, offer)));
+        assert.deepEqual(results.map((r) => r.statusCode), [200, 200]);
+        assert.deepEqual(results.map((r) => json(r).reputation_change).sort(), [-8, 0]);
+        assert.deepEqual((await abandonRows(pilot)).map((row) => row.reason).sort(), ['free_cancel', 'in_port_origin']);
+        assert.deepEqual(await standings(pilot), { independent: -8 });
+      }
     });
 
     test('the standing floor is -1000', async () => {
@@ -1979,6 +2091,7 @@ describe('engine-signed missions', () => {
       const offer = survey(pilot, { origin_station_id: randomUUID() });
       const docked = await acceptOk(pilot, offer);
       assert.equal(await aboard(pilot), 1);
+      await acceptedAgo(pilot, docked, 3 * 60_000); // past the free cancel window
       const inPort = await call(pilot, 'POST', '/game/missions/abandon', {
         missionId: docked.mission_id,
         dockedReceipt: receiptAtOrigin(pilot, offer)

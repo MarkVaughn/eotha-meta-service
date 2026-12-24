@@ -96,8 +96,15 @@ const abandonTerms = object({
     mission_id: string,
     faction_id: nullable({ type: 'string' }),
     at_origin: termsOutcome,
-    away_from_origin: termsOutcome
-  }, { required: ['mission_id', 'faction_id', 'at_origin', 'away_from_origin'] }))
+    away_from_origin: termsOutcome,
+    free_cancel: object({
+      available: boolean,
+      ends_at_ms: { type: 'integer', description: 'Unix time in milliseconds; 0 when no free cancel is available.' }
+    }, {
+      required: ['available', 'ends_at_ms'],
+      description: 'Whether an abandon docked at the origin costs nothing, and until when.'
+    })
+  }, { required: ['mission_id', 'faction_id', 'at_origin', 'away_from_origin', 'free_cancel'] }))
 }, {
   required: ['by_type', 'passage_away_from_origin', 'hostage_penalty', 'missions'],
   description: 'What abandoning costs, in general and for each mission held.'

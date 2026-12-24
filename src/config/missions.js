@@ -1,7 +1,7 @@
 // Player rules for missions. The offers themselves (which docks offer work, destinations, payout,
 // time limit, berths, expiry) are the engine's: it signs every offer with its claim key
 // (`src/lib/mission-offer.js`), and this service keeps no copy of the world to derive them from.
-export const MISSION_COOLDOWN_MS = 10 * 60 * 1000; // per (player, origin station) after completion
+export const MISSION_COOLDOWN_MS = 5 * 60 * 1000; // per (player, origin station) after completion
 export const MAX_REWARD_CREDITS = 2_147_483_647; // Player.credits is a 32-bit Int
 
 // How far ahead of this process's clock the engine may have signed an offer (clock skew).
@@ -83,6 +83,12 @@ export const ABANDON_TERMS = Object.freeze({
   MISSION_TYPE_CONVOY_ESCORT: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
   MISSION_TYPE_RESCUE_PASSAGE: Object.freeze({ reputation: 0, cooldownMs: 0 })
 });
+
+// The free cancel, for a mistake: abandoned while docked at its origin no later than FREE_CANCEL_WINDOW_MS after it was
+// accepted, a mission costs nothing (no standing, cooldown or crew morale). A pilot gets one per origin station in any
+// FREE_CANCEL_INTERVAL_MS, so accepting and cancelling cannot churn a dock's board.
+export const FREE_CANCEL_WINDOW_MS = 2 * 60 * 1000;
+export const FREE_CANCEL_INTERVAL_MS = 30 * 60 * 1000;
 
 // The hostage state of a passage abandoned away from its origin. The pilot disembarks the passengers
 // while docked, and loses the faction's reputation: a base penalty by where they are dropped (the
