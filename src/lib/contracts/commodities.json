@@ -1,16 +1,16 @@
 {
-  "FERRITE": { "base_price": 10, "extraction_speed": 1.0, "category": "MINED_ORE" },
-  "TITANIUM": { "base_price": 25, "extraction_speed": 0.7, "category": "MINED_ORE" },
-  "IRON": { "base_price": 15, "extraction_speed": 1.0, "category": "METEOROID_ORE" },
+  "FERRITE": { "base_price": 20, "extraction_speed": 1.0, "category": "MINED_ORE" },
+  "TITANIUM": { "base_price": 30, "extraction_speed": 0.7, "category": "MINED_ORE" },
+  "IRON": { "base_price": 25, "extraction_speed": 1.0, "category": "METEOROID_ORE" },
   "NICKEL": { "base_price": 60, "extraction_speed": 0.6, "category": "METEOROID_ORE" },
   "WATER": { "base_price": 5, "extraction_speed": 1.2, "category": "COMET_VOLATILE" },
   "LIQUID_OXYGEN": { "base_price": 110, "extraction_speed": 0.9, "category": "COMET_VOLATILE" },
   "LIQUID_HYDROGEN": { "base_price": 140, "extraction_speed": 0.8, "category": "COMET_VOLATILE" },
   "TRADE_GOODS": { "base_price": 150, "category": "TRADE_GOOD" },
-  "REGOLITH_IRON": { "base_price": 4, "extraction_speed": 0.9, "category": "MOON_REGOLITH" },
-  "REGOLITH_ALUMINUM": { "base_price": 4, "extraction_speed": 0.8, "category": "MOON_REGOLITH" },
-  "REGOLITH_TITANIUM": { "base_price": 6, "extraction_speed": 0.6, "category": "MOON_REGOLITH" },
-  "REGOLITH_SILICON": { "base_price": 3, "extraction_speed": 0.9, "category": "MOON_REGOLITH" },
-  "ALUMINUM": { "base_price": 18, "category": "REFINED_METAL" },
-  "SILICON": { "base_price": 14, "category": "REFINED_METAL" }
+  "REGOLITH_IRON": { "base_price": 7, "extraction_speed": 0.9, "category": "MOON_REGOLITH" },
+  "REGOLITH_ALUMINUM": { "base_price": 7, "extraction_speed": 0.8, "category": "MOON_REGOLITH" },
+  "REGOLITH_TITANIUM": { "base_price": 10, "extraction_speed": 0.6, "category": "MOON_REGOLITH" },
+  "REGOLITH_SILICON": { "base_price": 5, "extraction_speed": 0.9, "category": "MOON_REGOLITH" },
+  "ALUMINUM": { "base_price": 24, "category": "REFINED_METAL" },
+  "SILICON": { "base_price": 18, "category": "REFINED_METAL" }
 }

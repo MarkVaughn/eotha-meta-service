@@ -30,6 +30,27 @@ describe('commodity base prices', () => {
     assert.equal(basePriceOf('UNLISTED_ORE'), DEFAULT_ORE_BASE_PRICE);
   });
 
+  test('pay the basic ores at their raised prices', () => {
+    const raised = {
+      FERRITE: 20, TITANIUM: 30, IRON: 25, REGOLITH_IRON: 7, REGOLITH_ALUMINUM: 7, REGOLITH_TITANIUM: 10,
+      REGOLITH_SILICON: 5, ALUMINUM: 24, SILICON: 18
+    };
+    for (const [type, price] of Object.entries(raised)) assert.equal(basePriceOf(type), price, type);
+  });
+
+  // The engine pays a cargo (gather) contract GATHER_CREDITS_PER_M3 = 100 cr per m3 of titanium, on top of its base
+  // and route pay; a typical lot is grade 4 at 75 % purity.
+  test('keep cargo contract pay at least twice the market price of titanium', () => {
+    const lots = [{
+      resource_type: 'TITANIUM', units_milli: 1_000_000, grade: 4, purity_bp: 7500,
+      origin_system_h3: '8828308281fffff', origin_faction_id: 'alpha', customs_status: 'DOMESTIC_OR_FREE'
+    }];
+    const { valueCredits } = planExportClearance(lots, {
+      systemH3: '8828308281fffff', factionId: 'alpha', standing: 0, activeColors: null
+    });
+    assert.ok(2 * valueCredits <= 100 * 1000, `${valueCredits} cr per 1000 m3`);
+  });
+
   test('value the meteoroid and comet commodities in the export toll', () => {
     const origin = { origin_system_h3: '8828308281fffff', origin_faction_id: 'alpha', customs_status: 'DOMESTIC_OR_FREE' };
     const options = { systemH3: '8828308281fffff', factionId: 'alpha', standing: 0, activeColors: null };

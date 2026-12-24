@@ -65,16 +65,33 @@ describe('cargo valuation', () => {
   ).valueCredits;
 
   test('mined resources follow the curve', () => {
-    // FERRITE is 10 cr: f is 0.5, 0.76758, 1.25389, 2.30548 and 2.5.
-    assert.deepEqual([5000, 7500, 9000, 9900, 10_000].map((bp) => value('FERRITE', bp)), [5000, 7676, 12_539, 23_055, 25_000]);
-    assert.equal(value('REGOLITH_IRON', 10_000), 10_000);
+    // FERRITE is 20 cr: f is 0.5, 0.76758, 1.25389, 2.30548 and 2.5.
+    assert.deepEqual([5000, 7500, 9000, 9900, 10_000].map((bp) => value('FERRITE', bp)), [10_000, 15_352, 25_078, 46_110, 50_000]);
+    assert.equal(value('REGOLITH_IRON', 10_000), 17_500);
     // Below 50 % the price is linear.
-    assert.equal(value('FERRITE', 4000), 4000);
+    assert.equal(value('FERRITE', 4000), 8000);
   });
 
   test('trade goods and away-team recoveries stay linear', () => {
     assert.equal(value('TRADE_GOODS', 9000), 135_000);
     assert.equal(value('PRECURSOR_ARTIFACT', 9000), 9000);
+  });
+});
+
+// 1000 m3 at the worst refiner (yield 50 %), over the purities a harvester can draw from a moon (50 to 85 %).
+describe('moon ore balance', () => {
+  const marketValue = (lots) => planExportClearance(
+    lots, { systemH3: SYSTEM, factionId: 'alpha', standing: 0, activeColors: null }
+  ).valueCredits;
+
+  test('refining pays more than selling the regolith raw, fee included', () => {
+    for (const type of ['REGOLITH_IRON', 'REGOLITH_ALUMINUM', 'REGOLITH_TITANIUM', 'REGOLITH_SILICON']) {
+      for (const purity of [5000, 6500, 7500, 8500]) {
+        const lots = [stored(type, 1_000_000, purity, { ...STORED_ORIGIN, customs_status: 'DOMESTIC_OR_FREE' })];
+        const { outputs, feeCredits } = planRefine(lots, [type], 5000);
+        assert.ok(marketValue(outputs) - feeCredits > marketValue(lots), `${type} at ${purity} bp`);
+      }
+    }
   });
 });
 

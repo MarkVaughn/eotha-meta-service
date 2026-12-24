@@ -42,8 +42,8 @@ const sell = async (pilot, target) =>
 // The RTSE's system digest: SHA-256 over every planet's survey hash, ordered by planet id.
 const systemDigest = sha256(Buffer.concat([sha256(surveyBytes()), sha256(surveyBytes({ ...surveyMsg, gases: [] }))]));
 
-function systemKey(pilot, signer = rtseKey, digest = systemDigest) {
-  const key = { systemH3: SYSTEM, pilotId: pilot.id, totalBodiesCharted: 7, chartedAtMs: Date.now() };
+function systemKey(pilot, signer = rtseKey, digest = systemDigest, totalBodiesCharted = 7) {
+  const key = { systemH3: SYSTEM, pilotId: pilot.id, totalBodiesCharted, chartedAtMs: Date.now() };
   key.signature = sign(null, canonicalSystemChartPayload(key, digest), signer).toString('base64');
   key.systemDigest = digest.toString('base64');
   return key;
@@ -338,7 +338,7 @@ describe('cartography', () => {
     assert.deepEqual(json(res), { ...unmoved, rewardCredits: 500, newBalance: 500, grossCredits: 500, netCredits: 500 });
 
     res = await sell(pilot, { systemH3: SYSTEM });
-    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 2500, newBalance: 3000, grossCredits: 2500, netCredits: 2500 });
+    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 3700, newBalance: 4200, grossCredits: 3700, netCredits: 3700 });
 
     // No double payout, no unknown charts, exactly one target.
     res = await sell(pilot, { planetId: 'planet-1' });
@@ -348,9 +348,33 @@ describe('cartography', () => {
     res = await sell(pilot, { planetId: 'planet-1', systemH3: SYSTEM });
     assert.equal(res.statusCode, 400);
 
-    assert.equal(await credits(pilot), 3000);
+    assert.equal(await credits(pilot), 4200);
     const inv = json(await call(pilot, 'GET', '/game/charts/inventory'));
     assert.equal(inv.planetCharts[0].sold, true);
+  });
+
+  test('a system chart pays 900 cr plus 400 cr per planet the stored chart counts', async () => {
+    for (const [planets, reward] of [[1, 1300], [4, 2500], [7, 3700]]) {
+      const pilot = await newPilot(`Surveyor${planets}`);
+      const claimed = await call(pilot, 'POST', '/game/charts/claim-system', {
+        systemKey: systemKey(pilot, rtseKey, systemDigest, planets)
+      });
+      assert.equal(claimed.statusCode, 200, claimed.body);
+      // A count sent with the sale is not what prices it.
+      const res = await sell(pilot, { systemH3: SYSTEM, totalBodiesCharted: 99 });
+      assert.equal(res.statusCode, 200, res.body);
+      const body = json(res);
+      assert.deepEqual([body.rewardCredits, body.grossCredits, body.newBalance], [reward, reward, reward], `${planets} planets`);
+    }
+  });
+
+  test('the Chart-Keeper quirk multiplies the whole system chart pay', async () => {
+    const pilot = await newPilot('ChartKeeper');
+    await call(pilot, 'POST', '/game/charts/claim-system', { systemKey: systemKey(pilot, rtseKey, systemDigest, 4) });
+    await app.prisma.captain.update({ where: { playerId: pilot.id }, data: { quirkId: 'PQ_CHART_KEEPER' } });
+    const res = await sell(pilot, { systemH3: SYSTEM });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(json(res).rewardCredits, 2875); // (900 + 4 x 400) x 1.15
   });
 
   test('sells a chart only with a current docked receipt, at the station it names', async () => {
