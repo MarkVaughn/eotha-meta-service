@@ -1,5 +1,6 @@
 import { computeShipAttributes, freeBerths } from '../../config/components.js';
 import {
+  FREE_CANCEL_INTERVAL_MS,
   MAX_OFFER_FUTURE_SKEW_MS,
   MAX_REWARD_CREDITS,
   MISSION_COOLDOWN_MS,
@@ -37,7 +38,7 @@ import {
 } from '../../lib/crew.js';
 import { doctorCooldownReduction } from '../../config/crew-morale.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
-import { abandonOutcome, abandonTermsBody } from '../../lib/abandon-terms.js';
+import { FREE_CANCEL_REASON, abandonOutcome, abandonTermsBody, freeCancelEndsAtMs } from '../../lib/abandon-terms.js';
 import { accruedPenalty, basePenalty, disembarkPlace, hostageMinutes, hostageState } from '../../lib/hostage.js';
 import { verifyClaimSignature } from '../../lib/mission-claim.js';
 import {
@@ -157,7 +158,7 @@ const acceptSchema = {
 const abandonSchema = {
   tags: ['missions'],
   summary: 'Abandon a mission',
-  description: 'Drops a held mission and applies what abandoning it costs. Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional.',
+  description: 'Drops a held mission and applies what abandoning it costs; nothing for a free cancel (abandon_terms.missions[].free_cancel of GET /game/missions/active). Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional.',
   security: SECURITY,
   response: abandonResponses,
   body: {
@@ -311,6 +312,16 @@ export default async function missionsRoutes(fastify) {
       update: { completedAt: new Date(nowMs), availableAt },
       create: { playerId, originStationId: stationId, completedAt: new Date(nowMs), availableAt }
     });
+  }
+
+  // `db` is the Prisma client or an open transaction. The origin stations whose free cancel the pilot has used within
+  // FREE_CANCEL_INTERVAL_MS.
+  async function freeCancelSpentStations(db, playerId, nowMs) {
+    const rows = await db.abandonedMission.findMany({
+      where: { playerId, reason: FREE_CANCEL_REASON, abandonedAt: { gt: new Date(nowMs - FREE_CANCEL_INTERVAL_MS) } },
+      select: { originStationId: true }
+    });
+    return new Set(rows.map((row) => row.originStationId));
   }
 
   // `db` is the Prisma client or an open transaction. The pilot's mission rows, oldest first, split
@@ -517,12 +528,13 @@ export default async function missionsRoutes(fastify) {
   fastify.get('/missions/active', { schema: activeSchema, config: { docked: 'none' } }, async (request) => {
     const { missions, cancelled } = await loadActive(request);
     const standings = await standingsOf(prisma, request.user.sub);
+    const nowMs = Date.now();
+    const spentStations = await freeCancelSpentStations(prisma, request.user.sub, nowMs);
     const body = {
-      missions, limits: MISSION_LIMITS, abandon_terms: abandonTermsBody(missions.map((mission) => mission.offer)),
+      missions, limits: MISSION_LIMITS, abandon_terms: abandonTermsBody(missions, { spentStations, nowMs }),
       active: missions[0] ?? null, standings
     };
     // Passengers of abandoned passages still aboard, the contract's HostageState, until they disembark.
-    const nowMs = Date.now();
     const hostages = (await prisma.abandonedMission.findMany({
       where: { playerId: request.user.sub, hostageBerths: { gt: 0 } }, orderBy: [{ abandonedAt: 'asc' }, { id: 'asc' }]
     })).map((row) => hostageState(row, nowMs));
@@ -539,6 +551,9 @@ export default async function missionsRoutes(fastify) {
   // anywhere else its passengers stay aboard as hostages, still in their berths and so blocking new
   // crew, at no cost and with no cooldown until POST /missions/disembark drops them. Either way the
   // crew whose quirk minds an abandon lose morale (recordCrewAbandonment).
+  // A free cancel (FREE_CANCEL_WINDOW_MS) is the exception to the costs: docked at the origin soon after accepting,
+  // no standing, cooldown or morale is lost, once per station in FREE_CANCEL_INTERVAL_MS. A cooldown already running
+  // there keeps running.
   fastify.post('/missions/abandon', { schema: abandonSchema, config: { docked: 'gated' } }, async (request, reply) => {
     const playerId = request.user.sub;
     const missionId = request.body?.missionId;
@@ -568,10 +583,13 @@ export default async function missionsRoutes(fastify) {
       const { offer } = row;
 
       const atOrigin = dockedReceipt?.dockedEntityId === offer.origin_station_id && dockedReceipt.systemH3 === offer.origin_system_h3;
-      const reason = atOrigin ? 'in_port_origin' : dockedReceipt ? 'in_port_dock' : 'in_flight';
+      // Decided under the pilot's lock, so of two quick cancels at a station only one is free.
+      const free = atOrigin && nowMs <= freeCancelEndsAtMs(offer, row.acceptedAt.getTime())
+        && !(await freeCancelSpentStations(tx, playerId, nowMs)).has(row.originStationId);
+      const reason = free ? FREE_CANCEL_REASON : atOrigin ? 'in_port_origin' : dockedReceipt ? 'in_port_dock' : 'in_flight';
       // The terms GET /missions/active states beforehand (abandon_terms). A mission tied to no faction costs no
       // standing to abandon (missionFaction).
-      const { hostage, factionId, reputationLoss, cooldownMs } = abandonOutcome(offer, atOrigin);
+      const { hostage, factionId, reputationLoss, cooldownMs } = abandonOutcome(offer, atOrigin, free);
 
       await tx.playerMission.delete({ where: { id: row.id } });
       await tx.abandonedMission.create({
@@ -606,7 +624,9 @@ export default async function missionsRoutes(fastify) {
       await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
       const dock = dockedReceipt ? await recordCrewDock(tx, ship, dockedReceipt) : { ship };
       // The crew as stored now: a Loyalist's capabilities return with the mission that turned them off gone.
-      const abandoned = await recordCrewAbandonment(tx, ship.id, ship.traits, factionId);
+      const abandoned = free
+        ? { crew: await activeCrewOf(tx, ship.id), effects: [] }
+        : await recordCrewAbandonment(tx, ship.id, ship.traits, factionId);
       return {
         ship: { ...dock.ship, crew: abandoned.crew },
         docking: dock.docking,

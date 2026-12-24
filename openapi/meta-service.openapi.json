@@ -6752,13 +6752,31 @@
                                   "reputation_change",
                                   "cooldown_ms"
                                 ]
+                              },
+                              "free_cancel": {
+                                "type": "object",
+                                "description": "Whether an abandon docked at the origin costs nothing, and until when.",
+                                "properties": {
+                                  "available": {
+                                    "type": "boolean"
+                                  },
+                                  "ends_at_ms": {
+                                    "type": "integer",
+                                    "description": "Unix time in milliseconds; 0 when no free cancel is available."
+                                  }
+                                },
+                                "required": [
+                                  "available",
+                                  "ends_at_ms"
+                                ]
                               }
                             },
                             "required": [
                               "mission_id",
                               "faction_id",
                               "at_origin",
-                              "away_from_origin"
+                              "away_from_origin",
+                              "free_cancel"
                             ]
                           }
                         }
@@ -6937,7 +6955,7 @@
         "tags": [
           "missions"
         ],
-        "description": "Drops a held mission and applies what abandoning it costs. Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional.",
+        "description": "Drops a held mission and applies what abandoning it costs; nothing for a free cancel (abandon_terms.missions[].free_cancel of GET /game/missions/active). Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional.",
         "requestBody": {
           "required": true,
           "content": {
