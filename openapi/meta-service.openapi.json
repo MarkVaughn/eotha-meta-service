@@ -2259,6 +2259,7 @@
               "MISSION_TYPE_GATHER",
               "MISSION_TYPE_CHARTING",
               "MISSION_TYPE_CONVOY_ESCORT",
+              "MISSION_TYPE_BOUNTY",
               "MISSION_TYPE_RESCUE_PASSAGE"
             ]
           },
@@ -5891,6 +5892,7 @@
                           "MISSION_TYPE_GATHER",
                           "MISSION_TYPE_CHARTING",
                           "MISSION_TYPE_CONVOY_ESCORT",
+                          "MISSION_TYPE_BOUNTY",
                           "MISSION_TYPE_RESCUE_PASSAGE"
                         ]
                       },

@@ -141,7 +141,7 @@ async function acceptOk(pilot, offer = signedOffer(pilot)) {
 // Written out rather than imported, so a cap removed or changed in the table fails these tests.
 const LIMITS = {
   MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1, MISSION_TYPE_CONVOY_ESCORT: 1,
-  MISSION_TYPE_RESCUE_PASSAGE: 1
+  MISSION_TYPE_BOUNTY: 1, MISSION_TYPE_RESCUE_PASSAGE: 1
 };
 // The abandon terms GET /missions/active states, written out for the same reason.
 const MIN_MS = 60_000;
@@ -152,6 +152,7 @@ const ABANDON_TABLE = {
     MISSION_TYPE_GATHER: { reputation_change: -10, cooldown_ms: 20 * MIN_MS },
     MISSION_TYPE_CHARTING: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
     MISSION_TYPE_CONVOY_ESCORT: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
+    MISSION_TYPE_BOUNTY: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
     MISSION_TYPE_RESCUE_PASSAGE: { reputation_change: 0, cooldown_ms: 0 }
   },
   passage_away_from_origin: { outcome: 'MISSION_ABANDON_OUTCOME_HOSTAGE', reputation_change: 0, cooldown_ms: 0 },
@@ -223,8 +224,8 @@ const setStanding = (pilot, factionId, standing) =>
     create: { playerId: pilot.id, factionId, standing }
   });
 const abandonRows = (pilot) => app.prisma.abandonedMission.findMany({ where: { playerId: pilot.id } });
-// Fits the pilot's ship with WEAPONS at `tier` and `healthPct`. A new ship has none, and a convoy escort is refused
-// to a ship without working weapons.
+// Fits the pilot's ship with WEAPONS at `tier` and `healthPct`. A new ship has none, and a convoy escort or a bounty
+// is refused to a ship without working weapons.
 async function fitWeapons(pilot, { tier = 1, healthPct = 100 } = {}) {
   await call(pilot, 'GET', '/ship/loadout'); // creates the ship row
   await app.prisma.shipComponentRecord.updateMany({ where: { spaceship: { playerId: pilot.id }, type: 'WEAPONS' }, data: { tier, healthPct } });
@@ -824,6 +825,142 @@ describe('engine-signed missions', () => {
       await acceptOk(pilot, research(pilot));
       await acceptOk(pilot, signedOffer(pilot, { type: 'MISSION_TYPE_CHARTING', required_berths: 0 }));
       assert.equal((await activeIds(pilot)).length, 3);
+    });
+  });
+
+  describe('bounty', () => {
+    const MIN = 60_000;
+    // As the engine builds one: no berths, a civilian V1 offer handed in back at the origin, the fugitive 1 to 4 systems out.
+    const bounty = (pilot, overrides = {}) => {
+      const origin = randomUUID();
+      return signedOffer(pilot, {
+        type: 'MISSION_TYPE_BOUNTY',
+        title: 'Bounty on a fugitive',
+        origin_station_id: origin,
+        destination_station_id: origin,
+        distance_hexes: 3,
+        required_berths: 0,
+        duration_limit_ms: 600_000,
+        reward_credits: 3000,
+        ...overrides
+      });
+    };
+    const paid = (rewardCredits) => ({ rewardCredits });
+
+    test('the offer verifies under type number 6, and its signed type cannot be changed', () => {
+      const offer = bounty('pilot-1');
+      assert.equal(verifyMissionOffer(offer, app.claimKey.key), true);
+      // u32le(type) follows lp(mission_id): 22 domain + lp("pilot-1") + u64 + lp(36-byte id).
+      assert.equal(canonicalMissionOfferPayload(offer).readUInt32LE(22 + 11 + 8 + 40), 6);
+      assert.equal(verifyMissionOffer({ ...offer, type: 'MISSION_TYPE_CONVOY_ESCORT' }, app.claimKey.key), false);
+    });
+
+    test('is refused to a ship without a working weapon, with armed_ship_required', async () => {
+      const unarmed = await newPilot();
+      const destroyed = await newPilot();
+      await fitWeapons(destroyed, { tier: 3, healthPct: 0 });
+      for (const pilot of [unarmed, destroyed]) {
+        const offer = bounty(pilot);
+        const res = await accept(pilot, offer);
+        assert.equal(res.statusCode, 403, res.body);
+        assert.deepEqual(json(res), { error: 'Bounty missions need an armed ship.', code: 'armed_ship_required' });
+        assert.deepEqual(await activeIds(pilot), []);
+        assert.equal((await cooldown(pilot, offer.origin_station_id)).active, false);
+      }
+    });
+
+    test('is accepted by an armed ship, listed, boards no one, and only one is held at a time', async () => {
+      const pilot = await armedPilot();
+      const offer = bounty(pilot);
+      const active = await acceptOk(pilot, offer);
+      assert.deepEqual(active.offer, offer);
+      assert.deepEqual(await activeMission(pilot), active);
+      assert.equal(await aboard(pilot), 0);
+
+      const second = await accept(pilot, bounty(pilot));
+      assert.equal(second.statusCode, 409);
+      assert.deepEqual(
+        (({ error, ...rest }) => rest)(json(second)),
+        { code: 'mission_limit_reached', type: 'MISSION_TYPE_BOUNTY', limit: 1 }
+      );
+      // A convoy escort has its own limit.
+      await acceptOk(pilot, signedOffer(pilot, { type: 'MISSION_TYPE_CONVOY_ESCORT', required_berths: 0 }));
+    });
+
+    test('pays the offered reward once, with 150 + 60 per hex Captain XP, and refuses a claim above it', async () => {
+      const pilot = await armedPilot();
+      const offer = bounty(pilot);
+      const active = await acceptOk(pilot, offer);
+
+      const over = await complete(pilot, signedClaim(pilot, active, paid(3001)));
+      assert.equal(over.statusCode, 400, over.body);
+      assert.equal(json(over).error, 'Claim reward exceeds the most this mission can pay.');
+      assert.equal((await activeIds(pilot)).length, 1);
+      assert.equal(await credits(pilot), 0);
+
+      const claim = signedClaim(pilot, active, paid(3000));
+      const res = await complete(pilot, claim);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).payout, 3000);
+      assert.equal(json(res).xpGained, 330); // 150 + 60 x 3
+      assert.equal(await activeMission(pilot), null);
+      assert.equal((await complete(pilot, claim)).statusCode, 404);
+      assert.equal(await credits(pilot), 3000);
+    });
+
+    test('a late claim pays the signed decayed reward', async () => {
+      const pilot = await armedPilot();
+      const late = await acceptedAgo(pilot, await acceptOk(pilot, bounty(pilot)), 25 * MIN);
+      const res = await complete(pilot, signedClaim(pilot, late, {
+        completedAtMs: late.deadline_ms + 15 * MIN, rewardCredits: 1200, reputationChange: -2
+      }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).payout, 1200);
+      assert.equal(json(res).reputation_change, -2);
+      assert.equal(await credits(pilot), 1200);
+    });
+
+    test('abandoning costs 8 reputation and cools the origin down for 15 minutes', async () => {
+      const pilot = await armedPilot();
+      const offer = bounty(pilot);
+      await acceptOk(pilot, offer);
+
+      const res = await abandon(pilot, offer.mission_id);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).outcome, CANCELLED);
+      assert.equal(json(res).reputation_change, -8);
+      assert.deepEqual((await abandonRows(pilot)).map((row) => [row.missionType, row.reputationLoss]), [['BOUNTY', -8]]);
+      const { remaining_ms } = await cooldown(pilot, offer.origin_station_id);
+      assert.ok(remaining_ms > 14 * MIN && remaining_ms <= 15 * MIN, String(remaining_ms));
+    });
+
+    test('a cancel at the origin soon after accepting is free', async () => {
+      const pilot = await armedPilot();
+      const offer = bounty(pilot);
+      await acceptOk(pilot, offer);
+
+      const res = await abandonAtOrigin(pilot, offer);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).reputation_change, 0);
+      assert.equal((await cooldown(pilot, offer.origin_station_id)).active, false);
+      assert.deepEqual((await abandonRows(pilot)).map((row) => row.reason), ['free_cancel']);
+    });
+
+    test('a completed bounty and a completed convoy escort each use the Gunner', async () => {
+      for (const type of ['MISSION_TYPE_BOUNTY', 'MISSION_TYPE_CONVOY_ESCORT']) {
+        const pilot = await armedPilot();
+        // Q08 is the quirk with no morale, class or wage terms.
+        const gunner = await addCrew(pilot, { crewClass: 'GUNNER', quirkId: 'Q08' });
+        const offer = bounty(pilot, { type });
+        const active = await acceptOk(pilot, offer);
+        await app.prisma.crewMember.update({ where: { id: gunner.id }, data: { morale: 70, unutilizedStreak: 2 } });
+
+        const res = await complete(pilot, signedClaim(pilot, active, paid(3000)));
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(json(res).crew_morale[0].utilized, true, type);
+        const member = await app.prisma.crewMember.findUnique({ where: { id: gunner.id } });
+        assert.deepEqual([member.morale, member.unutilizedStreak], [74, 0], type);
+      }
     });
   });
 

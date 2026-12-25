@@ -21,7 +21,7 @@ export const MAX_CAPTAIN_XP = 2_147_483_647;
 
 // Captain XP per verified claim. A mission's XP is set by its signed offer, never by the client:
 // passage 100 + 40 x hexes + 10 x berths, research 120 + 50 x hexes (its one surveyor earns no berth XP), charting 120 + 50 x hexes, gather 150 + 60 x route hexes
-// (origin to source plus source to destination), convoy escort 150 + 60 x hexes, survivor passage 60 + 40 x hexes + 10 x survivors
+// (origin to source plus source to destination), convoy escort and bounty 150 + 60 x hexes, survivor passage 60 + 40 x hexes + 10 x survivors
 // (its berths); times SPEED_BONUS_XP_MULT when the claim earned
 // the engine's speed bonus. Charts award a flat amount the first time each is registered or claimed.
 export const MISSION_XP = Object.freeze({
@@ -30,6 +30,8 @@ export const MISSION_XP = Object.freeze({
   MISSION_TYPE_GATHER: Object.freeze({ base: 150, perHex: 60, perBerth: 0 }),
   MISSION_TYPE_CHARTING: Object.freeze({ base: 120, perHex: 50, perBerth: 0 }),
   MISSION_TYPE_CONVOY_ESCORT: Object.freeze({ base: 150, perHex: 60, perBerth: 0 }),
+  // The design gives a bounty no figures of its own: the convoy escort's, tunable.
+  MISSION_TYPE_BOUNTY: Object.freeze({ base: 150, perHex: 60, perBerth: 0 }),
   MISSION_TYPE_RESCUE_PASSAGE: Object.freeze({ base: 60, perHex: 40, perBerth: 10 })
 });
 export const SPEED_BONUS_XP_MULT = 1.25;

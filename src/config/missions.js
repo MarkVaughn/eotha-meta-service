@@ -10,7 +10,7 @@ export const MAX_OFFER_FUTURE_SKEW_MS = 5_000;
 
 // Most missions of each type (the offer's `type`) a pilot may hold at once. The types are
 // independent, so a pilot may hold one passage, three research, one gather, one charting, one convoy
-// escort and one survivor passage mission together.
+// escort, one bounty and one survivor passage mission together.
 // A held passage owns its own `required_berths` passengers; the passengers of an abandoned one stay
 // aboard as hostages until dropped (HOSTAGE_*), so a pilot may hold a passage beside them.
 export const MISSION_LIMITS = Object.freeze({
@@ -19,6 +19,7 @@ export const MISSION_LIMITS = Object.freeze({
   MISSION_TYPE_GATHER: 1,
   MISSION_TYPE_CHARTING: 1,
   MISSION_TYPE_CONVOY_ESCORT: 1,
+  MISSION_TYPE_BOUNTY: 1,
   MISSION_TYPE_RESCUE_PASSAGE: 1
 });
 
@@ -34,24 +35,26 @@ export const RESCUE_PASSAGE_ACCEPT_WINDOW_MS = 120_000;
 const ACCEPTED_IN_FLIGHT_TYPES = new Set(['MISSION_TYPE_RESCUE_PASSAGE']);
 export const isAcceptedInFlight = (type) => ACCEPTED_IN_FLIGHT_TYPES.has(type);
 
-// A convoy escort is flown to defend the convoy, so only an armed ship may accept one: its working weapon damage, the
+// A convoy escort is flown to defend the convoy and a bounty's fugitive is taken by disabling it in a fight, so only an
+// armed ship may accept either: its working weapon damage, the
 // `weapon_dps` computeShipAttributes derives from the WEAPONS tier, quality and health with the crew and captain effects
 // in force (the attribute the session token signs for the engine's combat), must be above 0. No WEAPONS fitted, or a
 // WEAPONS component at 0 % health, leaves it at 0. The other types need no weapons.
-const ARMED_SHIP_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT']);
+const ARMED_SHIP_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY']);
 export const requiresArmedShip = (type) => ARMED_SHIP_TYPES.has(type);
 export const isArmed = (attributes) => attributes.weapon_dps > 0;
 
 // The most a claim may pay over its offer's signed reward, for a type whose early completion earns the
 // engine's speed bonus (a clean covert completion's clandestine bonus comes on top). A convoy escort has
-// none, as the convoy sets the pace, and nor does a survivor passage.
+// none, as the convoy sets the pace, and nor does a bounty or a survivor passage.
 export const SPEED_BONUS_MAX_MULTIPLIER = 1.25;
-const NO_SPEED_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_RESCUE_PASSAGE']);
+const NO_SPEED_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY', 'MISSION_TYPE_RESCUE_PASSAGE']);
 export const hasSpeedBonus = (type) => !NO_SPEED_BONUS_TYPES.has(type);
 // A convoy escort whose pilot beat off a pirate ambush on the route (combat design 5, phase 2B) is paid a bonus on
 // top of the offer: the engine signs the escort's claim at up to this multiple of the offered reward. It is the
 // engine's to grant (behind its own escort-ambush switch), so this service only lets a signed claim be paid that
-// much; a claim above it is refused like any other overpaid claim. A survivor passage never pays above its offer.
+// much; a claim above it is refused like any other overpaid claim. A bounty and a survivor passage never pay above
+// their offer.
 export const ESCORT_AMBUSH_BONUS_MAX_MULTIPLIER = 1.25;
 const ESCORT_AMBUSH_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT']);
 export const hasEscortAmbushBonus = (type) => ESCORT_AMBUSH_BONUS_TYPES.has(type);
@@ -81,6 +84,8 @@ export const ABANDON_TERMS = Object.freeze({
   MISSION_TYPE_GATHER: Object.freeze({ reputation: -10, cooldownMs: 20 * 60 * 1000 }),
   MISSION_TYPE_CHARTING: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
   MISSION_TYPE_CONVOY_ESCORT: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
+  // The design gives a bounty no figures of its own: the convoy escort's, tunable.
+  MISSION_TYPE_BOUNTY: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
   MISSION_TYPE_RESCUE_PASSAGE: Object.freeze({ reputation: 0, cooldownMs: 0 })
 });
 
