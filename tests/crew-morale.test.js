@@ -106,6 +106,10 @@ describe('utilization and morale (pure)', () => {
     assert.equal(used('ENGINEER', passage, { subsystemUse: 0.8 }), true);
     assert.equal(used('GUNNER', sale), true);
     assert.equal(used('GUNNER', sale, { weaponsTier: 0 }), false);
+    for (const type of ['MISSION_TYPE_BOUNTY', 'MISSION_TYPE_CONVOY_ESCORT']) {
+      assert.equal(used('GUNNER', { ...passage, type }), true, type);
+      assert.equal(used('GUNNER', { ...passage, type }, { weaponsTier: 0 }), false, type);
+    }
     assert.equal(used('CHEF', passage), true);
     assert.equal(used('CHEF', research, { activeCrew: 2 }), true);
     assert.equal(used('CHEF', research), false);

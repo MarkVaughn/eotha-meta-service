@@ -260,15 +260,15 @@ const LEGACY_MESSAGE = 'Your previous mission was cancelled because the mission 
 const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
 
 // Passengers the ship carries once a mission's `berths` disembark (never below zero). A passage
-// boards its party, a survivor passage its survivors and a survey its one surveyor; a gather, charting or
-// convoy escort mission boards no one.
+// boards its party, a survivor passage its survivors and a survey its one surveyor; a gather, charting,
+// convoy escort or bounty mission boards no one.
 const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
 
 const isGather = (offer) => offer.type === 'MISSION_TYPE_GATHER';
 // The mission types whose XP a charting and research pilot quirk raises.
 const RESEARCH_TYPES = ['MISSION_TYPE_CHARTING', 'MISSION_TYPE_RESEARCH'];
 // The pilot quirk term that raises a payout of `type`; a type without one is paid as signed.
-const payoutTermOf = (type) => (type === 'MISSION_TYPE_CONVOY_ESCORT' ? 'combatPayoutMult'
+const payoutTermOf = (type) => (['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY'].includes(type) ? 'combatPayoutMult'
   : ['MISSION_TYPE_PASSAGE', 'MISSION_TYPE_RESCUE_PASSAGE'].includes(type) ? 'passagePayoutMult' : null);
 const CARGO_SUFFIX = ['leaseId', 'sessionId', 'cargoSeq', 'remaining'];
 
@@ -480,9 +480,10 @@ export default async function missionsRoutes(fastify) {
 
       // Active crew occupy berths too, as the engine counts them.
       const attributes = computeShipAttributes(ship.components, ship.passengersAboard, ship.traits, ship.crew);
-      // A convoy escort needs working weapons, read from the ship as it stands now, never from the offer.
+      // A convoy escort and a bounty need working weapons, read from the ship as it stands now, never from the offer.
       if (requiresArmedShip(offer.type) && !isArmed(attributes)) {
-        return fail(403, 'Escort missions need an armed ship.', { code: 'armed_ship_required' });
+        const what = offer.type === 'MISSION_TYPE_BOUNTY' ? 'Bounty' : 'Escort';
+        return fail(403, `${what} missions need an armed ship.`, { code: 'armed_ship_required' });
       }
       const available = freeBerths(attributes);
       if (offer.required_berths > available) {

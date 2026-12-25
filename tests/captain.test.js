@@ -105,6 +105,9 @@ describe('captain config', () => {
     const escort = { type: 'MISSION_TYPE_CONVOY_ESCORT', distance_hexes: 2, required_berths: 0, reward_credits: 3000 };
     assert.equal(missionXp(escort, { rewardCredits: 3000 }), 270); // 150 + 60 x 2
     assert.equal(missionXp(escort, { rewardCredits: 3750 }), 270);
+    // A bounty earns what a convoy escort does.
+    const bounty = { ...escort, type: 'MISSION_TYPE_BOUNTY' };
+    assert.equal(missionXp(bounty, { rewardCredits: 3000 }), 270);
   });
 
   test('Tier II needs 2 points in its branch and a capstone 4; other branches do not count', () => {
