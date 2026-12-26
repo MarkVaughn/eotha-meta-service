@@ -1,9 +1,11 @@
 // Guild shipyard leads (eotha-contracts 1.48.0 "Guild shipyard leads", merc-shipyard design §4.8). A pilot learns where
-// a mercenary guild shipyard is in one of two ways, and this service keeps the lead for the pilot for good, once per
+// a mercenary guild shipyard is in one of three ways, and this service keeps the lead for the pilot for good, once per
 // shipyard, whichever way it came (KnownGuildYard):
 //   INTEL       bought intel (INTEL_CATEGORY_GUILD_YARD_LEAD): the engine answers the gathered item's voucher with a
 //               signed GuildYardLeadClaim (EOTHA_GUILD_YARD_LEAD_V1), which the client relays to
 //               POST /game/intel/guild-yard-lead;
+//   RESCUE      a rescued crew's tip (eotha-contracts 1.66.0): the engine signs it as the same GuildYardLeadClaim,
+//               relayed to the same route, with an intel_id of `rescue-` and 32 lowercase hex digits;
 //   MERCY_PLEA  beaten pirates trade the location for their lives: the engine signs it into the fight's
 //               CombatOutcomeClaim (revealed_guild_yard_id and revealed_guild_yard_h3), settled with the rest of the
 //               claim (src/lib/combat-settlement.js).
@@ -15,7 +17,12 @@ import { H3_PATTERN, UUID_PATTERN } from '../config/patterns.js';
 export const GUILD_YARD_LEAD_DOMAIN = Buffer.from('EOTHA_GUILD_YARD_LEAD_V1', 'ascii'); // 24 bytes
 
 // How the pilot learned of a shipyard (KnownGuildYard.source).
-export const LEAD_SOURCES = Object.freeze({ INTEL: 'INTEL', MERCY_PLEA: 'MERCY_PLEA' });
+export const LEAD_SOURCES = Object.freeze({ INTEL: 'INTEL', MERCY_PLEA: 'MERCY_PLEA', RESCUE: 'RESCUE' });
+
+const RESCUE_INTEL_ID = /^rescue-[0-9a-f]{32}$/;
+
+/** The source of a relayed GuildYardLeadClaim: RESCUE for a rescued crew's tip, told by its intel_id, else INTEL. */
+export const leadSourceOf = (intelId) => (RESCUE_INTEL_ID.test(intelId) ? LEAD_SOURCES.RESCUE : LEAD_SOURCES.INTEL);
 
 const SYSTEM_H3 = new RegExp(H3_PATTERN);
 const SIGNATURE_BYTES = 64;

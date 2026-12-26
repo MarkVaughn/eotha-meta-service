@@ -1,7 +1,7 @@
 // Guild shipyard leads (eotha-contracts 1.48.0 "Guild shipyard leads", merc-shipyard design §4.8): a pilot learns where a
 // mercenary guild shipyard is from rare bought intel, whose gathered voucher the engine answers with a signed
-// GuildYardLeadClaim (EOTHA_GUILD_YARD_LEAD_V1) the client relays, or from beaten pirates' mercy plea, signed into the
-// fight's CombatOutcomeClaim. This service keeps the lead for the pilot for good, once per shipyard, whichever way came
+// GuildYardLeadClaim (EOTHA_GUILD_YARD_LEAD_V1) the client relays, from a rescued crew's tip signed as the same claim,
+// or from beaten pirates' mercy plea, signed into the fight's CombatOutcomeClaim. This service keeps the lead for the pilot for good, once per shipyard, whichever way came
 // first.
 import { after, before, describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -252,6 +252,51 @@ describe('POST /game/intel/guild-yard-lead', () => {
     assert.deepEqual((await leadsOf(pilot)).map((held) => held.station_id), [claim.stationId, other.stationId]);
     // A lead is the pilot's own.
     assert.deepEqual(await leadsOf(await newPilot('Lead')), []);
+  });
+
+  const rescueIntelId = () => `rescue-${randomBytes(16).toString('hex')}`;
+
+  test('keeps a rescued crew\'s tip as RESCUE', async () => {
+    const pilot = await newPilot('Lead');
+    const claim = leadClaim(pilot, { intelId: rescueIntelId() });
+    const res = await relayLead(pilot, claim);
+    assert.equal(res.statusCode, 200, res.body);
+    const lead = { station_id: claim.stationId, system_h3: YARD_H3, source: 'RESCUE', learned_at_ms: Number(claim.issuedAtMs) };
+    assert.deepEqual(json(res), { lead, is_new: true });
+    assert.deepEqual(await leadsOf(pilot), [lead]);
+    const row = await app.prisma.knownGuildYard.findUnique({ where: { playerId_stationId: { playerId: pilot.id, stationId: claim.stationId } } });
+    assert.equal(row.sourceRef, claim.intelId);
+  });
+
+  test('takes a malformed rescue- id as the ordinary form', async () => {
+    const pilot = await newPilot('Lead');
+    const hex = 'a1'.repeat(16);
+    for (const intelId of [
+      'rescue-', `rescue-${hex.slice(1)}`, `rescue-${hex}0`, `rescue-${hex.toUpperCase()}`,
+      `rescue-${hex.slice(1)}g`, `Rescue-${hex}`, `x-rescue-${hex}`, `rescue-${hex}\n`
+    ]) {
+      const res = await relayLead(pilot, leadClaim(pilot, { intelId }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).lead.source, LEAD_SOURCES.INTEL, JSON.stringify(intelId));
+    }
+  });
+
+  test('a second lead to a known shipyard changes nothing, a rescue tip or a bought one', async () => {
+    for (const [firstId, secondId, source] of [
+      [rescueIntelId(), rescueIntelId(), 'RESCUE'],
+      [rescueIntelId(), 'intel-later', 'RESCUE'],
+      ['intel-first', rescueIntelId(), 'INTEL']
+    ]) {
+      const pilot = await newPilot('Lead');
+      const first = leadClaim(pilot, { intelId: firstId });
+      const held = json(await relayLead(pilot, first)).lead;
+      assert.equal(held.source, source);
+      const second = leadClaim(pilot, { stationId: first.stationId, intelId: secondId, issuedAtMs: Date.now() });
+      assert.deepEqual(json(await relayLead(pilot, second)), { lead: held, is_new: false });
+      assert.deepEqual(await leadsOf(pilot), [held]);
+      const row = await app.prisma.knownGuildYard.findUnique({ where: { playerId_stationId: { playerId: pilot.id, stationId: first.stationId } } });
+      assert.equal(row.sourceRef, firstId);
+    }
   });
 
   test('refuses a lead not signed by the engine, another pilot\'s, a malformed one, and one breaking the contract', async () => {

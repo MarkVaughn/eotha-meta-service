@@ -3,6 +3,7 @@ import { VALIDATION_CODE, crewEffects, crewPayouts, refused, tokenProperty } fro
 import {
   array, boolean, claimKeyUnavailable, enumOf, integer, nullable, object, standardErrors, string
 } from './shared.js';
+import { leadSource } from './intel.js';
 
 // Answer schemas of /game/combat/settle (src/routes/game/combat.js; see src/schemas/shared.js for the rules). The answer is
 // the settlement summary CombatLedger keeps (src/lib/combat-settlement.js applyCombatOutcome), so it is left open and only
@@ -44,7 +45,7 @@ const summary = object({
     citationUntilMs: integer
   }, open)),
   guildBan: nullable(object({ guildId: string, offences: integer, untilMs: integer }, open)),
-  guildYardLead: nullable(object({ stationId: string, systemH3: string, source: string, learnedAtMs: integer, isNew: boolean }, open)),
+  guildYardLead: nullable(object({ stationId: string, systemH3: string, source: leadSource, learnedAtMs: integer, isNew: boolean }, open)),
   componentHealth: array(object({ type: string, wearPct: integer, healthBefore: integer, healthAfter: integer }, open)),
   crewUpdates: crewEffects,
   credits: { type: 'integer', description: 'The balance now.' },

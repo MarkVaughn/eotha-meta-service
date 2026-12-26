@@ -26767,7 +26767,8 @@
                           "type": "string"
                         },
                         "source": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "INTEL, MERCY_PLEA or RESCUE."
                         },
                         "learnedAtMs": {
                           "type": "integer"
@@ -28088,7 +28089,7 @@
         "tags": [
           "intel"
         ],
-        "description": "Keeps a lead the engine signed for a gathered item, once per shipyard.",
+        "description": "Keeps a lead the engine signed for a gathered item or a rescued crew's tip, once per shipyard.",
         "requestBody": {
           "required": true,
           "content": {
@@ -28131,7 +28132,8 @@
                           "type": "string"
                         },
                         "source": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "INTEL, MERCY_PLEA or RESCUE."
                         },
                         "learned_at_ms": {
                           "type": "integer"
@@ -28321,7 +28323,8 @@
                             "type": "string"
                           },
                           "source": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "INTEL, MERCY_PLEA or RESCUE."
                           },
                           "learned_at_ms": {
                             "type": "integer"
