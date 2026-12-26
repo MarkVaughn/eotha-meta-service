@@ -104,8 +104,8 @@ export const BRANCHES = Object.freeze(['HELMSMAN', 'ASTROGATION', 'COMMAND']);
 
 // `ship` lists the ship attribute effects computeShipAttributes folds in (`mult` multiplies, `add`
 // adds); `hullBudgetBonus` raises the hull subsystem budget; `crew` holds the terms it sets for crew
-// (see traitCrewTerms). A trait with none of them acts in meta-service systems of later phases
-// (payouts, factions); its effect is described in `summary` only.
+// (see traitCrewTerms). A trait's terms on payouts, reputation, mission slots and hiring are
+// SKILL_TERMS (src/config/pilot-quirks.js), by trait id.
 const trait = (id, name, branch, tier, summary, effects = {}) =>
   Object.freeze({
     id,

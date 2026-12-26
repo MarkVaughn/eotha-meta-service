@@ -1,8 +1,9 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, pinCrewBoard } from './helpers.js';
+import { addCrew, app, call, closeApp, giveSkills, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, pinCrewBoard } from './helpers.js';
 import { computeShipAttributes, defaultComponents, freeBerths, hullBudget } from '../src/config/components.js';
+import { SecurityLevel } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import {
   CREW_BOARD_OFFER_COUNT,
   CREW_BOARD_WINDOW_MS,
@@ -367,6 +368,34 @@ describe('POST /game/crew/hire', () => {
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(json(ok).credits, 10_000 - signingBonusCredits('MASTER', master.quirkId));
     assert.equal(json(ok).crew.baseWageShareBp, 1200);
+  });
+
+  test('C6 Shadow Broker hires a Master at a low or null security dock whatever the standing', async () => {
+    const { stationId, candidates } = findStation((c) => c.some((x) => x.rank === 'MASTER'));
+    const master = candidates.find((c) => c.rank === 'MASTER');
+    const at = (pilot, securityLevel) => ({
+      dockedReceipt: dockedReceipt(pilot, { dockedEntityId: stationId, controllingFactionId: 'alpha', securityLevel })
+    });
+    const shown = async (pilot, securityLevel) => {
+      const res = await call(pilot, 'POST', '/game/crew/board', at(pilot, securityLevel));
+      assert.equal(res.statusCode, 200, res.body);
+      return json(res).candidates.find((c) => c.candidateId === master.candidateId).hireable;
+    };
+
+    for (const [skills, securityLevel, allowed] of [
+      [[], SecurityLevel.SECURITY_LEVEL_LOW, false],
+      [['C6_SHADOW_BROKER'], SecurityLevel.SECURITY_LEVEL_HIGH, false],
+      [['C6_SHADOW_BROKER'], SecurityLevel.SECURITY_LEVEL_LOW, true],
+      [['C6_SHADOW_BROKER'], SecurityLevel.SECURITY_LEVEL_NULL, true]
+    ]) {
+      const pilot = await newPilot('Broker');
+      await setCredits(pilot, 10_000);
+      await giveSkills(pilot, skills);
+      assert.equal(await shown(pilot, securityLevel), allowed);
+      const res = await hire(pilot, stationId, master.candidateId, at(pilot, securityLevel));
+      assert.equal(res.statusCode, allowed ? 200 : 403, res.body);
+      if (!allowed) assert.equal(json(res).error, 'insufficient_faction_rep');
+    }
   });
 
   test('ASSERT-2.2.2: a Hull Tier 1 ship takes one crew member; the second hire is refused with the hull cap', async () => {

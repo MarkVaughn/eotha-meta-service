@@ -294,8 +294,8 @@ export function deductCrewRevenueShare(crew, traits, grossCredits, { deferred = 
 const cappedBonus = (signedCredits, bonus) => Math.max(0, Math.min(bonus, MAX_REWARD_CREDITS - signedCredits));
 
 /**
- * The credits the active `crew`'s Quartermaster and the pilot quirk among `traits` add to an ore sale the engine signed
- * for `signedCredits`.
+ * The credits the active `crew`'s Quartermaster and the pilot quirk and captain skill among `traits` add to an ore
+ * sale the engine signed for `signedCredits`.
  */
 export const oreSaleBonusCredits = (crew, signedCredits, traits = []) =>
   cappedBonus(signedCredits, Math.round(signedCredits * (crewPerk(crew, CREW_PERK.ORE_SALE_BONUS) + quirkMult(traits, 'oreSaleMult') - 1)));

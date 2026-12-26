@@ -18,7 +18,11 @@ import { activeCrewOf, deductCrewRevenueShare } from '../../lib/crew.js';
 import { buildCrewManifest, signCrewManifest } from '../../lib/crew-manifest.js';
 import { awayTeamClaimIsAuthentic, awayTeamClaimNonceKey, awayTeamClaimProblem, normalizeAwayTeamClaim } from '../../lib/expedition.js';
 import { lastExpeditionResult, recordExpeditionRefusal } from '../../lib/expedition-results.js';
-import { LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf } from '../../lib/reputation.js';
+import {
+  LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf, withSkillReputationBonus,
+  withSkillRivalHarmCut
+} from '../../lib/reputation.js';
+import { isCovert } from '../../lib/mission-offer.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { recordOnboardingExpedition } from '../../lib/onboarding.js';
@@ -105,7 +109,7 @@ async function expeditionFactions(tx, playerId, missionId) {
   if (!held) return null;
   const sponsorId = missionFaction(held.offer);
   const rivalId = held.offer.opposed_faction_id || null;
-  return sponsorId || rivalId ? { sponsorId, rivalId } : null;
+  return sponsorId || rivalId ? { sponsorId, rivalId, covert: isCovert(held.offer) } : null;
 }
 
 // What a claim that is recorded as refused for good is answered with, the first time and on every repeat.
@@ -335,9 +339,13 @@ export default async function expeditionRoutes(fastify) {
 
         // The sponsor's and the rival's standing move together, as a mission completion moves them.
         const factions = await expeditionFactions(tx, playerId, claim.missionId ?? '');
-        if (factions && (claim.sponsorReputationDelta !== 0 || claim.rivalReputationDelta !== 0)) {
+        // C4_FACTION_ENVOY raises an overt mission's gain and softens the rival's loss, as at a completion.
+        const sponsorDelta = factions?.covert
+          ? claim.sponsorReputationDelta : withSkillReputationBonus(claim.sponsorReputationDelta, ship.traits);
+        const rivalDelta = withSkillRivalHarmCut(claim.rivalReputationDelta, ship.traits);
+        if (factions && (sponsorDelta !== 0 || rivalDelta !== 0)) {
           await adjustMissionReputation(
-            tx, playerId, factions.sponsorId, claim.sponsorReputationDelta, factions.rivalId, claim.rivalReputationDelta,
+            tx, playerId, factions.sponsorId, sponsorDelta, factions.rivalId, rivalDelta,
             { reason: LEDGER_REASONS.EXPEDITION_SETTLED, missionId: claim.missionId || null }
           );
         }
@@ -364,8 +372,8 @@ export default async function expeditionRoutes(fastify) {
             netCredits: payout.netCredits,
             // The XP the captain was awarded (after doctrines and the cap), which always fits the column.
             captainXp: captain.xpGained,
-            sponsorRepChange: factions?.sponsorId ? claim.sponsorReputationDelta : 0,
-            rivalRepChange: claim.rivalReputationDelta,
+            sponsorRepChange: factions?.sponsorId ? sponsorDelta : 0,
+            rivalRepChange: factions?.rivalId ? rivalDelta : claim.rivalReputationDelta,
             nonceHex,
             completedAt
           }

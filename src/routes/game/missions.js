@@ -6,13 +6,13 @@ import {
   MAX_OFFER_FUTURE_SKEW_MS,
   MAX_REWARD_CREDITS,
   MISSION_COOLDOWN_MS,
-  MISSION_LIMITS,
   RESCUE_PASSAGE_ACCEPT_WINDOW_MS,
   hasSpeedBonus,
   isAcceptedInFlight,
   isArmed,
   lateCutoffMs,
   maxRewardCredits,
+  missionLimits,
   requiresArmedShip,
   underMissionLimit
 } from '../../config/missions.js';
@@ -28,7 +28,7 @@ import {
   dockedReceiptRefusal,
   dockedReceiptSchema
 } from '../../lib/docked-receipt.js';
-import { awardCaptainXp } from '../../lib/captain.js';
+import { awardCaptainXp, captainTraits } from '../../lib/captain.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { activeLockouts, stationLockoutRefusal } from '../../lib/customs.js';
 import { activeGuildBans } from '../../lib/guild-ban.js';
@@ -51,12 +51,12 @@ import { withColorsBonus } from '../../config/factions.js';
 import {
   LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, isMissionSponsor, missionFaction, standingsOf,
   withCrewReputationBonus, withCrewRivalHarmCut,
-  withQuirkReputationBonus
+  withQuirkReputationBonus, withSkillRivalHarmCut
 } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleCustomsSeizure } from '../../lib/penalty-settlement.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
-import { quirkCredits, quirkMult } from '../../config/pilot-quirks.js';
+import { quirkCredits, quirkMult, quirkSum } from '../../config/pilot-quirks.js';
 import { recordOnboardingCharting } from '../../lib/onboarding.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 import { addSharedSchemas } from '../../schemas/index.js';
@@ -269,9 +269,16 @@ const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
 const isGather = (offer) => offer.type === 'MISSION_TYPE_GATHER';
 // The mission types whose XP a charting and research pilot quirk raises.
 const RESEARCH_TYPES = ['MISSION_TYPE_CHARTING', 'MISSION_TYPE_RESEARCH'];
-// The pilot quirk term that raises a payout of `type`; a type without one is paid as signed.
-const payoutTermOf = (type) => (['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY'].includes(type) ? 'combatPayoutMult'
-  : ['MISSION_TYPE_PASSAGE', 'MISSION_TYPE_RESCUE_PASSAGE'].includes(type) ? 'passagePayoutMult' : null);
+// The pilot quirk or captain skill term that raises a payout of each type; a type without one has none.
+const PAYOUT_TERMS = Object.freeze({
+  MISSION_TYPE_PASSAGE: 'passagePayoutMult',
+  MISSION_TYPE_RESCUE_PASSAGE: 'passagePayoutMult',
+  MISSION_TYPE_RESEARCH: 'researchPayoutMult',
+  MISSION_TYPE_GATHER: 'gatherPayoutMult',
+  MISSION_TYPE_CONVOY_ESCORT: 'combatPayoutMult',
+  MISSION_TYPE_BOUNTY: 'combatPayoutMult'
+});
+const payoutTermOf = (type) => PAYOUT_TERMS[type] ?? null;
 const CARGO_SUFFIX = ['leaseId', 'sessionId', 'cargoSeq', 'remaining'];
 
 const lockoutsSchema = {
@@ -457,8 +464,10 @@ export default async function missionsRoutes(fastify) {
           code: 'covert_mission_limit_reached', limit: 1
         });
       }
-      if (!underMissionLimit(held.map((row) => row.offer), offer.type)) {
-        const limit = MISSION_LIMITS[offer.type];
+      const heldOffers = held.map((row) => row.offer);
+      const sharedSlots = quirkSum(ship.traits, 'sharedMissionSlots');
+      if (!underMissionLimit(heldOffers, offer.type, sharedSlots)) {
+        const limit = missionLimits(heldOffers, sharedSlots)[offer.type];
         return fail(409, `At most ${limit} missions of this type can be held at once. Complete or abandon one first.`, {
           code: 'mission_limit_reached',
           type: offer.type,
@@ -538,8 +547,11 @@ export default async function missionsRoutes(fastify) {
       where: { playerId: request.user.sub, completedAt: { gte: new Date(nowMs - COMPLETED_IDS_WINDOW_MS) } },
       orderBy: [{ completedAt: 'desc' }, { id: 'desc' }], take: COMPLETED_IDS_MAX, select: { missionId: true }
     });
+    // Only a captain skill adds a mission slot, so the traits alone are enough here.
+    const captain = await prisma.captain.findUnique({ where: { playerId: request.user.sub } });
+    const limits = missionLimits(missions.map((mission) => mission.offer), quirkSum(captainTraits(captain), 'sharedMissionSlots'));
     const body = {
-      missions, limits: MISSION_LIMITS, abandon_terms: abandonTermsBody(missions, { spentStations, nowMs }),
+      missions, limits, abandon_terms: abandonTermsBody(missions, { spentStations, nowMs }),
       active: missions[0] ?? null, standings, completed_mission_ids: completed.map((row) => row.missionId)
     };
     // Passengers of abandoned passages still aboard, the contract's HostageState, until they disembark.
@@ -801,8 +813,10 @@ export default async function missionsRoutes(fastify) {
         // beyond the signed reward are paid (and shared with the crew) like the rest of it.
         const clandestineBonus = covert && !claim.wasDetected && bribe === 0
           ? clandestineBonusCredits(ship.crew, claim.rewardCredits, active.offer.clandestine_bonus_credits ?? 0) : 0;
-        // A pilot quirk raises the payout of its mission types, on top of what the engine signed.
-        const rewardCredits = quirkCredits(claim.rewardCredits + clandestineBonus, ship.traits, payoutTermOf(active.offer.type));
+        // C6_SHADOW_BROKER raises a covert mission's pay by a share of what the engine signed (its clean bonus included,
+        // the Smuggler's extra not); then a pilot quirk or captain skill of the mission's type raises the whole.
+        const covertBonus = covert ? quirkCredits(claim.rewardCredits, ship.traits, 'covertPayoutMult') - claim.rewardCredits : 0;
+        const rewardCredits = quirkCredits(claim.rewardCredits + clandestineBonus + covertBonus, ship.traits, payoutTermOf(active.offer.type));
         // Read before the payout record below, which is what a bribe claim delivered later is charged against.
         const bribeCharge = await completionBribeCharge(tx, playerId, missionId, bribe);
         await tx.completedMission.create({
@@ -842,9 +856,11 @@ export default async function missionsRoutes(fastify) {
             ? (claim.wasDetected ? LEDGER_REASONS.COMPLETE_COVERT_DETECTED : LEDGER_REASONS.COMPLETE_COVERT_CLEAN)
             : LEDGER_REASONS.MISSION_COMPLETED;
         const harmsRival = covert && claim.wasDetected && bribe === 0;
+        const rivalHarm = harmsRival
+          ? withSkillRivalHarmCut(withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew), ship.traits) : 0;
         await adjustMissionReputation(tx, playerId, factionId, reputationChange,
           harmsRival ? active.offer.opposed_faction_id : null,
-          harmsRival ? withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew) : 0,
+          rivalHarm,
           { reason, missionId, bribePaidCredits: bribe });
         // The ledger always records a paid bribe to a sponsor, even when no standing moved (a capped or zero gain).
         if (factionId && bribe > 0 && !(await tx.reputationLedger.findFirst({ where: { playerId, missionId, reason } }))) {
@@ -877,7 +893,7 @@ export default async function missionsRoutes(fastify) {
         // run completed undetected moves the crew half as much.
         const factionDeltas = [
           ...(factionId ? [{ factionId, delta: reputationChange }] : []),
-          ...(harmsRival ? [{ factionId: active.offer.opposed_faction_id, delta: -Math.abs(withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew)) }] : [])
+          ...(harmsRival ? [{ factionId: active.offer.opposed_faction_id, delta: -Math.abs(rivalHarm) }] : [])
         ];
         const settledCrew = await recordCrewSettlement(tx, ship, payroll, {
           settlement: missionSettlement(active.offer, { speedBonus }),

@@ -227,7 +227,7 @@ export default async function cargoRoutes(fastify) {
           // Guarded increment; throwing rolls back the stored hold with it, so the record stays
           // creditable once the balance allows.
           const payroll = await payrollCrewOf(tx, playerId, ship);
-          // The Quartermaster's and pilot quirk's bonus is paid on top of the proceeds, so the crew share it too.
+          // The bonus of the Quartermaster, pilot quirk and captain skill is on top of the proceeds, so the crew share it too.
           bonusCredits = oreSaleBonusCredits(ship.crew, proceeds, ship.traits);
           split = deductCrewRevenueShare(payroll, ship.traits, proceeds + bonusCredits, { deferred: deferCrewPay });
           const credited = await changeCredits(tx, playerId, split.netCredits, {

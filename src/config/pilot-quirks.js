@@ -6,6 +6,7 @@
 //   xpMult  Captain XP (doctrineXpMult)
 //   inspectShield  customs inspection (crewCustomsMults)
 //   terms   the meta-service's own prices and payouts (quirkMult, quirkSum)
+// The captain skills that act on those are listed here too (SKILL_TERMS), so one lookup serves both.
 
 export const MOTIVATIONS = Object.freeze(['EXPLORATION', 'WEALTH', 'COMMUNITY', 'POWER', 'REVENGE', 'FREEDOM', 'LEGACY', 'DEBT']);
 
@@ -40,15 +41,30 @@ export const PILOT_QUIRKS = Object.freeze({
   PQ_LEAN_PAYROLL: quirk('DEBT', 'Lean Payroll', { crew: { wageMult: 0.88 }, terms: { innCostMult: 0.9 } })
 });
 
+// The terms of the captain skills (src/config/captain.js TRAITS) that act on the meta-service's own payouts, prices,
+// reputation and mission slots. They are read as a quirk's `terms` are, so a skill and a quirk on the same term
+// combine as two quirks would: multipliers multiply (the order makes no difference), shares add.
+export const SKILL_TERMS = Object.freeze({
+  S4_DEEP_SURVEYOR: Object.freeze({ researchPayoutMult: 1.25, chartPayoutMult: 1.25 }),
+  S5_PROSPECTOR_EYE: Object.freeze({ gatherPayoutMult: 1.15, oreSaleMult: 1.1 }),
+  // `sharedMissionSlots` are extra missions of either shared type, not of each (missionLimits).
+  S6_ASTROGATOR_PRIME: Object.freeze({ sharedMissionSlots: 1, cooldownMult: 0.65 }),
+  C4_FACTION_ENVOY: Object.freeze({ repGainMult: 1.25, rivalLossMult: 0.8 }),
+  // `lowSecMasterHires` above 0 waives a Master's standing requirement at a low or null security dock.
+  C6_SHADOW_BROKER: Object.freeze({ covertPayoutMult: 1.2, lowSecMasterHires: 1 })
+});
+
+const termsOf = (id) => PILOT_QUIRKS[id]?.terms ?? SKILL_TERMS[id];
+
 export const isPilotQuirk = (id) => Object.hasOwn(PILOT_QUIRKS, id);
 
 export const quirkIdsOf = (motivation) => Object.keys(PILOT_QUIRKS).filter((id) => PILOT_QUIRKS[id].motivation === motivation);
 
-/** The product of the multiplier `term` over the quirks among `effectIds`, 1 with none. */
-export const quirkMult = (effectIds, term) => effectIds.reduce((product, id) => product * (PILOT_QUIRKS[id]?.terms?.[term] ?? 1), 1);
+/** The product of the multiplier `term` over the quirks and skills among `effectIds`, 1 with none. */
+export const quirkMult = (effectIds, term) => effectIds.reduce((product, id) => product * (termsOf(id)?.[term] ?? 1), 1);
 
-/** The sum of the share `term` over the quirks among `effectIds`, 0 with none. */
-export const quirkSum = (effectIds, term) => effectIds.reduce((sum, id) => sum + (PILOT_QUIRKS[id]?.terms?.[term] ?? 0), 0);
+/** The sum of the share `term` over the quirks and skills among `effectIds`, 0 with none. */
+export const quirkSum = (effectIds, term) => effectIds.reduce((sum, id) => sum + (termsOf(id)?.[term] ?? 0), 0);
 
-/** `credits` raised or lowered by the quirk multiplier `term`, in whole credits. */
+/** `credits` raised or lowered by the quirk and skill multiplier `term`, in whole credits. */
 export const quirkCredits = (credits, effectIds, term) => Math.round(Math.round(credits * quirkMult(effectIds, term) * 1e6) / 1e6);
