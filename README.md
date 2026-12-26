@@ -241,7 +241,7 @@ HOST="0.0.0.0"
 # ENFORCEMENT_PRIVATE_KEY_FILE)
 # ENFORCEMENT_ISSUER_KEY_ID=eotha-meta-service-v1
 # Station Intel (see "Station Intel"): the key that signs intel unlock vouchers, expedition crew manifests and
-# NPC settlement vouchers (see "NPC credit ransoms and merchant trade")
+# NPC settlement vouchers (see "NPC settlement")
 # INTEL_VOUCHER_PRIVATE_KEY_FILE=  # PEM Ed25519 private key; not the login key and not the claim key
 # INTEL_VOUCHER_KEY_ID=eotha-meta-service-voucher-v1
 ```
