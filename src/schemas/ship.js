@@ -70,21 +70,23 @@ const loadoutFields = {
 const loadoutRequired = ['ship_id', 'components', 'ship_attributes'];
 
 // The refusals of a docked purchase: the docked receipt and the docked gate (src/lib/docked-receipt.js, docked-gate.js), the dock's
-// stock (src/lib/outfitting-station.js) and the rules of the purchase itself.
-const shipErrors = () => ({
+// stock (src/lib/outfitting-station.js) and the rules of the purchase itself. `props` and `codes` are the 403 fields and
+// codes only one of the routes answers.
+const shipErrors = ({ props = {}, codes = [] } = {}) => ({
   ...standardErrors({ validated: true }),
   403: errorBody({
     ...stationLockoutProps,
     componentType: { type: 'string', description: 'The component type a stock refusal names.' },
     maxTier: { type: 'integer', description: 'The highest tier the dock stocks (a stock refusal).' },
     qualityGrade: { type: 'string', description: 'The quality grade a stock refusal names.' },
-    artisanMaxTier: { type: 'integer', description: 'The highest tier the dock stocks in Artisan grade.' }
+    artisanMaxTier: { type: 'integer', description: 'The highest tier the dock stocks in Artisan grade.' },
+    ...props
   }, {
     description: 'The docked receipt is missing, not this pilot\'s, stale or from a docking that has ended; the station or the guild has locked the pilot out; the dock does not stock what was asked; or the purchase is not allowed for this pilot.',
     codes: [
       ...DOCKED_RECEIPT_CODES, STATION_LOCKOUT_CODE, 'lander_not_stocked', 'lander_tier_not_stocked', 'lander_quality_not_stocked',
       'component_not_stocked', 'tier_not_stocked', 'quality_not_stocked', 'guest_hull_locked', 'lander_restricted_guest_or_t1',
-      'terminal_barred_hostile'
+      'terminal_barred_hostile', ...codes
     ]
   }),
   503: claimKeyUnavailable
@@ -120,7 +122,14 @@ export const upgradeResponses = {
     }, { required: [...loadoutRequired, 'cost', 'credits', 'qualityGrade', 'standingBand', 'blackMarket', 'token'] }),
     description: 'The part is fitted and paid for.'
   },
-  ...shipErrors(),
+  ...shipErrors({
+    props: {
+      factionId: { type: 'string', description: 'The faction governing the dock (hull_standing_too_low).' },
+      requiredStanding: { type: 'integer', description: 'The standing that faction asks for (hull_standing_too_low).' },
+      standing: { type: 'integer', description: 'The pilot\'s standing with that faction (hull_standing_too_low).' }
+    },
+    codes: ['hull_standing_too_low']
+  }),
   400: errorBody({
     maxTier: { type: 'integer', description: 'The ceiling a tier_above_component_max or tier_above_hull_cap refusal names.' },
     hullTier: { type: 'integer', description: 'The hull tier a tier_above_hull_cap refusal is measured against.' },

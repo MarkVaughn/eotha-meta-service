@@ -78,6 +78,11 @@ export const HOSTILE_MAX_STANDING = -500;
 export const UNFRIENDLY_MAX_STANDING = -150;
 export const FRIENDLY_MIN_STANDING = 150;
 export const TRUSTED_MIN_STANDING = 450;
+
+// A dock a faction governs sells this hull tier only to a pilot it holds at this standing or better. A dock without a
+// faction (the guild shipyard included) asks for none, and a hull already at the tier is kept, repaired and regraded.
+export const STANDING_GATED_HULL_TIER = 5;
+export const STANDING_GATED_HULL_MIN_STANDING = FRIENDLY_MIN_STANDING;
 export const FLYING_COLORS_MIN_STANDING = 500;
 export const PARAGON_MIN_STANDING = 800;
 
