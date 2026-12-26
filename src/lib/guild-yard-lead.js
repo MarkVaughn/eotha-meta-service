@@ -11,6 +11,11 @@
 //               claim (src/lib/combat-settlement.js).
 // A lead grants nothing: the engine still discloses the shipyard only to a pilot in or near its system, and the client
 // marks the lead on its own map until then.
+//
+// target_tag (1.66.0) is the IntelItem.target_tag of the GUILD_YARD_LEAD item about the shipyard for this pilot, which
+// lets the client tell that a sealed item is about a shipyard the pilot already knows. Every source may carry it
+// (GuildYardLeadClaim.target_tag, CombatOutcomeClaim.revealed_guild_yard_target_tag). It is not signed: a malformed one
+// counts as empty and never fails the lead, and nothing is granted or refused on it.
 import { verify } from 'node:crypto';
 import { H3_PATTERN, UUID_PATTERN } from '../config/patterns.js';
 
@@ -18,6 +23,10 @@ export const GUILD_YARD_LEAD_DOMAIN = Buffer.from('EOTHA_GUILD_YARD_LEAD_V1', 'a
 
 // How the pilot learned of a shipyard (KnownGuildYard.source).
 export const LEAD_SOURCES = Object.freeze({ INTEL: 'INTEL', MERCY_PLEA: 'MERCY_PLEA', RESCUE: 'RESCUE' });
+
+const TARGET_TAG_BYTES = 16;
+// 16 bytes are 22 base64 characters, 24 with padding.
+const TARGET_TAG_MAX_CHARS = 24;
 
 const RESCUE_INTEL_ID = /^rescue-[0-9a-f]{32}$/;
 
@@ -75,11 +84,23 @@ export function verifyGuildYardLeadClaim(claim, publicKey) {
 
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/;
 
+const NO_TAG = () => Buffer.alloc(0);
+
+/** A decoded target tag as a Buffer: its 16 bytes, else empty. */
+export const targetTagOf = (bytes) => (bytes?.length === TARGET_TAG_BYTES ? Buffer.from(bytes) : NO_TAG());
+
+/** A proto-JSON (base64) target tag as targetTagOf gives it; empty for anything that is not one. Never throws. */
+export const targetTagFromJson = (value) =>
+  (typeof value === 'string' && value.length <= TARGET_TAG_MAX_CHARS && BASE64.test(value)
+    ? targetTagOf(Buffer.from(value, 'base64'))
+    : NO_TAG());
+
 /**
  * A relayed GuildYardLeadClaim (IntelDetailResponse.guild_yard_lead as camelCase proto-JSON; a zero value may be
  * omitted, issuedAtMs may be a decimal string and the signature is base64) in the form this module
- * verifies: `{ pilotId, stationId, systemH3, intelId, issuedAtMs, signature }` with the signature as a Buffer. Null when
- * a field has the wrong shape. Says nothing about the signature or the contract's rules (guildYardLeadProblem).
+ * verifies: `{ pilotId, stationId, systemH3, intelId, issuedAtMs, signature, targetTag }` with the signature and the tag
+ * as Buffers. Null when a signed field or the signature has the wrong shape; the unsigned targetTag is empty instead
+ * (targetTagFromJson). Says nothing about the signature or the contract's rules (guildYardLeadProblem).
  */
 export function leadClaimFromJson(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -94,7 +115,7 @@ export function leadClaimFromJson(raw) {
   if ([pilotId, stationId, systemH3, intelId].includes(null)) return null;
   if (!Number.isSafeInteger(issuedAtMs) || issuedAtMs < 0) return null;
   if (typeof rawSignature !== 'string' || rawSignature.length > 128 || !BASE64.test(rawSignature)) return null;
-  return { pilotId, stationId, systemH3, intelId, issuedAtMs, signature: Buffer.from(rawSignature, 'base64') };
+  return { pilotId, stationId, systemH3, intelId, issuedAtMs, signature: Buffer.from(rawSignature, 'base64'), targetTag: targetTagFromJson(raw.targetTag) };
 }
 
 /**
@@ -112,15 +133,26 @@ export function guildYardLeadProblem(claim, pilotId) {
 }
 
 /**
- * `db` is the Prisma client or an open transaction. Keeps the lead `{ stationId, systemH3, source, sourceRef,
- * learnedAtMs }` for `playerId` unless the pilot already has one to that shipyard, which stands unchanged. Returns
- * `{ lead, isNew }`, `lead` the row the pilot holds for the shipyard.
+ * `db` is the Prisma client or an open transaction. Sets the tag of `playerId`'s lead to `stationId` when there is such a
+ * lead and it has none; a stored tag is never replaced, and an empty `targetTag` changes nothing. Creates no lead.
  */
-export async function recordKnownGuildYard(db, playerId, { stationId, systemH3, source, sourceRef, learnedAtMs }) {
+export async function fillGuildYardTag(db, playerId, stationId, targetTag) {
+  if (!targetTag?.length) return;
+  await db.knownGuildYard.updateMany({ where: { playerId, stationId, targetTag: null }, data: { targetTag } });
+}
+
+/**
+ * `db` is the Prisma client or an open transaction. Keeps the lead `{ stationId, systemH3, source, sourceRef,
+ * learnedAtMs, targetTag }` for `playerId` unless the pilot already has one to that shipyard, which stands unchanged but
+ * for an empty tag, which this one fills (fillGuildYardTag). Returns `{ lead, isNew }`, `lead` the row the pilot holds
+ * for the shipyard.
+ */
+export async function recordKnownGuildYard(db, playerId, { stationId, systemH3, source, sourceRef, learnedAtMs, targetTag }) {
   const { count } = await db.knownGuildYard.createMany({
-    data: [{ playerId, stationId, systemH3, source, sourceRef, learnedAt: new Date(learnedAtMs) }],
+    data: [{ playerId, stationId, systemH3, source, sourceRef, learnedAt: new Date(learnedAtMs), targetTag: targetTag?.length ? targetTag : null }],
     skipDuplicates: true
   });
+  if (count === 0) await fillGuildYardTag(db, playerId, stationId, targetTag);
   const lead = await db.knownGuildYard.findUnique({ where: { playerId_stationId: { playerId, stationId } } });
   return { lead, isNew: count === 1 };
 }
@@ -134,5 +166,6 @@ export const leadView = (lead) => ({
   station_id: lead.stationId,
   system_h3: lead.systemH3,
   source: lead.source,
-  learned_at_ms: lead.learnedAt.getTime()
+  learned_at_ms: lead.learnedAt.getTime(),
+  ...(lead.targetTag && { target_tag: Buffer.from(lead.targetTag).toString('base64') })
 });

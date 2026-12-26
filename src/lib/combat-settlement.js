@@ -61,7 +61,9 @@ import {
 } from './crew.js';
 import { takeCredits } from './customs.js';
 import { imposeGuildBan } from './guild-ban.js';
-import { LEAD_SOURCES, isYardId, isYardSystem, recordKnownGuildYard } from './guild-yard-lead.js';
+import {
+  LEAD_SOURCES, fillGuildYardTag, isYardId, isYardSystem, recordKnownGuildYard, targetTagFromJson, targetTagOf
+} from './guild-yard-lead.js';
 import { isTraumatized } from './infirmary.js';
 import {
   flagForCustoms,
@@ -274,7 +276,8 @@ export function claimFromProto(message) {
     lockoutStationIds: [...(message.lockoutStationIds ?? [])],
     crimeGuildId: message.crimeGuildId ?? '',
     revealedGuildYardId: message.revealedGuildYardId ?? '',
-    revealedGuildYardH3: message.revealedGuildYardH3 ?? ''
+    revealedGuildYardH3: message.revealedGuildYardH3 ?? '',
+    revealedGuildYardTargetTag: targetTagOf(message.revealedGuildYardTargetTag)
   };
 }
 
@@ -375,7 +378,9 @@ export function claimFromJson(raw) {
       lockoutStationIds: jsonList(claim.lockoutStationIds, jsonString),
       crimeGuildId: jsonString(claim.crimeGuildId),
       revealedGuildYardId: jsonString(claim.revealedGuildYardId),
-      revealedGuildYardH3: jsonString(claim.revealedGuildYardH3)
+      revealedGuildYardH3: jsonString(claim.revealedGuildYardH3),
+      // Not signed, so a malformed one is empty rather than a malformed claim.
+      revealedGuildYardTargetTag: targetTagFromJson(claim.revealedGuildYardTargetTag)
     };
   } catch (err) {
     if (err instanceof Malformed) return null;
@@ -751,8 +756,9 @@ function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
 
 /**
  * Inside `tx`: keeps the shipyard `claim` reveals (a pirates' mercy plea, eotha-contracts 1.48.0) as `playerId`'s lead,
- * learned when the fight ended, unless the pilot already holds one to it. Returns `{ stationId, systemH3, source,
- * learnedAtMs, isNew }` for the lead the pilot holds, which is the earlier one when `isNew` is false.
+ * learned when the fight ended, unless the pilot already holds one to it (whose empty tag it fills). Returns
+ * `{ stationId, systemH3, source, learnedAtMs, isNew }` for the lead the pilot holds, which is the earlier one when
+ * `isNew` is false.
  */
 async function revealGuildYard(tx, playerId, claim) {
   const { lead, isNew } = await recordKnownGuildYard(tx, playerId, {
@@ -760,7 +766,8 @@ async function revealGuildYard(tx, playerId, claim) {
     systemH3: claim.revealedGuildYardH3,
     source: LEAD_SOURCES.MERCY_PLEA,
     sourceRef: claim.nonce.toString('hex'),
-    learnedAtMs: claim.completedAtMs
+    learnedAtMs: claim.completedAtMs,
+    targetTag: claim.revealedGuildYardTargetTag
   });
   return { stationId: lead.stationId, systemH3: lead.systemH3, source: lead.source, learnedAtMs: lead.learnedAt.getTime(), isNew };
 }
@@ -876,7 +883,8 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
  * engine's penalty delivery and the client's relay: one transaction under the pilot's lock that applies every effect
  * (applyCombatOutcome), records it in CombatLedger and raises the authority revision. A claim whose nonce is new but
  * whose fight the pilot already settled (the engine signs a finished fight again, with a fresh nonce, when it restarts
- * before recording the first claim) applies nothing and is answered, as a repeat, with that first settlement. `nowMs` is
+ * before recording the first claim) applies nothing and is answered, as a repeat, with that first settlement; the one
+ * thing a repeat of either kind does is fill an empty shipyard target tag (fillGuildYardTag). `nowMs` is
  * the settlement time the tow decision is made at; it defaults to this service's clock once the lock is held, so waiting
  * for the lock cannot make a settlement look earlier than it is.
  *
@@ -913,6 +921,8 @@ export async function settleCombatOutcome({ prisma, fastify, playerId, claim, no
     if (byNonce && byNonce.pilotId !== playerId) return { failure: NONCE_CONFLICT };
     const previous = byNonce ?? await tx.combatLedger.findUnique({ where: { pilotId_combatId: { pilotId: playerId, combatId } } });
     if (previous) {
+      // The one effect a repeat has: its shipyard tag (1.66.0), for a lead kept without one.
+      if (claim.revealedGuildYardId) await fillGuildYardTag(tx, playerId, claim.revealedGuildYardId, claim.revealedGuildYardTargetTag);
       const projection = await projectionForDuplicate(tx, fastify, playerId, previous.authorityRevision, settledAtMs);
       return { replayed: true, ledger: previous, authorityRevision: previous.authorityRevision, projection, ...(await current()) };
     }
