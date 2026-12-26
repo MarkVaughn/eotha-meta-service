@@ -70,7 +70,7 @@ const sightingProps = {
 };
 
 /** How the pilot first learned of a shipyard (LEAD_SOURCES in src/lib/guild-yard-lead.js). */
-export const leadSource = { type: 'string', description: 'INTEL, MERCY_PLEA or RESCUE.' };
+export const leadSource = { type: 'string', description: 'INTEL, MERCY_PLEA, RESCUE or MERCHANT.' };
 
 const lead = object(
   {

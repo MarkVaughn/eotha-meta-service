@@ -7,9 +7,11 @@ import {
 import {
   canonicalRansomPayload,
   canonicalSettlementPayload,
+  canonicalTipPayload,
   canonicalTradePayload,
   signSettlementVoucher,
   verifyRansomReceipt,
+  verifyTipReceipt,
   verifyTradeRecord
 } from '../src/lib/npc-settlement.js';
 import { MAX_REWARD_CREDITS } from '../src/config/missions.js';
@@ -28,8 +30,18 @@ const TRADE_VECTOR =
 const TRADE_SIGNATURE =
   'HK2iGk78RvjzLgdC6zj9d28axFfW5xK4Zk+No7vT1StD05Ccb3iJrjghylivIbFLxdMZHkAhqihqilHx2Wm5Bg==';
 
+const TIP_VECTOR =
+  '454f5448415f4e50435f5449505f56310700000070696c6f742d31f401000000000000f9464230a1010000b91b4430a1010000efefefefefefefefefefefefefefefef';
+const TIP_SIGNATURE =
+  '0FKXsunVME/yznlSPRyoMkJFb/0+2E1Qj2Ol3QjtKge+4ST5do3ykrZHGmlDjtV0T8fLtH9H0menLW/ygg7ICQ==';
+const TIP_VOUCHER_VECTOR =
+  '454f5448415f4e50435f534554544c454d454e545f56310d000000766f75636865722d6b65792d310700000070696c6f742d3103000000efefefefefefefefefefefefefefefeff40100000000000058514230a1010000';
+const TIP_VOUCHER_SIGNATURE =
+  'qKp5XNSbWEvEA827R6fn1qgHqeuxaUesssyiOTOGWSUaH/HlOSxsjOAibRHzCw9wrWyHKZjROfTNJD3nyZFwDg==';
+
 const SYSTEM = '8828308281fffff';
 const WINDOW_MS = 20_000;
+const TIP_WINDOW_MS = 120_000;
 const BUY = 1;
 const SELL = 2;
 
@@ -82,6 +94,14 @@ const vectorVoucher = () => ({
   settledAtMs: 1791811015000
 });
 
+const vectorTip = () => ({
+  pilotId: 'pilot-1',
+  amountCredits: 500,
+  issuedAtMs: 1791811012345,
+  expiresAtMs: 1791811132345,
+  nonce: Buffer.alloc(16, 0xef).toString('base64')
+});
+
 // The contract's encoders, written out here rather than imported from src/, so the verifiers and the voucher are
 // checked against an independent implementation.
 const u32 = (n) => {
@@ -116,6 +136,11 @@ const tradeBytes = (r) =>
     u64(r.totalCredits), u64(r.issuedAtMs), u64(r.expiresAtMs), Buffer.from(r.nonce, 'base64'), id(r.leaseId),
     id(r.sessionId), u64(r.seq), ...lotBytes(r.remaining)
   ]);
+const tipBytes = (r) =>
+  Buffer.concat([
+    Buffer.from('EOTHA_NPC_TIP_V1', 'ascii'),
+    str(r.pilotId), u64(r.amountCredits), u64(r.issuedAtMs), u64(r.expiresAtMs), Buffer.from(r.nonce, 'base64')
+  ]);
 const voucherBytes = (v) =>
   Buffer.concat([
     Buffer.from('EOTHA_NPC_SETTLEMENT_V1', 'ascii'),
@@ -146,12 +171,22 @@ const tradeFor = (pilot, leaseId, sessionId, seq, overrides = {}, key = rtseKey)
   }, tradeBytes, key);
 };
 
+/** A tip receipt the engine would sign for `pilot` now: a shipyard's price. */
+const tipFor = (pilot, overrides = {}, key = rtseKey) => {
+  const issuedAtMs = overrides.issuedAtMs ?? Date.now();
+  return signed({
+    pilotId: pilot.id, amountCredits: 500, issuedAtMs, expiresAtMs: issuedAtMs + TIP_WINDOW_MS, nonce: freshNonce(),
+    ...overrides
+  }, tipBytes, key);
+};
+
 const stored = (lot) => ({
   resource_type: lot.resourceType, units_milli: lot.unitsMilli, grade: lot.grade, purity_bp: lot.purityBp,
   origin_system_h3: lot.originSystemH3, origin_faction_id: lot.originFactionId, customs_status: lot.customsStatus
 });
 
 const pay = (pilot, ransomReceipt) => call(pilot, 'POST', '/game/npc/ransom', { ransomReceipt });
+const buyTip = (pilot, tipReceipt) => call(pilot, 'POST', '/game/npc/tip', { tipReceipt });
 const trade = (pilot, tradeRecord, extra = {}) => call(pilot, 'POST', '/game/npc/trade', { tradeRecord, ...extra });
 const lease = async (pilot) => json(await call(pilot, 'POST', '/game/cargo/lease')).cargo.lease_id;
 const hold = async (pilot) => json(await call(pilot, 'GET', '/game/cargo')).lots;
@@ -336,6 +371,129 @@ describe('POST /game/npc/ransom', () => {
       app.claimKey = claimKey;
       app.intelVoucherKey = null;
       refused(await pay(pilot, receipt), 503, 'npc_voucher_key_not_configured');
+    } finally {
+      Object.assign(app, { claimKey, intelVoucherKey });
+    }
+    assert.equal(await credits(pilot), 5000);
+    assert.equal(await settlements(pilot), 0);
+  });
+});
+
+describe('POST /game/npc/tip', () => {
+  const ledger = (pilot) => app.prisma.creditLedger.findMany({
+    where: { playerId: pilot.id, reason: 'NPC_TIP' }, select: { amount: true, referenceId: true }
+  });
+
+  test('matches the eotha-contracts vectors for the receipt and its voucher', () => {
+    assert.equal(canonicalTipPayload(vectorTip()).toString('hex'), TIP_VECTOR);
+    assert.equal(tipBytes(vectorTip()).toString('hex'), TIP_VECTOR);
+    const publicKey = createPublicKey(vectorKey);
+    const receipt = { ...vectorTip(), signature: TIP_SIGNATURE };
+    assert.equal(verifyTipReceipt(receipt, publicKey), true);
+    for (const change of [
+      { pilotId: 'pilot-2' }, { amountCredits: 1 }, { issuedAtMs: 1791811012344 }, { expiresAtMs: 1791811132346 },
+      { nonce: freshNonce() }
+    ]) {
+      assert.equal(verifyTipReceipt({ ...receipt, ...change }, publicKey), false, JSON.stringify(change));
+    }
+
+    const voucher = signSettlementVoucher({ keyId: 'voucher-key-1', privateKey: vectorKey }, {
+      pilotId: 'pilot-1', kind: 3, receiptNonce: Buffer.alloc(16, 0xef), amountCredits: 500, settledAtMs: 1791811015000
+    });
+    assert.equal(voucher.signature, TIP_VOUCHER_SIGNATURE);
+    assert.equal(voucherBytes(voucher).toString('hex'), TIP_VOUCHER_VECTOR);
+  });
+
+  test('debits a tip once, under its own ledger reason', async () => {
+    const pilot = await richPilot(5000);
+    const receipt = tipFor(pilot);
+    const paid = ok(await buyTip(pilot, receipt));
+    assert.deepEqual([paid.credits, paid.replayed], [4500, false]);
+    assertVoucher(paid.voucher, { pilot, kind: 3, nonce: receipt.nonce, amount: 500 });
+    assert.equal(await credits(pilot), 4500);
+    assert.equal(await settlements(pilot), 1);
+    assert.deepEqual(await ledger(pilot), [{ amount: -500, referenceId: Buffer.from(receipt.nonce, 'base64').toString('hex') }]);
+  });
+
+  test('answers a repeat, expired or signed anew under the same nonce, with the same voucher', async () => {
+    const pilot = await richPilot(500);
+    const receipt = tipFor(pilot);
+    const first = ok(await buyTip(pilot, receipt));
+
+    const expired = ok(await later(TIP_WINDOW_MS + 1000, () => buyTip(pilot, receipt)));
+    assert.deepEqual(expired, { voucher: first.voucher, credits: 0, replayed: true });
+    // A later greeting of the ship, in this engine session or another.
+    const anew = ok(await buyTip(pilot, tipFor(pilot, { nonce: receipt.nonce, issuedAtMs: Date.now() + 1 })));
+    assert.deepEqual(anew, expired);
+    assert.equal(await settlements(pilot), 1);
+    assert.equal((await ledger(pilot)).length, 1);
+  });
+
+  test('refuses an expired receipt without a debit', async () => {
+    const pilot = await richPilot(5000);
+    refused(await buyTip(pilot, tipFor(pilot, { issuedAtMs: Date.now() - TIP_WINDOW_MS - 1000 })), 409, 'npc_payment_expired');
+    assert.equal(await credits(pilot), 5000);
+    assert.equal(await settlements(pilot), 0);
+  });
+
+  test('never takes part of a price the balance does not cover', async () => {
+    const pilot = await richPilot(499);
+    const receipt = tipFor(pilot);
+    const res = await buyTip(pilot, receipt);
+    refused(res, 402, 'insufficient_credits');
+    assert.deepEqual([json(res).cost_credits, json(res).credits], [500, 499]);
+    assert.equal(await credits(pilot), 499);
+    assert.equal(await settlements(pilot), 0);
+    // A refusal is not a settlement: the receipt still pays once there is enough.
+    await setCredits(pilot, 500);
+    assert.equal(ok(await buyTip(pilot, receipt)).credits, 0);
+  });
+
+  test('refuses a receipt that is not this pilot\'s engine-signed one', async () => {
+    const pilot = await richPilot(5000);
+    const other = await richPilot(5000);
+    for (const receipt of [
+      tipFor(other),
+      tipFor(pilot, {}, loginKey),
+      { ...tipFor(pilot), amountCredits: 1 },
+      tipFor(pilot, { amountCredits: 0 }),
+      tipFor(pilot, { expiresAtMs: Date.now() + 10 * TIP_WINDOW_MS })
+    ]) {
+      refused(await buyTip(pilot, receipt), 403, 'npc_tip_receipt_invalid');
+    }
+    assert.equal((await buyTip(pilot, { ...tipFor(pilot), nonce: 'short' })).statusCode, 400);
+    assert.equal(await credits(pilot), 5000);
+    assert.equal(await credits(other), 5000);
+    assert.equal(await settlements(pilot), 0);
+  });
+
+  test('does not answer a tip with the voucher of another kind of settlement', async () => {
+    const pilot = await richPilot(5000);
+    const ransom = ransomFor(pilot);
+    ok(await pay(pilot, ransom));
+    refused(await buyTip(pilot, tipFor(pilot, { nonce: ransom.nonce })), 409, 'npc_nonce_conflict');
+    assert.equal(await credits(pilot), 3500);
+  });
+
+  test('concurrent relays debit once', async () => {
+    const pilot = await richPilot(1000);
+    const receipt = tipFor(pilot);
+    const all = (await Promise.all([buyTip(pilot, receipt), buyTip(pilot, receipt), buyTip(pilot, receipt)])).map(ok);
+    assert.equal(all.filter((r) => !r.replayed).length, 1);
+    assert.equal(new Set(all.map((r) => r.voucher.signature)).size, 1);
+    assert.equal(await credits(pilot), 500);
+  });
+
+  test('refuses 503 before any debit without the claim key or the voucher key', async () => {
+    const pilot = await richPilot(5000);
+    const receipt = tipFor(pilot);
+    const { claimKey, intelVoucherKey } = app;
+    try {
+      app.claimKey = null;
+      assert.equal(json(await buyTip(pilot, receipt)).error, 'CLAIM_KEY_NOT_CONFIGURED');
+      app.claimKey = claimKey;
+      app.intelVoucherKey = null;
+      refused(await buyTip(pilot, receipt), 503, 'npc_voucher_key_not_configured');
     } finally {
       Object.assign(app, { claimKey, intelVoucherKey });
     }

@@ -46,7 +46,7 @@ const GROUP_ROUTES = {
     'POST /game/cargo/buy', 'POST /game/cargo/clear-export'
   ],
   refine: ['GET /game/cargo/refine', 'POST /game/cargo/refine', 'POST /game/cargo/refine/collect'],
-  npc: ['POST /game/npc/ransom', 'POST /game/npc/trade', 'POST /game/npc/rescue'],
+  npc: ['POST /game/npc/ransom', 'POST /game/npc/trade', 'POST /game/npc/rescue', 'POST /game/npc/tip'],
   factions: [
     'POST /game/factions/colors', 'POST /game/factions/renounce-paragon', 'GET /game/factions/mining-permits',
     'POST /game/factions/mining-permit', 'POST /game/factions/mining-violation'

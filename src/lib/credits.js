@@ -18,6 +18,7 @@ export const CREDIT_REASONS = Object.freeze({
   NPC_PURCHASE: 'NPC_PURCHASE', // trade record nonce
   NPC_SALE: 'NPC_SALE', // trade record nonce
   NPC_RESCUE: 'NPC_RESCUE', // reward nonce
+  NPC_TIP: 'NPC_TIP', // receipt nonce
   CHART_SALE: 'CHART_SALE', // chart id
   EXPEDITION: 'EXPEDITION', // claim nonce
   MISSION: 'MISSION', // mission id

@@ -331,9 +331,9 @@ export default async function intelRoutes(fastify) {
   });
 
   // Guild shipyard leads (eotha-contracts 1.48.0). The engine answers a gathered INTEL_CATEGORY_GUILD_YARD_LEAD item's
-  // voucher with a signed GuildYardLeadClaim, and signs a rescued crew's tip as the same claim (1.66.0); the client
-  // relays either here, from anywhere: it needs no docking. The lead is kept for good, once per shipyard; relaying it
-  // again, or a lead to a shipyard the pilot already knows by any of the three ways, changes nothing but an empty
+  // voucher with a signed GuildYardLeadClaim, and signs a rescued crew's tip (1.66.0) or a merchant's (1.67.0) as
+  // the same claim; the client relays each here, from anywhere: it needs no docking. The lead is kept for good, once per
+  // shipyard; relaying it again, or a lead to a shipyard the pilot already knows by any of the four ways, changes nothing but an empty
   // target_tag, which it fills, and is answered with the lead the pilot holds.
   fastify.post('/intel/guild-yard-lead', { schema: leadSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;

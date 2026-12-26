@@ -1,6 +1,7 @@
-// Settles NPC credit ransoms and merchant trade (eotha-contracts 1.27.0, "Credit ransoms and merchant trade") and the
-// rewards of rescued merchants (1.35.0, "Rescue outcomes"). The engine owns no credits: it signs what is to be spent or
-// paid, the client relays it, and this service settles it, each request in one transaction under the pilot's lock.
+// Settles NPC credit ransoms and merchant trade (eotha-contracts 1.27.0, "Credit ransoms and merchant trade"), the
+// rewards of rescued merchants (1.35.0, "Rescue outcomes") and the price of a merchant's tip (1.67.0, "Merchant tips").
+// The engine owns no credits: it signs what is to be spent or paid, the client relays it, and this service settles it,
+// each request in one transaction under the pilot's lock.
 import { MAX_REWARD_CREDITS } from '../../config/missions.js';
 import { SETTLEMENT } from '../../config/crew-morale.js';
 import { isFactionId } from '../../config/factions.js';
@@ -13,17 +14,19 @@ import {
   ransomReceiptSchema,
   rescueRewardSchema,
   signSettlementVoucher,
+  tipReceiptSchema,
   tradeRecordOf,
   tradeRecordSchema,
   verifyRansomReceipt,
   verifyRescueReward,
+  verifyTipReceipt,
   verifyTradeRecord
 } from '../../lib/npc-settlement.js';
 import { LEDGER_REASONS, adjustReputation, factionsClaim } from '../../lib/reputation.js';
 import { lockActiveShip, lockPilot, reissueToken, toLoadout } from '../../lib/ship.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 import { addSharedSchemas } from '../../schemas/index.js';
-import { ransomResponses, tradeResponses, rescueResponses } from '../../schemas/npc.js';
+import { ransomResponses, tradeResponses, rescueResponses, tipResponses } from '../../schemas/npc.js';
 import { SECURITY } from '../../schemas/shared.js';
 
 const ransomSchema = {
@@ -51,6 +54,15 @@ const rescueSchema = {
   security: SECURITY,
   response: rescueResponses,
   body: { type: 'object', required: ['rescueReward'], properties: { rescueReward: rescueRewardSchema } }
+};
+
+const tipSchema = {
+  tags: ['npc'],
+  summary: 'Pay for a merchant\'s tip',
+  description: 'Debits the price of a tip the engine signed, once per nonce, and answers the signed voucher the engine takes.',
+  security: SECURITY,
+  response: tipResponses,
+  body: { type: 'object', required: ['tipReceipt'], properties: { tipReceipt: tipReceiptSchema } }
 };
 
 const refusal = (status, error, code, extra = {}) => ({ status, body: { error, code, ...extra } });
@@ -153,6 +165,46 @@ export default async function npcRoutes(fastify) {
     if (outcome.refused) return send(reply, outcome.refused);
     return {
       voucher: voucherOf(outcome.row, NPC_SETTLEMENT_KIND.RANSOM),
+      credits: outcome.credits,
+      replayed: outcome.replayed
+    };
+  });
+
+  // A merchant's tip: debited once per nonce, never partly, and only inside the receipt's payment window. Every
+  // greeting of the ship signs a new receipt under the same nonce, so a later one is answered with the same voucher and
+  // debits nothing, whatever the time. The receipt says nothing of what the merchant knows.
+  fastify.post('/npc/tip', { schema: tipSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+    const playerId = request.user.sub;
+    const receipt = request.body.tipReceipt;
+    if (receipt.pilotId !== playerId || !verifyTipReceipt(receipt, fastify.claimKey.key)) {
+      return send(reply, refusal(403, 'The tip receipt is not valid for this pilot.', 'npc_tip_receipt_invalid'));
+    }
+    if (!fastify.intelVoucherKey) return send(reply, noVoucherKey);
+    const nonce = Buffer.from(receipt.nonce, 'base64');
+    const { amountCredits } = receipt;
+
+    const outcome = await transact(async (tx) => {
+      await lockPilot(tx, playerId);
+      const settled = await tx.npcSettlement.findUnique({ where: { nonce } });
+      if (settled) {
+        const same = settled.playerId === playerId && settled.kind === NPC_SETTLEMENT.TIP;
+        return same ? { row: settled, replayed: true, credits: await creditsOf(tx, playerId) } : { refused: NONCE_CONFLICT };
+      }
+      // Read under the lock: waiting for it must not stretch the window.
+      const nowMs = Date.now();
+      if (nowMs > receipt.expiresAtMs) return { refused: EXPIRED };
+      const unaffordable = await debit(tx, playerId, amountCredits, {
+        reason: CREDIT_REASONS.NPC_TIP, referenceId: nonce.toString('hex')
+      });
+      if (unaffordable) return { refused: unaffordable };
+      const row = await tx.npcSettlement.create({
+        data: { playerId, nonce, kind: NPC_SETTLEMENT.TIP, amountCredits, settledAtMs: BigInt(nowMs) }
+      });
+      return { row, replayed: false, credits: await creditsOf(tx, playerId) };
+    });
+    if (outcome.refused) return send(reply, outcome.refused);
+    return {
+      voucher: voucherOf(outcome.row, NPC_SETTLEMENT_KIND.TIP),
       credits: outcome.credits,
       replayed: outcome.replayed
     };
