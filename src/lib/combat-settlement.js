@@ -883,7 +883,8 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
  * engine's penalty delivery and the client's relay: one transaction under the pilot's lock that applies every effect
  * (applyCombatOutcome), records it in CombatLedger and raises the authority revision. A claim whose nonce is new but
  * whose fight the pilot already settled (the engine signs a finished fight again, with a fresh nonce, when it restarts
- * before recording the first claim) applies nothing and is answered, as a repeat, with that first settlement. `nowMs` is
+ * before recording the first claim) applies nothing and is answered, as a repeat, with that first settlement; the one
+ * thing a repeat of either kind does is fill an empty shipyard target tag (fillGuildYardTag). `nowMs` is
  * the settlement time the tow decision is made at; it defaults to this service's clock once the lock is held, so waiting
  * for the lock cannot make a settlement look earlier than it is.
  *
