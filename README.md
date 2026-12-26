@@ -62,7 +62,7 @@ eotha-meta-service/
 │   │   ├── intel.js            # Station Intel: hour epoch, budget, price list, clearance bands, redaction field whitelists, sighting ring constants
 │   │   ├── pilot.js            # Pilot identity: client portrait tables, name rules and blocklists
 │   │   ├── missions.js         # Mission player rules (per-type limits, cooldown, abandon terms, late cutoff, payout cap, offer clock skew)
-│   │   ├── npc.js              # NPC settlement constants: payment window, trade sides, voucher kinds
+│   │   ├── npc.js              # NPC settlement constants: payment windows, trade sides, voucher kinds
 │   │   └── patterns.js         # Shapes of engine identifiers (H3 cells, station ids, UUIDs)
 │   ├── lib/
 │   │   ├── attestation/        # Attestation: verifier registry, challenges, Play Integrity and App Attest
@@ -99,7 +99,7 @@ eotha-meta-service/
 │   │   ├── intel-offer.js      # Verifies and validates an engine-signed intel item a client relays (EOTHA_INTEL_OFFER_V1)
 │   │   ├── intel-voucher.js    # Signs intel unlock vouchers (EOTHA_MISSION_VOUCHER_V1) with the service's voucher key
 │   │   ├── mission-claim.js    # Verifies the engine's signed mission completion claims
-│   │   ├── npc-settlement.js   # Verifies signed NPC ransom receipts and trade records; signs settlement vouchers
+│   │   ├── npc-settlement.js   # Verifies signed NPC ransom receipts, trade records, rescue rewards and tip receipts; signs settlement vouchers
 │   │   ├── patrol-fine.js      # Verifies the engine's signed faction patrol fines (EOTHA_PATROL_FINE_V1) and settles each once
 │   │   ├── harvester-wear.js   # Verifies the engine's signed harvester wear claims (EOTHA_HARVESTER_WEAR_V1) and settles each once
 │   │   ├── customs-bribe.js    # Verifies the engine's signed customs bribes (EOTHA_CUSTOMS_BRIBE_V1) and charges each once with the completion claim
@@ -145,7 +145,7 @@ eotha-meta-service/
 │   │       ├── index.js        # Game session allocation routes
 │   │       ├── intel.js        # Station Intel pool and gather routes, and the guild shipyard leads
 │   │       ├── onboarding.js   # The pilot's own name and portrait, story, starter missions and hail setting
-│   │       ├── npc.js          # NPC ransom and merchant trade settlement routes
+│   │       ├── npc.js          # NPC ransom, merchant trade, rescue reward and merchant tip settlement routes
 │   │       ├── refine.js       # Timed refine jobs: drop off, list, collect
 │   │       └── schema.js       # Session route schemas
 │   └── app.js                  # Fastify server entry point
@@ -241,7 +241,7 @@ HOST="0.0.0.0"
 # ENFORCEMENT_PRIVATE_KEY_FILE)
 # ENFORCEMENT_ISSUER_KEY_ID=eotha-meta-service-v1
 # Station Intel (see "Station Intel"): the key that signs intel unlock vouchers, expedition crew manifests and
-# NPC settlement vouchers (see "NPC credit ransoms and merchant trade")
+# NPC settlement vouchers (see "NPC settlement")
 # INTEL_VOUCHER_PRIVATE_KEY_FILE=  # PEM Ed25519 private key; not the login key and not the claim key
 # INTEL_VOUCHER_KEY_ID=eotha-meta-service-voucher-v1
 ```
@@ -489,7 +489,7 @@ All Protected. See [Cargo persistence and sales](#cargo-persistence-and-sales).
 - `POST /game/cargo/refine/collect`
   - Body `{ dockedReceipt, jobId }`: moves a finished job's output into the hold. Returns `{ job, cargo, token }`. `404 refine_job_not_found`, `409 refine_job_collected`, `409 refine_wrong_station` (with `station_id`), `409 refine_not_ready` (with `ready_at_ms` and `remaining_ms`), `409 cargo_hold_full`, `409 liquid_storage_required`, and the docked receipt refusals above.
 
-### NPC credit ransoms, merchant trade and rescue rewards
+### NPC credit ransoms, merchant trade, rescue rewards and merchant tips
 All Protected. See [NPC settlement](#npc-settlement).
 - `POST /game/npc/ransom`
   - Body `{ ransomReceipt }`: an engine-signed `NpcRansomReceipt`. Debits `amountCredits` once per `(pilot, encounterId)` and returns `{ voucher, credits, replayed }`. `403 npc_ransom_receipt_invalid`, `402 insufficient_credits` (with `cost_credits` and `credits`), `409 npc_payment_expired`, `409 npc_nonce_conflict`, `503 npc_voucher_key_not_configured`, `503 CLAIM_KEY_NOT_CONFIGURED`.
@@ -497,6 +497,8 @@ All Protected. See [NPC settlement](#npc-settlement).
   - Body `{ tradeRecord }`: an engine-signed `NpcTradeRecord`. A `BUY` debits `totalCredits` and stores `remaining` as the hold, and returns `{ voucher, credits, lots, replayed }`. A `SELL` credits exactly `totalCredits`, split with the crew's [revenue share](#crew), stores `remaining` under the cargo fencing rule and returns `{ credits, total_credits, grossCredits, crewShareCredits, netCredits, crewPayouts, lots, replayed }`, plus `crew_morale` and `token` when they apply. `403 npc_trade_record_invalid`, `402 insufficient_credits`, `409 npc_payment_expired`, `409 npc_purchase_superseded`, `409 cargo_superseded`, `409 cargo_lease_unknown`, `409 npc_nonce_conflict`, `409 credit_overflow`, `503 npc_voucher_key_not_configured` (`BUY` only), `503 CLAIM_KEY_NOT_CONFIGURED`.
 - `POST /game/npc/rescue`
   - Body `{ rescueReward }`: an engine-signed `NpcRescueReward` (eotha-contracts 1.35.0), relayed from `NpcRescueResult.reward`. Settles it once per `nonce` and once per `(pilot, rescueId)`: credits `credits`, split with the crew's [revenue share](#crew), and awards the captain XP and standing of [Rescue rewards](#rescue-rewards). Returns `{ credits, grossCredits, crewShareCredits, netCredits, crewPayouts, giftItems, captainXp, captainLevel, traitPointsAvailable, reputation, replayed }`, `reputation` being `{ factionId, delta, standing }` or `null`, plus `crew_morale` and `token` when they apply. A repeat answers `200` with `replayed: true`, the first settlement's `grossCredits`, `crewShareCredits`, `netCredits`, `giftItems`, `captainXp` and `reputation` (`{ factionId, delta }`), and the current balance, and awards nothing. `403 npc_rescue_reward_invalid`, `409 npc_nonce_conflict`, `409 credit_overflow` (nothing changes; the reward stays creditable), `503 CLAIM_KEY_NOT_CONFIGURED`.
+- `POST /game/npc/tip`
+  - Body `{ tipReceipt }`: an engine-signed `NpcTipReceipt` (eotha-contracts 1.67.0), relayed from `ShipHailResponse.merchant_tip.paid_offer`. Debits `amountCredits` once per `(pilot, nonce)` and returns `{ voucher, credits, replayed }`; see [Merchant tips](#merchant-tips). `403 npc_tip_receipt_invalid`, `402 insufficient_credits` (with `cost_credits` and `credits`), `409 npc_payment_expired`, `409 npc_nonce_conflict`, `503 npc_voucher_key_not_configured`, `503 CLAIM_KEY_NOT_CONFIGURED`.
 
 ### Missions
 All Protected. See [Mission offers](#mission-offers).
@@ -525,9 +527,9 @@ All Protected. See [Station Intel](#station-intel).
 - `POST /game/intel/gather`
   - Body `{ item, expectedCostCredits, dockedReceipt, stationId? }`, `item` being the `IntelItem` the engine signed, as the client got it in `ServerFrame.intel_pool_response` (proto-JSON, camelCase or snake_case, the station as a UUID or base64 bytes). Only its signed fields are read; a headline, body, veracity or detail sent with it is ignored and never stored or echoed. Spends one budget point and the item's price and returns `{ result, item, voucher?, credits_charged, credits, budget_remaining, budget_total, unlock_expires_at_ms }`: `result` `GATHER_INTEL_ITEM_RESULT_SUCCESS` or `..._ALREADY_GATHERED` (nothing charged; a lead's voucher is returned again), `item` the signed terms with the pilot's `cost_credits`, `budget_cost` and `is_locked`, and **no dossier**: the engine unredacts the item when the client presents the `voucher` over the game connection (`ClientFrame.intel_detail_request`). Every gathered item, of any category, returns a signed `voucher`. Refusals change nothing: `403 intel_item_invalid` (malformed, not signed by the engine's claim key, for another station or system, or terms the engine does not issue), `409 intel_pool_expired` (a signed item of another hour), `404 unknown_intel_item` (a category the pilot's clearance does not read), `403 clearance_too_low` (with `required_standing`), `409 price_changed` (with `cost_credits`), `409 budget_exhausted`, `409 intel_already_unlocked`, `402 insufficient_credits`, `503 intel_voucher_key_not_configured` (every gather returns a voucher), plus the receipt refusals above.
 - `POST /game/intel/guild-yard-lead`
-  - Body `{ claim }`, a `GuildYardLeadClaim` the engine signed (`IntelDetailResponse.guild_yard_lead` for a gathered guild shipyard lead, or a rescued crew's tip), as proto-JSON (camelCase, `issuedAtMs` a decimal string or number, the signature base64, `targetTag` base64). Needs no docking. Keeps the lead for the pilot for good (see [Guild shipyard leads](#guild-shipyard-leads)) and returns `{ lead: { station_id, system_h3, source, learned_at_ms, target_tag? }, is_new }`; a lead to a shipyard the pilot already knows, by any way, changes nothing but an empty `target_tag`, which it fills, and answers the lead the pilot holds with `is_new: false`. `400 guild_yard_lead_malformed` for a body that is not the shape of one; `403 guild_yard_lead_invalid` when it is not signed by the engine's claim key, or (with `problem`) breaks the contract's rules: an empty `pilot_id` or `intel_id`, another pilot's `pilot_id`, a `station_id` that is not a lowercase hyphenated UUID or a `system_h3` that is not 15 characters of lowercase hex; `503 CLAIM_KEY_NOT_CONFIGURED`.
+  - Body `{ claim }`, a `GuildYardLeadClaim` the engine signed (`IntelDetailResponse.guild_yard_lead` for a gathered guild shipyard lead, a rescued crew's tip, or a merchant's in `NpcMerchantTip.guild_shipyard`), as proto-JSON (camelCase, `issuedAtMs` a decimal string or number, the signature base64, `targetTag` base64). Needs no docking. Keeps the lead for the pilot for good (see [Guild shipyard leads](#guild-shipyard-leads)) and returns `{ lead: { station_id, system_h3, source, learned_at_ms, target_tag? }, is_new }`; a lead to a shipyard the pilot already knows, by any way, changes nothing but an empty `target_tag`, which it fills, and answers the lead the pilot holds with `is_new: false`. `400 guild_yard_lead_malformed` for a body that is not the shape of one; `403 guild_yard_lead_invalid` when it is not signed by the engine's claim key, or (with `problem`) breaks the contract's rules: an empty `pilot_id` or `intel_id`, another pilot's `pilot_id`, a `station_id` that is not a lowercase hyphenated UUID or a `system_h3` that is not 15 characters of lowercase hex; `503 CLAIM_KEY_NOT_CONFIGURED`.
 - `GET /game/intel/guild-yards`
-  - `{ guild_yards: [{ station_id, system_h3, source, learned_at_ms, target_tag? }] }`: every guild shipyard the pilot holds a lead to, the earliest learned first. `source` is `INTEL`, `MERCY_PLEA` or `RESCUE`. `target_tag` is the shipyard's [target tag](#guild-shipyard-leads) in base64, left out when none is known.
+  - `{ guild_yards: [{ station_id, system_h3, source, learned_at_ms, target_tag? }] }`: every guild shipyard the pilot holds a lead to, the earliest learned first. `source` is `INTEL`, `MERCY_PLEA`, `RESCUE` or `MERCHANT`. `target_tag` is the shipyard's [target tag](#guild-shipyard-leads) in base64, left out when none is known.
 
 ### Pilot identity and onboarding
 The name, gender preference and portrait a pilot chooses at sign up, after signing in. Every route here is the calling pilot's own; no route tells one player another's name. The name is not unique and is separate from the account handle (`callsign`). Players from before this are named `Bob` (`gender` and `portrait` `null`) and are never asked. See [Onboarding](#onboarding) for the story that follows.
@@ -771,7 +773,7 @@ The meta-service half of pirate credit ransoms and merchant trade (eotha-contrac
 
 **Request encoding.** Records are camelCase proto-JSON, as cargo records are: `encounterId`, `tradeId`, `merchantEntityId`, `leaseId` and `sessionId` are lowercase hyphenated UUID spellings of their 16 bytes, `nonce` and `signature` standard base64, uint64s numbers or decimal strings, `side` the enum name or number, lots `CargoLot` objects. An omitted `expiresAtMs` is 0 (a sale). The signature must verify under `CLAIM_PUBLIC_KEY`, `pilotId` must be the token's `sub`, the amount must be above 0 and `expiresAtMs` must be `issuedAtMs + 20000` on a receipt or `BUY` and 0 on a `SELL`.
 
-**Voucher.** `{ issuer_key_id, pilot_id, kind, receipt_nonce, amount_credits, settled_at_ms, signature }`, `kind` 1 for a ransom and 2 for a purchase, bytes as base64, signed under `EOTHA_NPC_SETTLEMENT_V1` with the voucher key (`INTEL_VOUCHER_PRIVATE_KEY_FILE`, see [Station Intel](#station-intel)). It is signed only from a committed debit; a repeat of the settlement gets the same voucher with nothing debited or written, even after the receipt has expired.
+**Voucher.** `{ issuer_key_id, pilot_id, kind, receipt_nonce, amount_credits, settled_at_ms, signature }`, `kind` 1 for a ransom, 2 for a purchase and 3 for a [merchant tip](#merchant-tips), bytes as base64, signed under `EOTHA_NPC_SETTLEMENT_V1` with the voucher key (`INTEL_VOUCHER_PRIVATE_KEY_FILE`, see [Station Intel](#station-intel)). It is signed only from a committed debit; a repeat of the settlement gets the same voucher with nothing debited or written, even after the receipt has expired.
 
 **Rules** (`src/routes/game/npc.js`, rows in `NpcSettlement`):
 
@@ -799,6 +801,19 @@ The meta-service half of a repaired merchant's reward (eotha-contracts 1.35.0, "
 - **Trade goods.** A reward of goods pays no credits. The engine has already loaded the `TRADE_GOODS` lot and signed it in a forced `CargoManifest`, which `POST /game/cargo/manifest` stores; `giftItems` is only echoed. The goods sell at a station through `POST /game/cargo/sell` like any lot, at the price the engine signs (base price 150 from `commodities.json`, a gift lot being grade 1 at full purity); merchants never buy them.
 - **Standing** goes to `alpha`, `beta` or `gamma` only, through the usual caps, ledgered as `NPC_RESCUE`. A merchant flying no faction's colors gives none.
 - **XP** is raised by the captain's XP doctrines like any award (`src/config/rescue.js` holds the table).
+
+### Merchant tips
+
+The meta-service half of a greeted merchant's paid tip (eotha-contracts 1.67.0, "Merchant tips"). The engine draws what a merchant knows, whether it charges and the price; a free tip comes with the hail answer and never reaches this service. A paid one is offered as a signed `NpcTipReceipt` under `EOTHA_NPC_TIP_V1` (`lp(pilot_id) || u64le(amount_credits) || u64le(issued_at_ms) || u64le(expires_at_ms) || nonce`), which says nothing of what is known. The client relays it to `POST /game/npc/tip`, and presents the voucher (`kind` 3) to the engine, which then sends the tip.
+
+The receipt is refused unless the signature verifies under `CLAIM_PUBLIC_KEY`, `pilotId` is the token's `sub`, `amountCredits` is above 0 and `expiresAtMs` is `issuedAtMs + 120000`. It is settled as a ransom is, in one transaction under the pilot's lock (row `TIP` in `NpcSettlement`, with no `systemH3`; ledger reason `NPC_TIP`):
+
+- A `nonce` already debited for this pilot is answered with the same voucher and debits nothing, even after the receipt has expired. Every greeting of the ship, a new engine session's included, signs its receipt under the same nonce.
+- Otherwise it is refused after `expiresAtMs` (by this service's clock) or when the balance does not cover it, with nothing debited.
+
+A guild shipyard the merchant tells of is kept as a lead like any other (see [Guild shipyard leads](#guild-shipyard-leads)). The open limits are the contract's: a tip debited whose voucher never reaches the session that signed it, from a ship the pilot cannot greet again, is not refunded, and a pilot may pay for a shipyard they already know.
+
+**Schema.** Migration `20261226000000_npc_tip_settlement` makes `NpcSettlement.systemH3` nullable.
 
 ## Cargo persistence and sales
 
@@ -1183,11 +1198,12 @@ The meta-service half of the unified Station Intel and Mission Pool (eotha-contr
 
 ### Guild shipyard leads
 
-A pilot can learn where a mercenary guild shipyard is without flying near it (eotha-contracts 1.48.0 "Guild shipyard leads", merc-shipyard design §4.8; `src/lib/guild-yard-lead.js`). The engine offers bought intel and the mercy plea only in a system with the same H3 Resolution 6 parent cell as the shipyard's. This service keeps the lead for the pilot for good, unlike the 4 hour dossier: one `KnownGuildYard` row per pilot and shipyard (`stationId`, `systemH3`, `source`, `sourceRef`, `learnedAt`, `targetTag`), whichever way came first. A later lead to the same shipyard changes nothing but an empty target tag, which it fills.
+A pilot can learn where a mercenary guild shipyard is without flying near it (eotha-contracts 1.48.0 "Guild shipyard leads", merc-shipyard design §4.8; `src/lib/guild-yard-lead.js`). The engine offers bought intel and the mercy plea only in a system with the same H3 Resolution 6 parent cell as the shipyard's; a rescue tip and a merchant tip work anywhere. This service keeps the lead for the pilot for good, unlike the 4 hour dossier: one `KnownGuildYard` row per pilot and shipyard (`stationId`, `systemH3`, `source`, `sourceRef`, `learnedAt`, `targetTag`), whichever way came first. A later lead to the same shipyard changes nothing but an empty target tag, which it fills.
 
 - **Bought intel** (`INTEL_CATEGORY_GUILD_YARD_LEAD`, 10). A dock rarely offers one, always true and redacted until bought, for 500 credits, at slot `pool_size + 3`; it is gathered like any item, read by the same clearances as a raider hideout. The engine answers the gathered item's voucher with a signed `GuildYardLeadClaim` (`EOTHA_GUILD_YARD_LEAD_V1`: `lp(pilot_id) || lp(station_id) || lp(system_h3) || lp(intel_id) || u64le(issued_at_ms)`, by the claim key), which the client relays to `POST /game/intel/guild-yard-lead`. `source` `INTEL`, `sourceRef` the intel id, learned at `issued_at_ms`. It never expires.
 - **Mercy plea.** Pirates the pilot beats sometimes give the location away: the fight's `CombatOutcomeClaim` carries `revealed_guild_yard_id` and `revealed_guild_yard_h3` (see [Combat settlement](#combat-settlement)). `source` `MERCY_PLEA`, `sourceRef` the claim's nonce, learned at `completed_at_ms`.
-- **Rescue tip** (eotha-contracts 1.66.0). A rescued crew can tell the pilot where a shipyard is. The engine signs the tip as the same `GuildYardLeadClaim` as a bought lead (same domain and layout), and the client relays it to `POST /game/intel/guild-yard-lead`. Its `intel_id` is `rescue-` followed by exactly 32 lowercase hex digits, which is what tells it apart; a claim with any other `intel_id` is bought intel. `source` `RESCUE`, `sourceRef` the intel id, learned at `issued_at_ms`. It never expires.
+- **Rescue tip** (eotha-contracts 1.66.0). A rescued crew can tell the pilot where a shipyard is. The engine signs the tip as the same `GuildYardLeadClaim` as a bought lead (same domain and layout), and the client relays it to `POST /game/intel/guild-yard-lead`. Its `intel_id` is `rescue-` followed by exactly 32 lowercase hex digits, which is what tells it apart; a claim with neither this form nor the merchant's is bought intel. `source` `RESCUE`, `sourceRef` the intel id, learned at `issued_at_ms`. It never expires.
+- **Merchant tip** (eotha-contracts 1.67.0). A greeted merchant can know the shipyard nearest it, told at once or [once paid](#merchant-tips). The engine signs it as the same `GuildYardLeadClaim`, and the client relays it to the same route. Its `intel_id` is `merchant-` followed by exactly 32 lowercase hex digits. `source` `MERCHANT`, `sourceRef` the intel id, learned at `issued_at_ms`. It never expires.
 
 **Target tag** (eotha-contracts 1.66.0). Each way carries the yard's `IntelItem.target_tag` for the pilot (`GuildYardLeadClaim.target_tag`, `CombatOutcomeClaim.revealed_guild_yard_target_tag`), 16 bytes, so the client can warn the pilot before they pay for a sealed report about a shipyard they already know. It is kept with the lead and returned as `target_tag`. It is not signed: one that is not 16 bytes of base64 counts as empty and never fails the lead, and nothing is granted or refused on it. A later authentic lead to the yard, or the same one relayed again (a repeat of a settled combat claim included), fills an empty tag; a stored tag is never replaced. An older engine sends none.
 
@@ -1536,12 +1552,12 @@ Whichever way the account row is created, the `databaseHooks.account.create.afte
 
 ### Engine claim key
 
-The RTSE signs mission offers, mission completion claims, planet charts, system charts, docked receipts, cargo manifests, sale records, cargo loss claims, patrol fine claims, harvester wear claims, NPC ransom receipts and NPC trade records with its own Ed25519 key, and this service verifies them. That key pair is **not** the login key: the engine holds the private half (its `RTSE_EXPLORATION_SEED`, 32 bytes as hex) and this service is given only the public half.
+The RTSE signs mission offers, mission completion claims, planet charts, system charts, docked receipts, cargo manifests, sale records, cargo loss claims, patrol fine claims, harvester wear claims, NPC ransom receipts, NPC trade records and NPC tip receipts with its own Ed25519 key, and this service verifies them. That key pair is **not** the login key: the engine holds the private half (its `RTSE_EXPLORATION_SEED`, 32 bytes as hex) and this service is given only the public half.
 
 - `CLAIM_PUBLIC_KEY`: the raw 32-byte Ed25519 public key as 64 hex characters.
 - `CLAIM_PUBLIC_KEY_FILE`: optional path to a file holding the same hex or a PEM public key. If both are set they must name the same key, otherwise startup fails. An unreadable or malformed key also fails startup; a blank variable counts as unset.
 - Startup logs `Engine claims are verified with Ed25519 key sha256:<16 hex>`, the fingerprint of the key in use, and never any key material.
-- With neither set, startup logs a warning and `POST /game/missions/accept`, `POST /game/missions/complete`, `POST /game/missions/disembark`, `POST /game/charts/register-planet`, `POST /game/charts/claim-system`, `POST /game/charts/sell`, `POST /game/cargo/manifest`, `POST /game/cargo/sell`, `POST /game/npc/ransom`, `POST /game/npc/trade`, `POST /game/npc/rescue` and `POST /ship/upgrade` answer `503 { "error": "CLAIM_KEY_NOT_CONFIGURED" }` instead of rejecting every claim as a bad signature.
+- With neither set, startup logs a warning and `POST /game/missions/accept`, `POST /game/missions/complete`, `POST /game/missions/disembark`, `POST /game/charts/register-planet`, `POST /game/charts/claim-system`, `POST /game/charts/sell`, `POST /game/cargo/manifest`, `POST /game/cargo/sell`, `POST /game/npc/ransom`, `POST /game/npc/trade`, `POST /game/npc/rescue`, `POST /game/npc/tip` and `POST /ship/upgrade` answer `503 { "error": "CLAIM_KEY_NOT_CONFIGURED" }` instead of rejecting every claim as a bad signature.
 - System charts are verified under `EOTHA_SYSTEM_CHART_V2`: `POST /game/charts/claim-system` requires `systemKey.systemDigest` (base64 of the 32-byte SHA-256 of the system's planet survey hashes, in planet id order) beside the signed fields, and the signature must cover it. V1 keys without a digest are refused.
 - `keys/public.pem` is the login key and is never used to verify claims, so a claim signed with the login key is refused with `403`.
 

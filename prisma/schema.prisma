@@ -605,7 +605,7 @@ model GuildBan {
 // A mercenary guild shipyard the pilot has a lead to (eotha-contracts 1.48.0 "Guild shipyard leads"), kept for good, one
 // row per (pilot, shipyard) whichever way it came: `stationId` the yard (a lowercase hyphenated UUID), `systemH3` its
 // system, `source` INTEL (a GuildYardLeadClaim from bought intel, `sourceRef` its intel_id), RESCUE (the same claim for a
-// rescued crew's tip, `sourceRef` its intel_id) or MERCY_PLEA (a pirate fight's CombatOutcomeClaim, `sourceRef` the
+// rescued crew's tip, `sourceRef` its intel_id), MERCHANT (the same claim for a merchant's tip, likewise) or MERCY_PLEA (a pirate fight's CombatOutcomeClaim, `sourceRef` the
 // claim's nonce as hex), and `learnedAt` when the engine signed it. `targetTag` (1.66.0) is the yard's IntelItem.target_tag
 // for this pilot, 16 unsigned bytes, null when no lead has carried one. The first lead to a yard stands; the one thing a
 // later one changes is a null `targetTag`, which it fills. A lead grants nothing: it is the pilot's map marker.
@@ -615,7 +615,7 @@ model KnownGuildYard {
   player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
   stationId String
   systemH3  String   @db.VarChar(15)
-  source    String   // INTEL, MERCY_PLEA or RESCUE
+  source    String   // INTEL, MERCY_PLEA, RESCUE or MERCHANT
   sourceRef String
   learnedAt DateTime
   targetTag Bytes?
@@ -855,11 +855,11 @@ model NpcSettlement {
   id               String   @id @default(uuid()) @db.Uuid
   playerId         String   @db.Uuid
   player           Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  nonce            Bytes    @unique // NpcRansomReceipt.nonce, NpcTradeRecord.nonce or NpcRescueReward.nonce (16 bytes)
-  kind             String   // RANSOM, PURCHASE, SALE or RESCUE
+  nonce            Bytes    @unique // NpcRansomReceipt, NpcTradeRecord, NpcRescueReward or NpcTipReceipt nonce (16 bytes)
+  kind             String   // RANSOM, PURCHASE, SALE, RESCUE or TIP
   encounterId      String?  @db.Uuid // a ransom's encounter_id; null otherwise
-  systemH3         String   @db.VarChar(15)
-  amountCredits    Int      // debited (ransom, purchase) or the gross paid (sale, rescue; 0 for a gift of goods)
+  systemH3         String?  @db.VarChar(15) // null for a tip, whose receipt names no system
+  amountCredits    Int      // debited (ransom, purchase, tip) or the gross paid (sale, rescue; 0 for a gift of goods)
   crewShareCredits Int      @default(0) // a sale's or rescue's, so a replay answers with the same split
   tradeId          String?  @db.Uuid
   leaseId          String?  @db.Uuid

@@ -13791,6 +13791,311 @@
         }
       }
     },
+    "/game/npc/tip": {
+      "post": {
+        "summary": "Pay for a merchant's tip",
+        "tags": [
+          "npc"
+        ],
+        "description": "Debits the price of a tip the engine signed, once per nonce, and answers the signed voucher the engine takes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "tipReceipt"
+                ],
+                "properties": {
+                  "tipReceipt": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "pilotId",
+                      "amountCredits",
+                      "issuedAtMs",
+                      "expiresAtMs",
+                      "nonce",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "amountCredits": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "expiresAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "voucher": {
+                      "type": "object",
+                      "description": "The signed proof of the debit that the engine takes.",
+                      "properties": {
+                        "issuer_key_id": {
+                          "type": "string"
+                        },
+                        "pilot_id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "integer",
+                          "description": "The NpcSettlementKind number."
+                        },
+                        "receipt_nonce": {
+                          "type": "string"
+                        },
+                        "amount_credits": {
+                          "type": "integer"
+                        },
+                        "settled_at_ms": {
+                          "type": "integer"
+                        },
+                        "signature": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "issuer_key_id",
+                        "pilot_id",
+                        "kind",
+                        "receipt_nonce",
+                        "amount_credits",
+                        "settled_at_ms",
+                        "signature"
+                      ]
+                    },
+                    "credits": {
+                      "type": "integer"
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "voucher",
+                    "credits",
+                    "replayed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The balance does not cover it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The balance does not cover it.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "insufficient_credits"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "cost_credits": {
+                      "type": "integer"
+                    },
+                    "credits": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The tip receipt is another pilot's or badly signed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The tip receipt is another pilot's or badly signed.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "npc_tip_receipt_invalid"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The nonce settled something else, or the payment window has passed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The nonce settled something else, or the payment window has passed.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "npc_nonce_conflict",
+                        "npc_payment_expired"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service cannot verify engine claims (error CLAIM_KEY_NOT_CONFIGURED) or cannot sign vouchers (code npc_voucher_key_not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service cannot verify engine claims (error CLAIM_KEY_NOT_CONFIGURED) or cannot sign vouchers (code npc_voucher_key_not_configured).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/game/npc/trade": {
       "post": {
         "summary": "Trade with an NPC ship",
@@ -26784,7 +27089,7 @@
                         },
                         "source": {
                           "type": "string",
-                          "description": "INTEL, MERCY_PLEA or RESCUE."
+                          "description": "INTEL, MERCY_PLEA, RESCUE or MERCHANT."
                         },
                         "learnedAtMs": {
                           "type": "integer"
@@ -28149,7 +28454,7 @@
                         },
                         "source": {
                           "type": "string",
-                          "description": "INTEL, MERCY_PLEA or RESCUE."
+                          "description": "INTEL, MERCY_PLEA, RESCUE or MERCHANT."
                         },
                         "learned_at_ms": {
                           "type": "integer"
@@ -28344,7 +28649,7 @@
                           },
                           "source": {
                             "type": "string",
-                            "description": "INTEL, MERCY_PLEA or RESCUE."
+                            "description": "INTEL, MERCY_PLEA, RESCUE or MERCHANT."
                           },
                           "learned_at_ms": {
                             "type": "integer"

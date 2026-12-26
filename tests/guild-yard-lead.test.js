@@ -268,6 +268,33 @@ describe('POST /game/intel/guild-yard-lead', () => {
     assert.equal(row.sourceRef, claim.intelId);
   });
 
+  const merchantIntelId = () => `merchant-${randomBytes(16).toString('hex')}`;
+
+  test('keeps a merchant\'s tip as MERCHANT', async () => {
+    const pilot = await newPilot('Lead');
+    const claim = leadClaim(pilot, { intelId: merchantIntelId() });
+    const res = await relayLead(pilot, claim);
+    assert.equal(res.statusCode, 200, res.body);
+    const lead = { station_id: claim.stationId, system_h3: YARD_H3, source: 'MERCHANT', learned_at_ms: Number(claim.issuedAtMs) };
+    assert.deepEqual(json(res), { lead, is_new: true });
+    assert.deepEqual(await leadsOf(pilot), [lead]);
+    const row = await app.prisma.knownGuildYard.findUnique({ where: { playerId_stationId: { playerId: pilot.id, stationId: claim.stationId } } });
+    assert.equal(row.sourceRef, claim.intelId);
+  });
+
+  test('takes a malformed merchant- id as the ordinary form', async () => {
+    const pilot = await newPilot('Lead');
+    const hex = 'b2'.repeat(16);
+    for (const intelId of [
+      'merchant-', `merchant-${hex.slice(1)}`, `merchant-${hex}0`, `merchant-${hex.toUpperCase()}`,
+      `merchant-${hex.slice(1)}g`, `Merchant-${hex}`, `x-merchant-${hex}`, `merchant-${hex}\n`
+    ]) {
+      const res = await relayLead(pilot, leadClaim(pilot, { intelId }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).lead.source, LEAD_SOURCES.INTEL, JSON.stringify(intelId));
+    }
+  });
+
   test('takes a malformed rescue- id as the ordinary form', async () => {
     const pilot = await newPilot('Lead');
     const hex = 'a1'.repeat(16);
@@ -281,11 +308,13 @@ describe('POST /game/intel/guild-yard-lead', () => {
     }
   });
 
-  test('a second lead to a known shipyard changes nothing, a rescue tip or a bought one', async () => {
+  test('a second lead to a known shipyard changes nothing, a tip or a bought one', async () => {
     for (const [firstId, secondId, source] of [
       [rescueIntelId(), rescueIntelId(), 'RESCUE'],
       [rescueIntelId(), 'intel-later', 'RESCUE'],
-      ['intel-first', rescueIntelId(), 'INTEL']
+      ['intel-first', rescueIntelId(), 'INTEL'],
+      [merchantIntelId(), rescueIntelId(), 'MERCHANT'],
+      ['intel-first', merchantIntelId(), 'INTEL']
     ]) {
       const pilot = await newPilot('Lead');
       const first = leadClaim(pilot, { intelId: firstId });

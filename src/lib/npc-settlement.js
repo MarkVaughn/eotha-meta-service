@@ -1,9 +1,10 @@
 // The signed records of NPC credit ransoms and merchant trade (eotha-contracts `rtse/v1/simulation.proto`): the
 // engine's `NpcRansomReceipt` and `NpcTradeRecord`, verified with the claim key, and the `NpcSettlementVoucher` this
 // service signs with its voucher key; their layouts and fixed vectors are in `scripts/check-npc-settlement-vector.js`.
-// Also the engine's `NpcRescueReward` (1.35.0, vectors in `scripts/check-npc-rescue-vector.js`).
+// Also the engine's `NpcRescueReward` (1.35.0, vectors in `scripts/check-npc-rescue-vector.js`) and its
+// `NpcTipReceipt` (1.67.0, vectors in `scripts/check-npc-settlement-vector.js`).
 import { sign, verify } from 'node:crypto';
-import { NPC_PAYMENT_WINDOW_MS, NPC_TRADE_SIDE } from '../config/npc.js';
+import { NPC_PAYMENT_WINDOW_MS, NPC_TIP_PAYMENT_WINDOW_MS, NPC_TRADE_SIDE } from '../config/npc.js';
 import { isRescueHullTier } from '../config/rescue.js';
 import { CARGO_MAX_LOTS } from '../config/cargo.js';
 import { H3_PATTERN } from '../config/patterns.js';
@@ -14,6 +15,7 @@ export const NPC_RANSOM_DOMAIN = Buffer.from('EOTHA_NPC_RANSOM_V1', 'utf8'); // 
 export const NPC_TRADE_DOMAIN = Buffer.from('EOTHA_NPC_TRADE_V1', 'utf8'); // 18 bytes
 export const NPC_SETTLEMENT_DOMAIN = Buffer.from('EOTHA_NPC_SETTLEMENT_V1', 'utf8'); // 23 bytes
 export const NPC_RESCUE_DOMAIN = Buffer.from('EOTHA_NPC_RESCUE_V1', 'utf8'); // 19 bytes
+export const NPC_TIP_DOMAIN = Buffer.from('EOTHA_NPC_TIP_V1', 'utf8'); // 16 bytes
 
 const lenPrefixed = (value) => {
   const bytes = Buffer.from(value, 'utf8');
@@ -93,6 +95,19 @@ export function canonicalRescuePayload(reward) {
   ]);
 }
 
+// `receipt` carries { pilotId, amountCredits, issuedAtMs, expiresAtMs, nonce (base64, 16 bytes) }. Throws on a
+// malformed field.
+export function canonicalTipPayload(receipt) {
+  return Buffer.concat([
+    NPC_TIP_DOMAIN,
+    lenPrefixed(receipt.pilotId),
+    u64(receipt.amountCredits),
+    u64(receipt.issuedAtMs),
+    u64(receipt.expiresAtMs),
+    bytes16(receipt.nonce, 'nonce')
+  ]);
+}
+
 // `voucher` carries { issuerKeyId, pilotId, kind, receiptNonce (16 bytes), amountCredits, settledAtMs }.
 export function canonicalSettlementPayload(voucher) {
   if (voucher.receiptNonce.length !== 16) throw new Error('receiptNonce must be 16 bytes.');
@@ -124,6 +139,12 @@ export const verifyRansomReceipt = (receipt, publicKey) =>
   verifySigned(receipt, publicKey, canonicalRansomPayload) &&
   receipt.amountCredits > 0 &&
   receipt.expiresAtMs === receipt.issuedAtMs + NPC_PAYMENT_WINDOW_MS;
+
+// The same for a tip receipt, whose payment window is NPC_TIP_PAYMENT_WINDOW_MS. Never throws.
+export const verifyTipReceipt = (receipt, publicKey) =>
+  verifySigned(receipt, publicKey, canonicalTipPayload) &&
+  receipt.amountCredits > 0 &&
+  receipt.expiresAtMs === receipt.issuedAtMs + NPC_TIP_PAYMENT_WINDOW_MS;
 
 // The same for a trade record (`side` already normalised to its number): a total above 0, a side of BUY or SELL, and
 // an expiry of the payment window on a BUY and 0 on a SELL. Never throws.
@@ -196,6 +217,14 @@ export const ransomReceiptSchema = {
   properties: {
     pilotId, encounterId: uuid, systemH3, amountCredits: uint, issuedAtMs: uint, expiresAtMs: uint, nonce, signature
   }
+};
+
+// The `tipReceipt` of a request body: an `NpcTipReceipt` as camelCase proto-JSON.
+export const tipReceiptSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['pilotId', 'amountCredits', 'issuedAtMs', 'expiresAtMs', 'nonce', 'signature'],
+  properties: { pilotId, amountCredits: uint, issuedAtMs: uint, expiresAtMs: uint, nonce, signature }
 };
 
 const SIDE_NAMES = Object.freeze({ NPC_TRADE_SIDE_BUY: NPC_TRADE_SIDE.BUY, NPC_TRADE_SIDE_SELL: NPC_TRADE_SIDE.SELL });

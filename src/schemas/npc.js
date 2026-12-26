@@ -37,6 +37,15 @@ export const ransomResponses = {
   503: noKey
 };
 
+export const tipResponses = {
+  200: object({ voucher, credits: integer, replayed: boolean }, { required: ['voucher', 'credits', 'replayed'] }),
+  ...standardErrors({ validated: true }),
+  402: unaffordable,
+  403: refused('The tip receipt is another pilot\'s or badly signed.', ['npc_tip_receipt_invalid']),
+  409: refused('The nonce settled something else, or the payment window has passed.', ['npc_nonce_conflict', 'npc_payment_expired']),
+  503: noKey
+};
+
 export const tradeResponses = {
   200: object({
     voucher: { ...voucher, description: 'A purchase only.' },
