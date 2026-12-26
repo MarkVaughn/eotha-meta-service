@@ -177,9 +177,9 @@ const passageTerms = (active, freeCancel = freeUntil(active)) => ({
   free_cancel: freeCancel
 });
 const abandonTerms = (missions = []) => ({ ...ABANDON_TABLE, missions });
-const NO_MISSIONS = { missions: [], limits: LIMITS, abandon_terms: abandonTerms(), active: null, standings: {} };
+const NO_MISSIONS = { missions: [], limits: LIMITS, abandon_terms: abandonTerms(), active: null, standings: {}, completed_mission_ids: [] };
 const heldBody = (active) =>
-  ({ missions: [active], limits: LIMITS, abandon_terms: abandonTerms([passageTerms(active)]), active, standings: {} });
+  ({ ...NO_MISSIONS, missions: [active], abandon_terms: abandonTerms([passageTerms(active)]), active });
 
 const activeMission = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).active;
 const activeIds = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).missions.map((m) => m.mission_id);
@@ -1587,6 +1587,45 @@ describe('engine-signed missions', () => {
       assert.deepEqual(await standings(pilot), { independent: 5 });
     });
   });
+  describe('completed mission ids', () => {
+    const completedIds = async (pilot) => json(await call(pilot, 'GET', '/game/missions/active')).completed_mission_ids;
+    const finish = async (pilot, active) => {
+      const res = await complete(pilot, signedClaim(pilot, active, { rewardCredits: active.offer.reward_credits }));
+      assert.equal(res.statusCode, 200, res.body);
+    };
+    const completedRow = (pilot, completedAt) =>
+      ({ playerId: pilot.id, missionId: randomUUID(), rewardCredits: 0, completedAt: new Date(completedAt) });
+
+    test('names the pilot\'s completed missions, newest first, and no running, abandoned or other pilot\'s one', async () => {
+      const pilot = await newPilot();
+      const other = await newPilot();
+      const first = await acceptOk(pilot, research(pilot));
+      const second = await acceptOk(pilot, research(pilot));
+      const dropped = await acceptOk(pilot, research(pilot));
+      const running = await acceptOk(pilot);
+      assert.deepEqual(await completedIds(pilot), []);
+
+      await finish(pilot, first);
+      await finish(pilot, second);
+      assert.equal((await abandon(pilot, dropped.mission_id)).statusCode, 200);
+      await finish(other, await acceptOk(other));
+
+      assert.deepEqual(await completedIds(pilot), [second.mission_id, first.mission_id]);
+      assert.deepEqual(await activeIds(pilot), [running.mission_id]);
+    });
+
+    test('names only the last 24 hours\' completions, at most 200 of them', async () => {
+      const pilot = await newPilot();
+      const now = Date.now();
+      const recent = Array.from({ length: 201 }, (_, i) => completedRow(pilot, now - (i + 1) * 1000));
+      const old = completedRow(pilot, now - 25 * 60 * 60 * 1000);
+      await app.prisma.completedMission.createMany({ data: [old] });
+      assert.deepEqual(await completedIds(pilot), []);
+      await app.prisma.completedMission.createMany({ data: recent });
+      assert.deepEqual(await completedIds(pilot), recent.slice(0, 200).map((row) => row.missionId));
+    });
+  });
+
   describe('late completion', () => {
     const MIN = 60_000;
     const HOUR = 60 * MIN;

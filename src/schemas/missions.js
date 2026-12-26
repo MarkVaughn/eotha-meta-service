@@ -169,10 +169,11 @@ export const activeResponses = {
     abandon_terms: abandonTerms,
     active: { ...nullable(activeMissionShape), description: 'The oldest mission held, or null.' },
     standings,
+    completed_mission_ids: array(string, { description: 'The missions the pilot completed in the last 24 hours, newest first, at most 200: an offer of one of them cannot be accepted again.' }),
     hostages: array(hostageState, { description: 'Present only while passengers of abandoned passages are aboard.' }),
     cancelled_missions: array(cancelledMission, { description: 'Present only when this read cancelled missions of an old format.' }),
     cancelled_mission: { ...cancelledMission, description: 'The first of cancelled_missions.' }
-  }, { required: ['missions', 'limits', 'abandon_terms', 'active', 'standings'] }),
+  }, { required: ['missions', 'limits', 'abandon_terms', 'active', 'standings', 'completed_mission_ids'] }),
   ...standardErrors()
 };
 

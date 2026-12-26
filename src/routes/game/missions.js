@@ -1,5 +1,7 @@
 import { computeShipAttributes, freeBerths } from '../../config/components.js';
 import {
+  COMPLETED_IDS_MAX,
+  COMPLETED_IDS_WINDOW_MS,
   FREE_CANCEL_INTERVAL_MS,
   MAX_OFFER_FUTURE_SKEW_MS,
   MAX_REWARD_CREDITS,
@@ -283,7 +285,7 @@ const lockoutsSchema = {
 const activeSchema = {
   tags: ['missions'],
   summary: 'The missions the pilot holds',
-  description: 'The missions held, the limit of each type, what abandoning would cost and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed.',
+  description: 'The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed.',
   security: SECURITY,
   response: activeResponses
 };
@@ -531,9 +533,14 @@ export default async function missionsRoutes(fastify) {
     const standings = await standingsOf(prisma, request.user.sub);
     const nowMs = Date.now();
     const spentStations = await freeCancelSpentStations(prisma, request.user.sub, nowMs);
+    // The engine's board does not know what the pilot has finished; this lets the client mark those offers.
+    const completed = await prisma.completedMission.findMany({
+      where: { playerId: request.user.sub, completedAt: { gte: new Date(nowMs - COMPLETED_IDS_WINDOW_MS) } },
+      orderBy: [{ completedAt: 'desc' }, { id: 'desc' }], take: COMPLETED_IDS_MAX, select: { missionId: true }
+    });
     const body = {
       missions, limits: MISSION_LIMITS, abandon_terms: abandonTermsBody(missions, { spentStations, nowMs }),
-      active: missions[0] ?? null, standings
+      active: missions[0] ?? null, standings, completed_mission_ids: completed.map((row) => row.missionId)
     };
     // Passengers of abandoned passages still aboard, the contract's HostageState, until they disembark.
     const hostages = (await prisma.abandonedMission.findMany({
