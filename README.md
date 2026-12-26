@@ -529,7 +529,7 @@ All Protected. See [Station Intel](#station-intel).
 - `POST /game/intel/guild-yard-lead`
   - Body `{ claim }`, a `GuildYardLeadClaim` the engine signed (`IntelDetailResponse.guild_yard_lead` for a gathered guild shipyard lead, a rescued crew's tip, or a merchant's in `NpcMerchantTip.guild_shipyard`), as proto-JSON (camelCase, `issuedAtMs` a decimal string or number, the signature base64, `targetTag` base64). Needs no docking. Keeps the lead for the pilot for good (see [Guild shipyard leads](#guild-shipyard-leads)) and returns `{ lead: { station_id, system_h3, source, learned_at_ms, target_tag? }, is_new }`; a lead to a shipyard the pilot already knows, by any way, changes nothing but an empty `target_tag`, which it fills, and answers the lead the pilot holds with `is_new: false`. `400 guild_yard_lead_malformed` for a body that is not the shape of one; `403 guild_yard_lead_invalid` when it is not signed by the engine's claim key, or (with `problem`) breaks the contract's rules: an empty `pilot_id` or `intel_id`, another pilot's `pilot_id`, a `station_id` that is not a lowercase hyphenated UUID or a `system_h3` that is not 15 characters of lowercase hex; `503 CLAIM_KEY_NOT_CONFIGURED`.
 - `GET /game/intel/guild-yards`
-  - `{ guild_yards: [{ station_id, system_h3, source, learned_at_ms, target_tag? }] }`: every guild shipyard the pilot holds a lead to, the earliest learned first. `source` is `INTEL`, `MERCY_PLEA` or `RESCUE`. `target_tag` is the shipyard's [target tag](#guild-shipyard-leads) in base64, left out when none is known.
+  - `{ guild_yards: [{ station_id, system_h3, source, learned_at_ms, target_tag? }] }`: every guild shipyard the pilot holds a lead to, the earliest learned first. `source` is `INTEL`, `MERCY_PLEA`, `RESCUE` or `MERCHANT`. `target_tag` is the shipyard's [target tag](#guild-shipyard-leads) in base64, left out when none is known.
 
 ### Pilot identity and onboarding
 The name, gender preference and portrait a pilot chooses at sign up, after signing in. Every route here is the calling pilot's own; no route tells one player another's name. The name is not unique and is separate from the account handle (`callsign`). Players from before this are named `Bob` (`gender` and `portrait` `null`) and are never asked. See [Onboarding](#onboarding) for the story that follows.
@@ -800,6 +800,7 @@ The meta-service half of a repaired merchant's reward (eotha-contracts 1.35.0, "
 - **Credits.** Paid as a sale is (row `RESCUE` in `NpcSettlement`): the crew take their revenue share at once, and the settlement counts for crew utilization, the Engineer being utilized (it helped with the repair).
 - **Trade goods.** A reward of goods pays no credits. The engine has already loaded the `TRADE_GOODS` lot and signed it in a forced `CargoManifest`, which `POST /game/cargo/manifest` stores; `giftItems` is only echoed. The goods sell at a station through `POST /game/cargo/sell` like any lot, at the price the engine signs (base price 150 from `commodities.json`, a gift lot being grade 1 at full purity); merchants never buy them.
 - **Standing** goes to `alpha`, `beta` or `gamma` only, through the usual caps, ledgered as `NPC_RESCUE`. A merchant flying no faction's colors gives none.
+- **XP** is raised by the captain's XP doctrines like any award (`src/config/rescue.js` holds the table).
 
 ### Merchant tips
 
@@ -813,7 +814,6 @@ The receipt is refused unless the signature verifies under `CLAIM_PUBLIC_KEY`, `
 A guild shipyard the merchant tells of is kept as a lead like any other (see [Guild shipyard leads](#guild-shipyard-leads)). The open limits are the contract's: a tip debited whose voucher never reaches the session that signed it, from a ship the pilot cannot greet again, is not refunded, and a pilot may pay for a shipyard they already know.
 
 **Schema.** Migration `20261226000000_npc_tip_settlement` makes `NpcSettlement.systemH3` nullable.
-- **XP** is raised by the captain's XP doctrines like any award (`src/config/rescue.js` holds the table).
 
 ## Cargo persistence and sales
 
