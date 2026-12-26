@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, rtseKey, setCredits } from './helpers.js';
+import { addCrew, app, call, closeApp, giveSkills, credits, dockedReceipt, json, newPilot, rtseKey, setCredits } from './helpers.js';
 import { MIN, SITE, SITE_2, SITE_3, SYSTEM, anchorClaim, anchorTeam, artifact, crewManifest, crewRow, nonceHexOf, records, refusals, settle, signedClaim } from './expedition-helpers.js';
 import { EXPEDITION_MAX_CREW, EXPEDITION_TRAUMA_DURATION_MS } from '../src/config/expedition.js';
 import { CARGO_MAX_LOTS } from '../src/config/cargo.js';
@@ -308,6 +308,33 @@ describe('POST /game/expeditions/settle', () => {
     assert.equal(record.rivalRepChange, -10);
     // The mission itself is still held: it is completed by its own claim, not by the expedition.
     assert.ok(await app.prisma.playerMission.findUnique({ where: { playerId_missionId: { playerId: p.id, missionId: 'mission-1' } } }));
+  });
+
+  test('C4 Faction Envoy raises an overt mission\'s gain and cuts the rival\'s loss, but raises no covert gain', async () => {
+    for (const [skills, visibility, sponsor, rival] of [
+      [[], 'MISSION_VISIBILITY_OVERT', 16, -10],
+      [['C4_FACTION_ENVOY'], 'MISSION_VISIBILITY_OVERT', 20, -8],
+      [['C4_FACTION_ENVOY'], 'MISSION_VISIBILITY_COVERT', 16, -8]
+    ]) {
+      const p = await newPilot('Envoy');
+      const team = await anchorTeam(p);
+      await giveSkills(p, skills);
+      await app.prisma.playerMission.create({
+        data: {
+          playerId: p.id,
+          missionId: 'mission-envoy',
+          originStationId: randomUUID(),
+          offer: { mission_id: 'mission-envoy', faction_id: 'alpha', opposed_faction_id: 'gamma', visibility }
+        }
+      });
+      const res = await settle(p, anchorClaim(p, team, { missionId: 'mission-envoy', sponsorReputationDelta: 16, rivalReputationDelta: -10 }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(await standing(p, 'alpha'), sponsor);
+      assert.equal(await standing(p, 'gamma'), rival);
+      assert.equal(json(res).reputation.standings.alpha, sponsor);
+      const [record] = await records(p);
+      assert.deepEqual([record.sponsorRepChange, record.rivalRepChange], [sponsor, rival]);
+    }
   });
 
   test('a free-roam expedition names no faction, so its reputation deltas move no standing', async () => {

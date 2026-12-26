@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, json, loginKey, newPilot, rtseKey, setCredits } from './helpers.js';
+import { addCrew, app, call, closeApp, giveSkills, credits, json, loginKey, newPilot, rtseKey, setCredits } from './helpers.js';
 import {
   canonicalCargoManifestPayload,
   canonicalSaleRecordPayload,
@@ -407,6 +407,26 @@ describe('cargo persistence and sales', () => {
       const sales = await app.prisma.cargoSale.findMany({ where: { playerId: pilot.id } });
       assert.equal(sales.length, 1);
       assert.deepEqual(sales[0].items, [stored(ORE), stored(ROCK)]);
+    });
+
+    test('S5 Prospector\'s Eye pays 10% more for an ore sale, on top of Shrewd Factor, and a replay says so', async () => {
+      for (const [skills, quirkId, gross] of [
+        [[], null, 1000],
+        [['S5_PROSPECTOR_EYE'], null, 1100],
+        [['S5_PROSPECTOR_EYE'], 'PQ_SHREWD_FACTOR', 1166] // 1000 x 1.1 x 1.06
+      ]) {
+        const pilot = await newPilot();
+        await giveSkills(pilot, skills, quirkId);
+        const { lease_id: leaseId } = (await lease(pilot)).cargo;
+        const sale = saleFor(pilot, leaseId, randomUUID(), 1, [ORE], { totalCredits: 1000 });
+        for (const replayed of [false, true]) {
+          const res = await sell(pilot, sale);
+          assert.equal(res.statusCode, 200, res.body);
+          const body = json(res);
+          assert.deepEqual([body.grossCredits, body.oreSaleBonusCredits ?? 0, body.replayed], [gross, gross - 1000, replayed]);
+          assert.equal(await credits(pilot), gross);
+        }
+      }
     });
 
     test('a sale relayed after a later snapshot of its session is credited without a store', async () => {

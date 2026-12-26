@@ -2,7 +2,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, randomUUID, sign } from 'node:crypto';
 import { PlanetarySurvey } from '../src/lib/contracts/exploration.js';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, loginKey, newPilot, rtseKey, spentDockReceipt } from './helpers.js';
+import { addCrew, app, call, closeApp, giveSkills, credits, dockedReceipt, json, loginKey, newPilot, rtseKey, spentDockReceipt } from './helpers.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { computeShipAttributes } from '../src/config/components.js';
 import {
@@ -375,6 +375,21 @@ describe('cartography', () => {
     const res = await sell(pilot, { systemH3: SYSTEM });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(json(res).rewardCredits, 2875); // (900 + 4 x 400) x 1.15
+  });
+
+  test('S4 Deep Surveyor pays 25% more for a chart sale, on top of Chart-Keeper', async () => {
+    for (const [skills, quirkId, reward] of [
+      [[], null, 2500],
+      [['S4_DEEP_SURVEYOR'], null, 3125],
+      [['S4_DEEP_SURVEYOR'], 'PQ_CHART_KEEPER', 3594] // (900 + 4 x 400) x 1.25 x 1.15 = 3593.75
+    ]) {
+      const pilot = await newPilot();
+      await call(pilot, 'POST', '/game/charts/claim-system', { systemKey: systemKey(pilot, rtseKey, systemDigest, 4) });
+      await giveSkills(pilot, skills, quirkId);
+      const res = await sell(pilot, { systemH3: SYSTEM });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.deepEqual([json(res).rewardCredits, json(res).newBalance], [reward, reward]);
+    }
   });
 
   test('sells a chart only with a current docked receipt, at the station it names', async () => {

@@ -9,7 +9,7 @@ import {
 } from '../config/factions.js';
 import { INDEPENDENT_FACTION_ID } from '../config/missions.js';
 import { CREW_PERK, QUIRKS, crewPerk } from '../config/crew.js';
-import { quirkCredits } from '../config/pilot-quirks.js';
+import { SKILL_TERMS, quirkCredits } from '../config/pilot-quirks.js';
 
 // What a ReputationLedger row's `reason` records.
 export const LEDGER_REASONS = Object.freeze({
@@ -52,13 +52,21 @@ const loyalistReputationBonus = (crew, factionId) =>
 export const withCrewReputationBonus = (delta, crew, factionId) =>
   delta > 0 ? Math.round(delta * (1 + crewPerk(crew, CREW_PERK.REPUTATION_GAIN_BONUS) + loyalistReputationBonus(crew, factionId))) : delta;
 
-// A gain `delta` as the pilot quirk among `traits` raises it. A loss is never raised.
+// A gain `delta` as the pilot quirk and captain skill among `traits` raise it. A loss is never raised.
 export const withQuirkReputationBonus = (delta, traits) => (delta > 0 ? quirkCredits(delta, traits, 'repGainMult') : delta);
 
 // The harm `delta` (negative) a mission does to its rival faction as the active `crew` soften it: a
 // Diplomat's reduction takes a share off (never past none).
 export const withCrewRivalHarmCut = (delta, crew) =>
   delta < 0 ? Math.round(delta * (1 - Math.min(1, crewPerk(crew, CREW_PERK.RIVAL_HARM_REDUCTION)))) : delta;
+
+// The harm `delta` (negative) done to a mission's rival faction as the captain skill among `traits` softens it, on top
+// of the crew's cut (withCrewRivalHarmCut). A gain is never touched.
+export const withSkillRivalHarmCut = (delta, traits) => (delta < 0 ? quirkCredits(delta, traits, 'rivalLossMult') : delta);
+
+// A gain `delta` as the captain skills among `traits` alone raise it, for a settlement no pilot quirk acts on.
+export const withSkillReputationBonus = (delta, traits) =>
+  withQuirkReputationBonus(delta, traits.filter((id) => Object.hasOwn(SKILL_TERMS, id)));
 
 const DELTA_COLUMNS = { alpha: 'alphaDelta', beta: 'betaDelta', gamma: 'gammaDelta' };
 

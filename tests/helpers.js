@@ -152,6 +152,12 @@ export async function newPilot(prefix = 'Pilot', { keepStartingCredits = false }
   return { id, email, callsign, token, headers: { authorization: `Bearer ${token}` } };
 }
 
+/** Sets the captain skills (trait ids) and pilot quirk of `pilot`, creating its ship and captain first. */
+export async function giveSkills(pilot, skills, quirkId = null) {
+  await call(pilot, 'GET', '/ship/loadout');
+  await app.prisma.captain.update({ where: { playerId: pilot.id }, data: { unlockedTraits: skills, ...(quirkId && { quirkId }) } });
+}
+
 /** ComponentType enum numbers (eotha-contracts ship.proto) the engine catalogs: HULL (1) through SENSORS (11), and HARVESTER (13). */
 export const CATALOGED_COMPONENT_TYPES = Object.freeze([...Array.from({ length: 11 }, (_, i) => i + 1), 13]);
 /** A catalog stocking every cataloged component type up to tier 5. */

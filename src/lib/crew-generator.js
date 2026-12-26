@@ -35,6 +35,7 @@ import {
 } from '../config/crew.js';
 import { ARRIVAL_ROOM_ID, CREW_ROOM_SOFT_CAP, CREW_ROOM_WEIGHTS, STATION_ROOM_IDS, placementContext } from '../config/crew-placement.js';
 import { UNAVAILABLE, boardingReasons } from './crew.js';
+import { quirkSum } from '../config/pilot-quirks.js';
 import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
 
 const FIRST_NAMES = [
@@ -223,18 +224,21 @@ export function placeCrewBoard(stationId, windowIndex, candidates, roomIds) {
 /**
  * Every reason `candidate` cannot be hired right now, as `{ code, label, ...details }`, in the order
  * the board lists them. `ctx` is the pilot's side: `{ ship, credits, standings, stationFactionId }`,
- * where `ship` is lockActiveShip's result (components, passengersAboard, traits, active crew),
+ * where `ship` is lockActiveShip's result (components, passengersAboard, traits, active crew), `lowSecDock` whether the
+ * docked receipt signs a low or null security dock,
  * `standings` maps faction ids to standings and `stationFactionId` is the faction governing the station,
  * as its verified docked receipt signs it (`''` for an independent station). The candidate's rank is
- * judged against the pilot's standing with that faction, whatever the candidate's own home faction.
+ * judged against the pilot's standing with that faction, whatever the candidate's own home faction. A captain with
+ * `lowSecMasterHires` (C6_SHADOW_BROKER) hires a Master at a low or null security dock whatever that standing.
  */
-export function unavailableReasons(candidate, { ship, credits, standings, stationFactionId }) {
+export function unavailableReasons(candidate, { ship, credits, standings, stationFactionId, lowSecDock = false }) {
   const bonus = signingBonusCredits(candidate.rank, candidate.quirkId, ship.traits);
   const independent = !stationFactionId;
   const required = (independent ? INDEPENDENT_STATION_REP_REQ_SCORE : CREW_REP_REQ_SCORE)[candidate.rank];
   const standing = independent ? INDEPENDENT_STATION_STANDING : standings[stationFactionId] ?? 0;
   const reasons = [];
-  if (standing < required) {
+  const waived = lowSecDock && candidate.rank === 'MASTER' && quirkSum(ship.traits, 'lowSecMasterHires') > 0;
+  if (standing < required && !waived) {
     reasons.push({
       code: UNAVAILABLE.INSUFFICIENT_FACTION_REP,
       label: `Requires ${REP_TIER_LABEL[candidate.rank]} (${required}) standing with ${stationFactionId} (current: ${standing})`,

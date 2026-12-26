@@ -104,8 +104,8 @@ export const BRANCHES = Object.freeze(['HELMSMAN', 'ASTROGATION', 'COMMAND']);
 
 // `ship` lists the ship attribute effects computeShipAttributes folds in (`mult` multiplies, `add`
 // adds); `hullBudgetBonus` raises the hull subsystem budget; `crew` holds the terms it sets for crew
-// (see traitCrewTerms). A trait with none of them acts in meta-service systems of later phases
-// (payouts, factions); its effect is described in `summary` only.
+// (see traitCrewTerms). A trait's terms on payouts, reputation, mission slots and hiring are
+// SKILL_TERMS (src/config/pilot-quirks.js), by trait id.
 const trait = (id, name, branch, tier, summary, effects = {}) =>
   Object.freeze({
     id,
@@ -137,15 +137,15 @@ export const TRAITS = Object.freeze(Object.fromEntries([
   trait('S3_RESONANCE_EAR', 'Resonance Ear', 'ASTROGATION', 1, '+25 Hz tuning tolerance and +10% extraction rate',
     { ship: { tuning_tolerance_hz: { add: 25 }, extraction_rate_mult: { mult: 1.1 } } }),
   trait('S4_DEEP_SURVEYOR', 'Deep Surveyor', 'ASTROGATION', 2, '+25% research mission and chart sale payouts'),
-  trait('S5_PROSPECTOR_EYE', "Prospector's Eye", 'ASTROGATION', 2, '+15% gather mission and +10% ore sale payouts'),
-  trait('S6_ASTROGATOR_PRIME', 'Astrogator Prime', 'ASTROGATION', 3, '+1 research or gather mission slot and -35% station mission cooldown'),
+  trait('S5_PROSPECTOR_EYE', "Prospector's Eye", 'ASTROGATION', 2, '+15% gather mission and +10% station ore sale payouts'),
+  trait('S6_ASTROGATOR_PRIME', 'Astrogator Prime', 'ASTROGATION', 3, '+1 research or gather mission slot and -35% station cooldown after completing a mission'),
   trait('C1_HARD_BARGAINER', 'Hard Bargainer', 'COMMAND', 1, '-15% crew wage shares and -25% signing bonuses',
     { crew: { wageMult: 0.85, signingMult: 0.75 } }),
   trait('C2_SHORE_CONTACTS', 'Shore Contacts', 'COMMAND', 1, '+10 starting crew morale and -25% morale decay',
     { crew: { startMorale: 10, moraleDecayMult: 0.75 } }),
   trait('C3_COLD_RUNNING', 'Cold Running', 'COMMAND', 1, '+0.15 stealth rating',
     { ship: { stealth_rating: { add: 0.15 } } }),
-  trait('C4_FACTION_ENVOY', 'Faction Envoy', 'COMMAND', 2, '+25% overt reputation gains and -20% rival reputation losses'),
+  trait('C4_FACTION_ENVOY', 'Faction Envoy', 'COMMAND', 2, '+25% reputation gained from overt missions and -20% rival reputation losses'),
   trait('C5_SMUGGLER_HOLD', "Smuggler's Compartment", 'COMMAND', 2, '-18% inspection detection; shields 10 m3 or 1 passenger'),
   trait('C6_SHADOW_BROKER', 'Shadow Broker', 'COMMAND', 3, '+20% covert payouts, frontier Master hires, no crew intel leaks')
 ].map((t) => [t.id, t])));

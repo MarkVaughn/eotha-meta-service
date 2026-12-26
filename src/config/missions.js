@@ -29,9 +29,27 @@ export const MISSION_LIMITS = Object.freeze({
   MISSION_TYPE_RESCUE_PASSAGE: 1
 });
 
+// The types a shared extra slot (S6_ASTROGATOR_PRIME) can be used by: one slot in all, not one for each.
+const SHARED_SLOT_TYPES = ['MISSION_TYPE_RESEARCH', 'MISSION_TYPE_GATHER'];
+const heldOfType = (offers, type) => offers.filter((offer) => offer.type === type).length;
+
+// The most of each type a pilot with `sharedSlots` extra slots and holding `offers` may hold: a shared type's limit
+// counts the extra slots the other shared types are not already using.
+export function missionLimits(offers = [], sharedSlots = 0) {
+  if (sharedSlots <= 0) return MISSION_LIMITS;
+  const overBase = (type) => Math.max(0, heldOfType(offers, type) - MISSION_LIMITS[type]);
+  return Object.freeze({
+    ...MISSION_LIMITS,
+    ...Object.fromEntries(SHARED_SLOT_TYPES.map((type) => {
+      const usedByOthers = SHARED_SLOT_TYPES.filter((other) => other !== type).reduce((sum, other) => sum + overBase(other), 0);
+      return [type, MISSION_LIMITS[type] + Math.max(0, sharedSlots - usedByOthers)];
+    }))
+  });
+}
+
 // Whether a pilot holding `offers` may take one more of `type`. A type with no limit is never taken.
-export const underMissionLimit = (offers, type) =>
-  offers.filter((offer) => offer.type === type).length < (MISSION_LIMITS[type] ?? 0);
+export const underMissionLimit = (offers, type, sharedSlots = 0) =>
+  heldOfType(offers, type) < (missionLimits(offers, sharedSlots)[type] ?? 0);
 
 // A survivor passage (MISSION_TYPE_RESCUE_PASSAGE) is never on a dock's board: the engine signs it to the pilot
 // when a merchant they rescued can't be saved, and its origin is the wreck. It is accepted in flight, with no

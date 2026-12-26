@@ -16,6 +16,7 @@ import { candidateView, crewBoardProfile, findCandidate, generateCrewBoard, plac
 import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, removeCrew, standbyCrewOf } from '../../lib/crew.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
+import { stationServices } from '../../lib/outfitting-station.js';
 import { standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { crewBoardClock } from '../../lib/crew-board-clock.js';
@@ -280,6 +281,7 @@ export default async function crewRoutes(fastify) {
       credits: player.credits,
       standings: await standingsOf(prisma, request.user.sub),
       stationFactionId,
+      lowSecDock: stationServices.isLowSecDock(request.body.dockedReceipt),
       hired: await hiredCandidateIdsOf(prisma, request.user.sub)
     };
     return {
@@ -310,7 +312,8 @@ export default async function crewRoutes(fastify) {
         ship,
         credits: player.credits,
         standings: await standingsOf(tx, playerId),
-        stationFactionId: request.body.dockedReceipt.controllingFactionId
+        stationFactionId: request.body.dockedReceipt.controllingFactionId,
+        lowSecDock: stationServices.isLowSecDock(request.body.dockedReceipt)
       });
       if (reasons.length > 0) return { refused: reasonRefusal(primaryReason(reasons), reasons) };
 
