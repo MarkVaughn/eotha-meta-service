@@ -13,10 +13,10 @@ import { IntelItemError, validateRelayedItem } from '../../lib/intel-offer.js';
 import { issueVoucher, newVoucherNonce, unlockExpiryOf } from '../../lib/intel-voucher.js';
 import { sightingsForPool } from '../../lib/sightings.js';
 import {
-  LEAD_SOURCES,
   guildYardLeadProblem,
   knownGuildYardsOf,
   leadClaimFromJson,
+  leadSourceOf,
   leadView,
   recordKnownGuildYard,
   verifyGuildYardLeadClaim
@@ -81,12 +81,12 @@ const gatherSchema = {
   }
 };
 
-// `claim` is the GuildYardLeadClaim the engine returned in IntelDetailResponse.guild_yard_lead, as proto-JSON;
-// leadClaimFromJson reads it field by field.
+// `claim` is a GuildYardLeadClaim the engine signed (a gathered item's IntelDetailResponse.guild_yard_lead, or a rescued
+// crew's tip), as proto-JSON; leadClaimFromJson reads it field by field.
 const leadSchema = {
   tags: ['intel'],
   summary: 'Keep a guild shipyard lead',
-  description: 'Keeps a lead the engine signed for a gathered item, once per shipyard.',
+  description: 'Keeps a lead the engine signed for a gathered item or a rescued crew\'s tip, once per shipyard.',
   security: SECURITY,
   response: guildYardLeadResponses,
   body: { type: 'object', additionalProperties: false, required: ['claim'], properties: { claim: { type: 'object' } } }
@@ -331,9 +331,10 @@ export default async function intelRoutes(fastify) {
   });
 
   // Guild shipyard leads (eotha-contracts 1.48.0). The engine answers a gathered INTEL_CATEGORY_GUILD_YARD_LEAD item's
-  // voucher with a signed GuildYardLeadClaim, and the client relays it here, from anywhere: reading a gathered item
-  // needs no docking. The lead is kept for good, once per shipyard; relaying it again, or a lead to a shipyard the pilot
-  // already knows from a pirate's mercy plea, changes nothing and is answered with the lead the pilot holds.
+  // voucher with a signed GuildYardLeadClaim, and signs a rescued crew's tip as the same claim (1.66.0); the client
+  // relays either here, from anywhere: it needs no docking. The lead is kept for good, once per shipyard; relaying it
+  // again, or a lead to a shipyard the pilot already knows by any of the three ways, changes nothing and is answered with
+  // the lead the pilot holds.
   fastify.post('/intel/guild-yard-lead', { schema: leadSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const claim = leadClaimFromJson(request.body.claim);
@@ -348,7 +349,7 @@ export default async function intelRoutes(fastify) {
     const { lead, isNew } = await recordKnownGuildYard(prisma, playerId, {
       stationId: claim.stationId,
       systemH3: claim.systemH3,
-      source: LEAD_SOURCES.INTEL,
+      source: leadSourceOf(claim.intelId),
       sourceRef: claim.intelId,
       learnedAtMs: claim.issuedAtMs
     });

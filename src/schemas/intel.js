@@ -69,8 +69,11 @@ const sightingProps = {
   undocked_at_ms: integer
 };
 
+/** How the pilot first learned of a shipyard (LEAD_SOURCES in src/lib/guild-yard-lead.js). */
+export const leadSource = { type: 'string', description: 'INTEL, MERCY_PLEA or RESCUE.' };
+
 const lead = object(
-  { station_id: string, system_h3: string, source: string, learned_at_ms: integer },
+  { station_id: string, system_h3: string, source: leadSource, learned_at_ms: integer },
   { required: ['station_id', 'system_h3', 'source', 'learned_at_ms'] }
 );
 
