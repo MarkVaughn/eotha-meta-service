@@ -4,6 +4,12 @@
 export const MISSION_COOLDOWN_MS = 5 * 60 * 1000; // per (player, origin station) after completion
 export const MAX_REWARD_CREDITS = 2_147_483_647; // Player.credits is a 32-bit Int
 
+// The completed missions GET /missions/active names, so a client can mark their offers done: those completed within
+// this long, at most this many. The engine's offers live far shorter (30 minutes, a survivor passage 2), so every
+// completed mission that can still be on a board is named.
+export const COMPLETED_IDS_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const COMPLETED_IDS_MAX = 200;
+
 // How far ahead of this process's clock the engine may have signed an offer (clock skew).
 // Only the not-in-the-future bound is relaxed; expiry is not.
 export const MAX_OFFER_FUTURE_SKEW_MS = 5_000;

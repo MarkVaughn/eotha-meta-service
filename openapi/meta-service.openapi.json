@@ -6610,7 +6610,7 @@
         "tags": [
           "missions"
         ],
-        "description": "The missions held, the limit of each type, what abandoning would cost and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed.",
+        "description": "The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed.",
         "security": [
           {
             "bearerAuth": []
@@ -6832,6 +6832,13 @@
                       },
                       "description": "The pilot's standing by faction id."
                     },
+                    "completed_mission_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The missions the pilot completed in the last 24 hours, newest first, at most 200: an offer of one of them cannot be accepted again."
+                    },
                     "hostages": {
                       "type": "array",
                       "items": {
@@ -6912,7 +6919,8 @@
                     "limits",
                     "abandon_terms",
                     "active",
-                    "standings"
+                    "standings",
+                    "completed_mission_ids"
                   ]
                 }
               }
