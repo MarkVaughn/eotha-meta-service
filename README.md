@@ -976,7 +976,7 @@ Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits; named 
 | `POST /game/missions/complete`, passage | `100 + 40 x distance_hexes + 10 x required_berths` |
 | research | `120 + 50 x distance_hexes` |
 | charting | `120 + 50 x distance_hexes` |
-| gather | `150 + 60 x route`, the route (origin to source to destination) read from the signed `duration_limit_ms` (`route x 5 min + 5 min`) |
+| gather | `150 + 60 x route`, the route (origin to source to destination) read from the signed `duration_limit_ms`: `route x 5 min + 5 min`, the whole of it `x 1.15` when signed under `H5_DEAD_RECKONING` (a multiple of 5 min 45 s is read that way, also where it is a multiple of 5 min too) |
 | convoy escort | `150 + 60 x distance_hexes` |
 | bounty | `150 + 60 x distance_hexes` (the convoy escort's figures, tunable) |
 | survivor passage | `60 + 40 x distance_hexes + 10 x required_berths` (the survivors) |

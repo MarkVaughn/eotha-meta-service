@@ -4,7 +4,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, sign } from 'node:crypto';
-import { app, call, closeApp, dockedReceipt, giveSkills, json, newPilot, receiptAtOrigin, rtseKey, signedOffer } from './helpers.js';
+import { addCrew, app, call, closeApp, dockedReceipt, giveSkills, json, newPilot, receiptAtOrigin, rtseKey, signedOffer } from './helpers.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { missionOfferVersion } from '../src/lib/mission-offer.js';
 import { MISSION_COOLDOWN_MS, MISSION_LIMITS, missionLimits, underMissionLimit } from '../src/config/missions.js';
@@ -103,6 +103,21 @@ describe('captain skills', () => {
     assert.equal(retired.statusCode, 200, retired.body);
     assertUnset(json(retired).ship_attributes);
     assertUnset(signed(json(retired).token));
+  });
+
+  test('a gather pays XP on its route whether or not Dead Reckoning scaled the signed time limit', async () => {
+    // 150 + 60 x route, and x 1.25 rounded down for the speed bonus; the limit is route x 5 min + 5 min, x 1.15 with the skill.
+    for (const [hexes, plainXp, speedXp] of [[1, 210, 262], [6, 510, 637], [13, 930, 1162], [19, 1290, 1612]]) {
+      for (const stepMs of [300_000, 345_000]) {
+        for (const [rewardCredits, xp] of [[2500, plainXp], [3000, speedXp]]) {
+          const pilot = await pilotWith(stepMs === 345_000 ? ['H5_DEAD_RECKONING'] : []);
+          const member = await addCrew(pilot, { crewClass: 'ENGINEER', quirkId: 'Q02' });
+          const body = await fly(pilot, gather(pilot, { duration_limit_ms: (hexes + 1) * stepMs }), { rewardCredits });
+          const { seniorityXp } = await app.prisma.crewMember.findUnique({ where: { id: member.id } });
+          assert.deepEqual([body.xpGained, seniorityXp], [xp, xp], `${hexes} hexes, ${stepMs} ms steps, paid ${rewardCredits}`);
+        }
+      }
+    }
   });
 
   test('S4 Deep Surveyor pays research missions 25% more, and no other mission', async () => {

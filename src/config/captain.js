@@ -40,12 +40,15 @@ export const SYSTEM_CHART_XP = 150;
 
 // A gather offer's `distance_hexes` is only origin to destination; its route, which the XP is paid
 // on, is what the engine sized the signed time limit from: route x 5 min + 5 min of mining
-// (eotha-rtse `gather_duration_limit_ms`).
+// (eotha-rtse `gather_duration_limit_ms`). Under Dead Reckoning the engine multiplies that whole limit, so a limit that is a
+// whole multiple of the scaled step is read as scaled: where both readings fit, that is the shorter route.
 export const GATHER_DURATION_PER_HEX_MS = 300_000;
 export const GATHER_MINING_ALLOWANCE_MS = 300_000;
 
 export function gatherRouteHexes(offer) {
-  const route = Math.floor((offer.duration_limit_ms - GATHER_MINING_ALLOWANCE_MS) / GATHER_DURATION_PER_HEX_MS);
+  const skillMult = TRAITS.H5_DEAD_RECKONING.ship.mission_time_mult.add;
+  const mult = offer.duration_limit_ms % Math.round(GATHER_DURATION_PER_HEX_MS * skillMult) === 0 ? skillMult : 1;
+  const route = Math.floor((offer.duration_limit_ms - Math.round(GATHER_MINING_ALLOWANCE_MS * mult)) / Math.round(GATHER_DURATION_PER_HEX_MS * mult));
   return Number.isFinite(route) ? Math.max(0, route) : 0;
 }
 
