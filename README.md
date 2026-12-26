@@ -1018,6 +1018,7 @@ These traits act on what this service settles (`SKILL_TERMS` in `src/config/pilo
 | `C6_SHADOW_BROKER` | covert mission pay `+ 20 %` of what the engine signed, its clean bonus included; a Master is hired at a low or null security dock whatever the standing (see [Crew](#crew)); crew never leak (see [Customs](#customs)) |
 
 A skill and a [pilot quirk](#onboarding) on the same amount multiply: Chart-Keeper and `S4` pay a chart `x 1.15 x 1.25`, Shrewd Factor and `S5` an ore sale `x 1.06 x 1.1`, Good Neighbor and `C4` a gain `x 1.15 x 1.25`, Hot Berth and `S6` a cooldown `x 0.8 x 0.65`. On an ore sale their product is added beside the Quartermaster's bonus, as the quirk alone is. `C6`'s share is taken of the engine's signed pay and added to it before a multiplier of the mission's type (`S4`, `S5` or a quirk's) applies.
+
 ## Crew
 
 A pilot hires up to one crew member per class (Pilot, Navigator, Science, Engineer, Chef, Doctor, Gunner, Quartermaster, Comms Officer, Diplomat, Smuggler) from the hiring board of the station it is docked at. Crew are `CrewMember` rows (`ACTIVE` aboard the active ship, or `STANDBY` with no ship) and everything is in `src/config/crew.js`.
