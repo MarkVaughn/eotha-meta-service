@@ -606,8 +606,9 @@ model GuildBan {
 // row per (pilot, shipyard) whichever way it came: `stationId` the yard (a lowercase hyphenated UUID), `systemH3` its
 // system, `source` INTEL (a GuildYardLeadClaim from bought intel, `sourceRef` its intel_id), RESCUE (the same claim for a
 // rescued crew's tip, `sourceRef` its intel_id) or MERCY_PLEA (a pirate fight's CombatOutcomeClaim, `sourceRef` the
-// claim's nonce as hex), and `learnedAt` when the engine signed it. The first lead to a yard stands; a later one changes
-// nothing. A lead grants nothing: it is the pilot's map marker.
+// claim's nonce as hex), and `learnedAt` when the engine signed it. `targetTag` (1.66.0) is the yard's IntelItem.target_tag
+// for this pilot, 16 unsigned bytes, null when no lead has carried one. The first lead to a yard stands; the one thing a
+// later one changes is a null `targetTag`, which it fills. A lead grants nothing: it is the pilot's map marker.
 model KnownGuildYard {
   id        String   @id @default(uuid()) @db.Uuid
   playerId  String   @db.Uuid
@@ -617,6 +618,7 @@ model KnownGuildYard {
   source    String   // INTEL, MERCY_PLEA or RESCUE
   sourceRef String
   learnedAt DateTime
+  targetTag Bytes?
   createdAt DateTime @default(now())
 
   @@unique([playerId, stationId])

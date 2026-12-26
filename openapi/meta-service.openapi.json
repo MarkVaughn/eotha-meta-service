@@ -28145,6 +28145,10 @@
                         },
                         "learned_at_ms": {
                           "type": "integer"
+                        },
+                        "target_tag": {
+                          "type": "string",
+                          "description": "The shipyard's intel target tag, 16 bytes in base64; absent when none is known."
                         }
                       },
                       "required": [
@@ -28336,6 +28340,10 @@
                           },
                           "learned_at_ms": {
                             "type": "integer"
+                          },
+                          "target_tag": {
+                            "type": "string",
+                            "description": "The shipyard's intel target tag, 16 bytes in base64; absent when none is known."
                           }
                         },
                         "required": [

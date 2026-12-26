@@ -325,6 +325,105 @@ describe('POST /game/intel/guild-yard-lead', () => {
   });
 });
 
+// --- The target tag (1.66.0) ----------------------------------------------------------------------------------------
+
+const newTag = () => randomBytes(16).toString('base64');
+const tagged = (lead) => [lead.station_id, lead.target_tag];
+// Not one is 16 bytes of base64.
+const MALFORMED_TAGS = [
+  '', 'AAAA', randomBytes(15).toString('base64'), randomBytes(17).toString('base64'), 'x'.repeat(200), '!'.repeat(24), 7, null, {}, []
+];
+
+describe('the shipyard target tag', () => {
+  test('is stored from bought intel and from a rescue tip, and returned in base64', async () => {
+    for (const intelId of ['intel-tagged', `rescue-${randomBytes(16).toString('hex')}`]) {
+      const pilot = await newPilot('Tag');
+      const tag = newTag();
+      const claim = { ...leadClaim(pilot, { intelId }), targetTag: tag };
+      const res = await relayLead(pilot, claim);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).lead.target_tag, tag);
+      assert.deepEqual((await leadsOf(pilot)).map(tagged), [[claim.stationId, tag]]);
+    }
+  });
+
+  test('takes any base64 form of 16 bytes and answers the padded standard one', async () => {
+    const pilot = await newPilot('Tag');
+    const bytes = Buffer.alloc(16, 0xfb);
+    const res = await relayLead(pilot, { ...leadClaim(pilot), targetTag: bytes.toString('base64url') });
+    assert.equal(json(res).lead.target_tag, bytes.toString('base64'));
+  });
+
+  test('is filled by a later authentic lead and never replaced', async () => {
+    const pilot = await newPilot('Tag');
+    const first = leadClaim(pilot);
+    const stationId = first.stationId;
+    assert.equal('target_tag' in json(await relayLead(pilot, first)).lead, false);
+
+    // A forged lead fills nothing.
+    const { privateKey: forger } = generateKeyPairSync('ed25519');
+    assert.equal((await relayLead(pilot, { ...leadClaim(pilot, { stationId }, forger), targetTag: newTag() })).statusCode, 403);
+    assert.equal('target_tag' in (await leadsOf(pilot))[0], false);
+
+    const tag = newTag();
+    const filled = json(await relayLead(pilot, { ...leadClaim(pilot, { stationId, intelId: 'intel-later' }), targetTag: tag }));
+    assert.equal(filled.is_new, false);
+    assert.equal(filled.lead.target_tag, tag);
+    // Nothing else of the first lead changes.
+    assert.equal(filled.lead.learned_at_ms, Number(first.issuedAtMs));
+    const row = await app.prisma.knownGuildYard.findUnique({ where: { playerId_stationId: { playerId: pilot.id, stationId } } });
+    assert.equal(row.sourceRef, first.intelId);
+
+    for (const targetTag of [newTag(), '', undefined]) {
+      const res = await relayLead(pilot, { ...leadClaim(pilot, { stationId }), targetTag });
+      assert.equal(json(res).lead.target_tag, tag);
+    }
+  });
+
+  test('counts a malformed one as empty without failing the lead', async () => {
+    const pilot = await newPilot('Tag');
+    for (const targetTag of MALFORMED_TAGS) {
+      const res = await relayLead(pilot, { ...leadClaim(pilot), targetTag });
+      assert.equal(res.statusCode, 200, `${JSON.stringify(targetTag)}: ${res.body}`);
+      assert.equal('target_tag' in json(res).lead, false, JSON.stringify(targetTag));
+    }
+  });
+
+  // The tag is added to the relayed JSON, as it is not signed.
+  const settleTagged = (pilot, claim, tag) =>
+    call(pilot, 'POST', '/game/combat/settle', { claim: { ...CombatOutcomeClaim.toJSON(claim), revealedGuildYardTargetTag: tag } });
+
+  test('is stored from a mercy plea', async () => {
+    const pilot = await newPilot('Tag');
+    const yard = randomUUID();
+    const tag = newTag();
+    const res = await settleTagged(pilot, mercyClaim(pilot, { yard }), tag);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual((await leadsOf(pilot)).map(tagged), [[yard, tag]]);
+  });
+
+  test('a mercy plea settles with a malformed or missing one, which a repeat or a later fight then fills', async () => {
+    const pilot = await newPilot('Tag');
+    const yard = randomUUID();
+    const claim = mercyClaim(pilot, { yard });
+    const res = await settleTagged(pilot, claim, 'not a tag');
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual((await leadsOf(pilot)).map(tagged), [[yard, undefined]]);
+
+    const tag = newTag();
+    assert.equal(json(await settleTagged(pilot, claim, tag)).replayed, true);
+    assert.deepEqual((await leadsOf(pilot)).map(tagged), [[yard, tag]]);
+    await settleTagged(pilot, mercyClaim(pilot, { yard }), newTag());
+    assert.deepEqual((await leadsOf(pilot)).map(tagged), [[yard, tag]]);
+
+    const other = await newPilot('Tag');
+    await settle(other, mercyClaim(other, { yard }));
+    const later = newTag();
+    await settleTagged(other, mercyClaim(other, { yard }), later);
+    assert.deepEqual((await leadsOf(other)).map(tagged), [[yard, later]]);
+  });
+});
+
 // --- The mercy plea ------------------------------------------------------------------------------------------------
 
 // The combat claim's signed bytes, assembled here independently of src/lib/combat-settlement.js.

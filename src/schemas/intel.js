@@ -73,7 +73,13 @@ const sightingProps = {
 export const leadSource = { type: 'string', description: 'INTEL, MERCY_PLEA or RESCUE.' };
 
 const lead = object(
-  { station_id: string, system_h3: string, source: leadSource, learned_at_ms: integer },
+  {
+    station_id: string,
+    system_h3: string,
+    source: leadSource,
+    learned_at_ms: integer,
+    target_tag: { type: 'string', description: 'The shipyard\'s intel target tag, 16 bytes in base64; absent when none is known.' }
+  },
   { required: ['station_id', 'system_h3', 'source', 'learned_at_ms'] }
 );
 
