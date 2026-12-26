@@ -185,6 +185,8 @@ export function clampPassengers(count, capacity) {
 
 // Attributes no component sets: their values before captain traits and crew (eotha-contracts
 // ShipAttributes fields 21-23, and 25-30, matching the engine's `ShipAttributes::tier_one()`).
+// mission_time_mult and speed_bonus_threshold (fields 37 and 38) are not among them: they are signed only for a captain
+// skill that sets them, and their absence reads as 0 on the wire.
 export const BASE_ATTRIBUTES = {
   docking_time_mult: 1.0,
   extraction_rate_mult: 1.0,

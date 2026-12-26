@@ -40,12 +40,15 @@ export const SYSTEM_CHART_XP = 150;
 
 // A gather offer's `distance_hexes` is only origin to destination; its route, which the XP is paid
 // on, is what the engine sized the signed time limit from: route x 5 min + 5 min of mining
-// (eotha-rtse `gather_duration_limit_ms`).
+// (eotha-rtse `gather_duration_limit_ms`). Under Dead Reckoning the engine multiplies that whole limit, so a limit that is a
+// whole multiple of the scaled step is read as scaled: where both readings fit, that is the shorter route.
 export const GATHER_DURATION_PER_HEX_MS = 300_000;
 export const GATHER_MINING_ALLOWANCE_MS = 300_000;
 
 export function gatherRouteHexes(offer) {
-  const route = Math.floor((offer.duration_limit_ms - GATHER_MINING_ALLOWANCE_MS) / GATHER_DURATION_PER_HEX_MS);
+  const skillMult = TRAITS.H5_DEAD_RECKONING.ship.mission_time_mult.add;
+  const mult = offer.duration_limit_ms % Math.round(GATHER_DURATION_PER_HEX_MS * skillMult) === 0 ? skillMult : 1;
+  const route = Math.floor((offer.duration_limit_ms - Math.round(GATHER_MINING_ALLOWANCE_MS * mult)) / Math.round(GATHER_DURATION_PER_HEX_MS * mult));
   return Number.isFinite(route) ? Math.max(0, route) : 0;
 }
 
@@ -127,7 +130,8 @@ export const TRAITS = Object.freeze(Object.fromEntries([
     { ship: { cargo_capacity_m3: { mult: 1.15 } } }),
   trait('H4_MODULAR_CABINS', 'Modular Cabins', 'HELMSMAN', 2, '+2 passenger berths',
     { ship: { passenger_capacity: { add: 2 } } }),
-  trait('H5_DEAD_RECKONING', 'Dead Reckoning', 'HELMSMAN', 2, '+15% mission time limits; speed bonus threshold 55%'),
+  trait('H5_DEAD_RECKONING', 'Dead Reckoning', 'HELMSMAN', 2, '+15% mission time limits; speed bonus threshold 55%',
+    { ship: { mission_time_mult: { add: 1.15 }, speed_bonus_threshold: { add: 0.55 } } }),
   trait('H6_FLEET_CAPTAIN', 'Fleet Quartermaster', 'HELMSMAN', 3, '+1 hull subsystem budget point and +1 active crew slot',
     { hullBudgetBonus: 1, crew: { crewSlots: 1 } }),
   trait('S1_LONG_BASELINE', 'Long-Baseline Array', 'ASTROGATION', 1, '+20% radar and identification range',
@@ -247,14 +251,15 @@ export function traitCrewTerms(traitIds) {
 export const traitShipEffects = (traitIds) => traitIds.flatMap((id) => Object.entries(TRAITS[id]?.ship ?? LEGACY_DOCTRINES[id]?.ship ?? PILOT_QUIRKS[id]?.ship ?? {}));
 
 // Folds `effects` (`[attribute, { mult } | { add }]` entries, from the traits and the crew) into
-// `attributes` (mutated and returned), multipliers before additions so an addition is never scaled.
+// `attributes` (mutated and returned), multipliers before additions so an addition is never scaled. An addition to an
+// attribute the ship does not carry starts from 0, its value on the wire.
 export function applyShipEffects(attributes, effects) {
   const touched = new Set();
   for (const [attr, { mult }] of effects) {
     if (mult !== undefined) { attributes[attr] *= mult; touched.add(attr); }
   }
   for (const [attr, { add }] of effects) {
-    if (add !== undefined) { attributes[attr] += add; touched.add(attr); }
+    if (add !== undefined) { attributes[attr] = (attributes[attr] ?? 0) + add; touched.add(attr); }
   }
   for (const attr of touched) {
     attributes[attr] = round6(Math.max(ATTRIBUTE_FLOORS[attr] ?? -Infinity, Math.min(attributes[attr], ATTRIBUTE_CEILINGS[attr] ?? Infinity)));

@@ -430,6 +430,14 @@
           },
           "passengers_aboard": {
             "type": "integer"
+          },
+          "mission_time_mult": {
+            "type": "number",
+            "description": "Multiplies mission time limits. Present only with a captain skill that sets it."
+          },
+          "speed_bonus_threshold": {
+            "type": "number",
+            "description": "The speed bonus threshold, as a fraction. Present only with a captain skill that sets it."
           }
         },
         "required": [

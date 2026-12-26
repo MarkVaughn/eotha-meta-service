@@ -976,7 +976,7 @@ Every pilot has one `Captain`. It is created at Level 1 (0 XP, no traits; named 
 | `POST /game/missions/complete`, passage | `100 + 40 x distance_hexes + 10 x required_berths` |
 | research | `120 + 50 x distance_hexes` |
 | charting | `120 + 50 x distance_hexes` |
-| gather | `150 + 60 x route`, the route (origin to source to destination) read from the signed `duration_limit_ms` (`route x 5 min + 5 min`) |
+| gather | `150 + 60 x route`, the route (origin to source to destination) read from the signed `duration_limit_ms`: `route x 5 min + 5 min`, the whole of it `x 1.15` when signed under `H5_DEAD_RECKONING` (a multiple of 5 min 45 s is read that way, also where it is a multiple of 5 min too) |
 | convoy escort | `150 + 60 x distance_hexes` |
 | bounty | `150 + 60 x distance_hexes` (the convoy escort's figures, tunable) |
 | survivor passage | `60 + 40 x distance_hexes + 10 x required_berths` (the survivors) |
@@ -996,6 +996,7 @@ Those three responses add `xpGained`, `currentLevel` and `traitPointsAvailable` 
 | `H2_HARBOR_PILOT` | `docking_time_mult x 0.8` |
 | `H3_BULKHEAD_PACKING` | `cargo_capacity_m3 x 1.15` |
 | `H4_MODULAR_CABINS` | `passenger_capacity + 2` |
+| `H5_DEAD_RECKONING` | `mission_time_mult 1.15`, `speed_bonus_threshold 0.55` (contracts `ShipAttributes` fields 37 and 38; absent, 0 on the wire, without it): the engine applies them to mission time limits and the speed bonus. It also shortens the engine restore after a defeat |
 | `H6_FLEET_CAPTAIN` | hull subsystem budget `+ 1`, one more crew slot |
 | `S1_LONG_BASELINE` | `radar_range_m` and `identification_range_m x 1.2` |
 | `S2_PULSE_CYCLING` | `sensor_cooldown_mult x 0.85`, `sensor_range_m x 1.2` |
@@ -1017,8 +1018,6 @@ These traits act on what this service settles (`SKILL_TERMS` in `src/config/pilo
 | `C6_SHADOW_BROKER` | covert mission pay `+ 20 %` of what the engine signed, its clean bonus included; a Master is hired at a low or null security dock whatever the standing (see [Crew](#crew)); crew never leak (see [Customs](#customs)) |
 
 A skill and a [pilot quirk](#onboarding) on the same amount multiply: Chart-Keeper and `S4` pay a chart `x 1.15 x 1.25`, Shrewd Factor and `S5` an ore sale `x 1.06 x 1.1`, Good Neighbor and `C4` a gain `x 1.15 x 1.25`, Hot Berth and `S6` a cooldown `x 0.8 x 0.65`. On an ore sale their product is added beside the Quartermaster's bonus, as the quirk alone is. `C6`'s share is taken of the engine's signed pay and added to it before a multiplier of the mission's type (`S4`, `S5` or a quirk's) applies.
-
-`H5_DEAD_RECKONING`'s mission time limits and speed bonus threshold belong to the engine and are not applied yet; here it only shortens the engine restore after a defeat.
 
 ## Crew
 
