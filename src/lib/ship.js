@@ -107,7 +107,8 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // and so are `combat`, `engines_offline_until_ms` and `engines_offline_started_at_ms` (combatClaims, only with
 // COMBAT_ENABLED), so the crew orders follow every change to the crew, the components or the captain, and a disabled
 // ship's restore countdown every combat settlement.
-// The identity claims (identityClaims: call sign, hull tier, pilot, hail setting, M7) are read fresh the same way.
+// The identity claims (identityClaims: call sign, hull tier, pilot, hail setting, M7, new pilot protection) are read
+// fresh the same way.
 // So is ship_attributes.harvester_health_pct, as the token is signed (signAtRevision), which also builds every claim,
 // those the caller passed included, again when a penalty has moved the authority revision since. `wallet_credits` is
 // read at that moment too. The lockouts of `factions` are read again here rather than taken from the caller, whose

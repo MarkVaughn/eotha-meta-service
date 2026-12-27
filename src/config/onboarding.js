@@ -20,6 +20,13 @@ export const ONBOARDING_STATUS = Object.freeze({
   COMPLETED_LEGACY: 'COMPLETED_LEGACY'
 });
 
+// Statuses in which the onboarding is over.
+export const ONBOARDING_OVER_STATUSES = Object.freeze(['COMPLETED', 'SKIPPED', 'COMPLETED_LEGACY']);
+
+// How long after its ship is created a pilot still in the onboarding is protected from pirates and distress calls
+// (the token claim new_pilot_until_ms).
+export const NEW_PILOT_PROTECTION_MS = 60 * 60 * 1000;
+
 // The steps POST /game/onboarding/advance completes, in order: finishing `step` (the status it is finished from) grants
 // its reward, once, and moves the pilot to `next`.
 export const ONBOARDING_STEPS = Object.freeze({
