@@ -18,6 +18,8 @@ import {
   QUALITY_GRADES,
   STANDING_BANDS,
   STANDING_DISCOUNT,
+  STANDING_GATED_HULL_MIN_STANDING,
+  STANDING_GATED_HULL_TIER,
   blackMarketMultiplier,
   normalizeQuality,
   qualityRank,
@@ -53,7 +55,7 @@ const loadoutSchema = {
 const upgradeSchema = {
   tags: ['ship'],
   summary: 'Fit or upgrade a component',
-  description: 'Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price.',
+  description: 'Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs sells a Tier 5 HULL only to a pilot with standing 150 or better with that faction (403 hull_standing_too_low).',
   security: SECURITY,
   response: upgradeResponses,
   body: {
@@ -210,11 +212,12 @@ export default async function shipRoutes(fastify, opts) {
 
       // The faction governing the dock decides the pilot's price (standing) and whether they are served at all.
       const stationFactionId = dockedReceipt.controllingFactionId || '';
+      let standing = 0;
       let band = null;
       let discount = 0;
       let hostileMult = 1;
       if (stationFactionId) {
-        const standing = (await standingsOf(tx, playerId))[stationFactionId] ?? 0;
+        standing = (await standingsOf(tx, playerId))[stationFactionId] ?? 0;
         const colors = standing > 0
           ? (await tx.player.findUnique({ where: { id: playerId }, select: { activeColorsFactionId: true } }))?.activeColorsFactionId
           : null;
@@ -284,6 +287,18 @@ export default async function shipRoutes(fastify, opts) {
       }
       if (targetTier === fromTier && qualityGrade === fromQuality) {
         return fail(400, `${componentType} is already at tier ${fromTier}${fitted ? ` (${fromQuality})` : ''}.`);
+      }
+
+      // A faction's dock asks for standing to raise a hull to the gated tier. A hull already there is not being bought
+      // again, so its regrade passes.
+      if (componentType === 'HULL' && stationFactionId && fromTier < STANDING_GATED_HULL_TIER && targetTier >= STANDING_GATED_HULL_TIER
+        && standing < STANDING_GATED_HULL_MIN_STANDING) {
+        return fail(403, `A Tier ${STANDING_GATED_HULL_TIER} hull needs a standing of ${STANDING_GATED_HULL_MIN_STANDING} with this station's faction (yours is ${standing}).`, {
+          code: 'hull_standing_too_low',
+          factionId: stationFactionId,
+          requiredStanding: STANDING_GATED_HULL_MIN_STANDING,
+          standing
+        });
       }
 
       // Guarded deduction: only succeeds while the balance still covers the cost.

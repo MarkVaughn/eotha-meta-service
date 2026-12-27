@@ -29,14 +29,15 @@ import {
   ADVANCED_MECHANICS_MIN_HEALTH_PCT, BLACK_MARKET_MAX_MULT, BLACK_MARKET_MIN_MULT, DEFAULT_QUALITY, FLYING_COLORS_MIN_STANDING,
   FRIENDLY_MIN_STANDING, HOSTILE_MAX_STANDING, MAX_DISCOUNT, PARAGON_MIN_STANDING, PRICE_FLOOR_MIN, PRICE_FLOOR_RATE,
   QUALITY_ATTRIBUTE_CEILINGS, QUALITY_EFFECTIVENESS, QUALITY_GRADES, QUALITY_INVERSE_ATTRIBUTES, QUALITY_PRICE_MULT,
-  QUALITY_SCALED_ATTRIBUTES, REGRADE_SURCHARGE_RATE, STANDING_BANDS, STANDING_DISCOUNT, TRUSTED_MIN_STANDING, UNFRIENDLY_MAX_STANDING
+  QUALITY_SCALED_ATTRIBUTES, REGRADE_SURCHARGE_RATE, STANDING_BANDS, STANDING_DISCOUNT, STANDING_GATED_HULL_MIN_STANDING,
+  STANDING_GATED_HULL_TIER, TRUSTED_MIN_STANDING, UNFRIENDLY_MAX_STANDING
 } from '../config/outfitting.js';
 import { PORTRAIT_OPTIONS } from '../config/pilot.js';
 import { MOTIVATIONS, PILOT_QUIRKS } from '../config/pilot-quirks.js';
 import { EXPORT_TOLL_BP, HOSTILE_STANDING_MAX, MINING_PERMIT_COSTS, MINING_PERMIT_TTL_MS, STANDING_TIERS } from '../config/regulation.js';
 
 // Bumped when the shape of the catalog changes, not when a value in it does (the hash follows the values).
-export const CATALOG_SCHEMA_VERSION = 1;
+export const CATALOG_SCHEMA_VERSION = 2;
 
 // Ship and part prices, and what the derived ship statistics are computed from (computeShipAttributes in
 // src/config/components.js): the attribute each tier of each component sets, the attributes no component sets, the
@@ -54,6 +55,8 @@ function shipTables() {
     hullTierComponentHeadroom: HULL_TIER_COMPONENT_HEADROOM,
     // The subsystem points a hull of each tier carries (index 0 is tier 1), before the captain's traits.
     hullBudgets: HULL_BUDGETS,
+    // A dock a faction governs raises a hull to `hullTier` only for a pilot with `minStanding` or better with it.
+    hullStandingRequirement: { hullTier: STANDING_GATED_HULL_TIER, minStanding: STANDING_GATED_HULL_MIN_STANDING },
     // Credits to reach a tier from the one below it, keyed by the tier reached; the lander has its own table.
     tierUpgradeCost: TIER_UPGRADE_COST,
     landerTierUpgradeCost: LANDER_TIER_UPGRADE_COST,
