@@ -61,9 +61,14 @@ describe('a promoted captain\'s quirk (pure)', () => {
     assert.equal(attrs([smuggler]).bribe_cost_mult, 1);
   });
 
-  test('a Perfectionist captain is not Inspired, so tunes no wider; an Inspired member still does', () => {
-    assert.equal(attrs(captain(PERFECTIONIST)).tuning_tolerance_hz, 100);
-    assert.equal(attrs(captain(PERFECTIONIST), [member(PERFECTIONIST, { morale: 90 })]).tuning_tolerance_hz, 110);
+  test('a Perfectionist captain tunes 10 Hz wider without morale, once with a Perfectionist member', () => {
+    const tolerance = (traits, crew) => attrs(traits, crew).tuning_tolerance_hz;
+    assert.equal(tolerance(captain(PERFECTIONIST)), 110);
+    assert.equal(tolerance(captain(PERFECTIONIST), [member(PERFECTIONIST, { morale: 90 })]), 110);
+    assert.equal(tolerance(captain(PERFECTIONIST), [member(PERFECTIONIST, { morale: 87 })]), 110);
+    assert.equal(tolerance(captain(CHARMING)), 100);
+    assert.equal(tolerance(captain(CHARMING), [member(PERFECTIONIST, { morale: 87 })]), 100);
+    assert.equal(tolerance(captain(CHARMING), [member(PERFECTIONIST, { morale: 90 })]), 110);
   });
 
   test('Charming, Spartan and Underworld Ties move the captain\'s mission rewards, once', () => {
