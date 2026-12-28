@@ -314,11 +314,8 @@ export const clandestineBonusCredits = (crew, signedCredits, cleanBonusCredits) 
   return cappedBonus(signedCredits, Math.round(cleanBonusCredits * (smuggler + synergy * (1 + smuggler))));
 };
 
-// What the utilization predicates and the faction quirks read of a mission's signed offer, and of its
-// claim: `speedBonus` is whether the claim was paid above the offered reward (the engine's speed bonus,
-// as missionXp reads it), undefined when no claim is settled (an accepted contract) or when a mission type
-// with no speed bonus (convoy escort, bounty) was paid in full.
-export const missionSettlement = (offer, { speedBonus } = {}) => ({
+// What the utilization predicates and the faction quirks read of a mission's signed offer.
+export const missionSettlement = (offer) => ({
   kind: SETTLEMENT.MISSION,
   type: offer.type,
   distanceHexes: offer.distance_hexes ?? 0,
@@ -327,8 +324,7 @@ export const missionSettlement = (offer, { speedBonus } = {}) => ({
   reputationChange: missionFaction(offer) ? offer.reputation_change ?? 0 : 0,
   factionId: offer.faction_id ?? '',
   sponsorFactionId: missionFaction(offer),
-  opposedFactionId: offer.opposed_faction_id ?? '',
-  speedBonus
+  opposedFactionId: offer.opposed_faction_id ?? ''
 });
 
 /**

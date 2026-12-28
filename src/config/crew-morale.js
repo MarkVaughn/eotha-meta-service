@@ -69,9 +69,9 @@ export function moraleAfterCappedGain(member, raw, cap) {
 }
 
 // What a settlement is, for the utilization predicates: a mission (`{ kind, type, distanceHexes,
-// requiredBerths, covert, reputationChange, factionId, sponsorFactionId, opposedFactionId, speedBonus }`,
-// from its signed offer and claim: `sponsorFactionId` is the faction the mission is for (null for one tied to none), `opposedFactionId`
-// the one a covert mission works against, `speedBonus` as `missionSettlement` in lib/crew.js sets it), a cargo
+// requiredBerths, covert, reputationChange, factionId, sponsorFactionId, opposedFactionId }`,
+// from its signed offer: `sponsorFactionId` is the faction the mission is for (null for one tied to none), `opposedFactionId`
+// the one a covert mission works against), a cargo
 // sale (an ore sale) or a chart sale
 // (`{ kind, chart: 'PLANET' | 'SYSTEM' }`), or (combat, eotha-contracts 1.33.0) a fight's signed CombatOutcomeClaim
 // (`{ kind, usedCrewIds }`, the crew whose bridge orders the engine executed).
@@ -136,8 +136,8 @@ export function loyalty(member, settlement) {
  * and none on one against it). One that was not used adds to the streak and, past the quirk's grace (LAZY
  * one more, AMBITIOUS one fewer), loses MORALE_DECAY_UNUTILIZED (AMBITIOUS 9) per settlement. `deferred`
  * means the pay was deferred, so a utilized member gains nothing. Whether used or not, a LOYALIST loses
- * its `betrayalPenalty` on a mission against its home faction and a PERFECTIONIST its
- * `lateMoralePenalty` on a mission that missed the speed bonus; `quirkEffects` (only when there are any) names those that applied.
+ * its `betrayalPenalty` on a mission against its home faction; `quirkEffects` (only when there are any) names those
+ * that applied.
  */
 export function settleUtilization(member, settlement, ctx, { deferred, traits }) {
   const utilized = isUtilized(member.crewClass, settlement, ctx, member.id ?? null);
@@ -158,9 +158,6 @@ export function settleUtilization(member, settlement, ctx, { deferred, traits })
   const quirkEffects = [];
   if (side === 'OPPOSED') quirkEffects.push({ quirk: 'LOYALIST', effect: 'OPPOSED_FACTION', moraleLoss: quirk.betrayalPenalty });
   if (side === 'HOME') quirkEffects.push({ quirk: 'LOYALIST', effect: 'HOME_FACTION' });
-  if (quirk?.lateMoralePenalty && isMission(settlement) && settlement.speedBonus === false) {
-    quirkEffects.push({ quirk: 'PERFECTIONIST', effect: 'SPEED_BONUS_MISSED', moraleLoss: quirk.lateMoralePenalty });
-  }
   for (const { moraleLoss } of quirkEffects) {
     if (moraleLoss) morale = moraleAfterLoss({ ...member, morale }, moraleLoss, traits);
   }

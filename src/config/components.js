@@ -10,7 +10,7 @@ import {
   gateOutfittingCapabilities,
   normalizeQuality
 } from './outfitting.js';
-import { LIFE_SUPPORT_BERTHS_BY_TIER, crewCapabilityFlags, engineerJuryRigTypes, innateJuryRigTypes, crewResists, crewShipEffects, innateShipEffects } from './crew.js';
+import { LIFE_SUPPORT_BERTHS_BY_TIER, crewCapabilityFlags, engineerJuryRigTypes, innateJuryRigTypes, crewResists, crewShipEffects, crewQuirkShipEffects, innateShipEffects } from './crew.js';
 import { quirkCredits } from './pilot-quirks.js';
 
 export const COMPONENT_TYPES = [
@@ -184,7 +184,7 @@ export function clampPassengers(count, capacity) {
 }
 
 // Attributes no component sets: their values before captain traits and crew (eotha-contracts
-// ShipAttributes fields 21-23, and 25-30, matching the engine's `ShipAttributes::tier_one()`).
+// ShipAttributes fields 21-23, 25-30 and 39, matching the engine's `ShipAttributes::tier_one()`).
 // mission_time_mult and speed_bonus_threshold (fields 37 and 38) are not among them: they are signed only for a captain
 // skill that sets them, and their absence reads as 0 on the wire.
 export const BASE_ATTRIBUTES = {
@@ -196,6 +196,7 @@ export const BASE_ATTRIBUTES = {
   crew_capability_flags: 0,
   covert_exposure_mult: 1.0,
   customs_evasion_mult: 1.0,
+  citadel_inspection_mult: 1.0,
   bribe_cost_mult: 1.0
 };
 
@@ -268,7 +269,7 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     attributes.sensor_range_m = TIER_TABLE.SENSORS.sensor_range_m[MIN_TIER - 1] * QUALITY_EFFECTIVENESS[quality.SENSORS];
   }
   Object.assign(attributes, BASE_ATTRIBUTES);
-  applyShipEffects(attributes, [...traitShipEffects(traits), ...innateShipEffects(traits), ...crewShipEffects(activeCrew)]);
+  applyShipEffects(attributes, [...traitShipEffects(traits), ...innateShipEffects(traits), ...crewShipEffects(activeCrew), ...crewQuirkShipEffects(activeCrew)]);
   Object.assign(attributes, crewResists(activeCrew), crewCustomsMults(activeCrew, traits), { crew_capability_flags: gateOutfittingCapabilities(crewCapabilityFlags(activeCrew), healthPct) });
   attributes.harvester_health_pct = harvesterHealthPct(healthPct.HARVESTER);
   attributes.crew_aboard = activeCrew.length;

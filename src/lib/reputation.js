@@ -8,7 +8,7 @@ import {
   isFactionId
 } from '../config/factions.js';
 import { INDEPENDENT_FACTION_ID } from '../config/missions.js';
-import { CREW_PERK, QUIRKS, crewPerk } from '../config/crew.js';
+import { CREW_PERK, QUIRKS, crewOvertReputationBonus, crewPerk } from '../config/crew.js';
 import { SKILL_TERMS, quirkCredits } from '../config/pilot-quirks.js';
 
 // What a ReputationLedger row's `reason` records.
@@ -48,9 +48,14 @@ const loyalistReputationBonus = (crew, factionId) =>
     .map((member) => QUIRKS[member.quirkId]?.homeReputationBonus ?? 0));
 
 // `delta` of a mission for `factionId` as the active `crew` change it: a gain is raised by a Diplomat's
-// reputation bonus and by a LOYALIST of that faction. A loss is never raised.
-export const withCrewReputationBonus = (delta, crew, factionId) =>
-  delta > 0 ? Math.round(delta * (1 + crewPerk(crew, CREW_PERK.REPUTATION_GAIN_BONUS) + loyalistReputationBonus(crew, factionId))) : delta;
+// reputation bonus and by a LOYALIST of that faction and, on a mission that is not `covert`, raised by a
+// By-the-Book member and cut by a Discreet one (crewOvertReputationBonus). The shares are summed. A loss is never changed.
+export const withCrewReputationBonus = (delta, crew, factionId, { covert = false } = {}) => {
+  if (!(delta > 0)) return delta;
+  const share = crewPerk(crew, CREW_PERK.REPUTATION_GAIN_BONUS) + loyalistReputationBonus(crew, factionId)
+    + (covert ? 0 : crewOvertReputationBonus(crew));
+  return Math.round(Math.round(delta * (1 + share) * 1e6) / 1e6);
+};
 
 // A gain `delta` as the pilot quirk and captain skill among `traits` raise it. A loss is never raised.
 export const withQuirkReputationBonus = (delta, traits) => (delta > 0 ? quirkCredits(delta, traits, 'repGainMult') : delta);
