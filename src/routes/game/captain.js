@@ -36,7 +36,7 @@ const traitSchema = {
 const restSchema = {
   tags: ['captain'],
   summary: "Stay the night at the dock's inn",
-  description: "Docked only: the body carries the engine-signed docked receipt (and optionally the stationId the client believes the ship is at). The captain pays 5 to 15 credits (by the dock's wealth) and the crew aboard take shore leave, up to the rested morale cap, on top of the free leave the docking gave. The receipt's docking is recorded first. Refused 409 rest_cooldown until the inn's cooldown since the last paid stay at this dock has passed, 402 insufficient_credits, and 403 without a current receipt for this pilot (and stationId). Refusals charge and change nothing and carry the code in `error`.",
+  description: "Docked only: the body carries the engine-signed docked receipt (and optionally the stationId the client believes the ship is at). The captain pays 5 to 15 credits (by the dock's wealth) and the crew aboard take shore leave, up to the rested morale cap, on top of the free leave the docking gave. The stay follows the kind of dock as a docking does: a moon or planet outpost restores less morale than a station and only halves the counted flight, unless a working Chef of Adept rank or higher is aboard. The receipt's docking is recorded first. Refused 409 rest_cooldown until the inn's cooldown since the last paid stay at this dock has passed, 402 insufficient_credits, and 403 without a current receipt for this pilot (and stationId). Refusals charge and change nothing and carry the code in `error`.",
   security: SECURITY,
   response: restResponses,
   body: {

@@ -1,4 +1,4 @@
-import { DockableKind, SecurityLevel, Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
+import { DockClass, DockableKind, SecurityLevel, Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
 import { ComponentType, QualityGrade } from './contracts/penalty/eotha/common/v1/ship.js';
 
 // The enum numbers this service knows, UNSPECIFIED excluded. A signed number outside these (a value a newer engine
@@ -20,12 +20,20 @@ const KNOWN_WEALTHS = Object.freeze([
 // station) and NULL (a dock in an uncontrolled system). HIGH and UNSPECIFIED (unknown) are not low-security.
 const LOW_SEC_LEVELS = Object.freeze([SecurityLevel.SECURITY_LEVEL_LOW, SecurityLevel.SECURITY_LEVEL_NULL]);
 
+// The dock classes on the surface of a moon or planet.
+const OUTPOST_CLASSES = Object.freeze([DockClass.DOCK_CLASS_MOON_OUTPOST, DockClass.DOCK_CLASS_PLANET_OUTPOST]);
+
 // What the meta-service knows about the dock a pilot outfits at, read from the verified docked receipt: the engine
 // signs the station id, its system cell, its governing faction, its outfitting catalog (see `upgradeStockRefusal`)
-// and, since DockedReceipt V4 (eotha-contracts 1.40.0), its dock profile: `dockableKind`, `wealth` and
+// and, since DockedReceipt V4 (eotha-contracts 1.40.0), its dock profile: `dockClass`, `dockableKind`, `wealth` and
 // `securityLevel` as enum numbers. Routes ask `stationServices` rather than read the receipt, so tests replace a method
 // here rather than the route. Every method takes a receipt `verifyDockedReceipt` has already accepted.
 export const stationServices = {
+  /**
+   * Whether the dock `receipt` vouches for is an outpost on a moon or planet. An orbital or solar station (the guild
+   * shipyard is signed as an orbital one) is not, and neither is a dock of unknown class.
+   */
+  isOutpost: (receipt) => OUTPOST_CLASSES.includes(receipt.dockClass),
   /** Whether the dock `receipt` vouches for is low-security (LOW or NULL), where a Hostile pilot can buy a black-market refit. */
   isLowSecDock: (receipt) => LOW_SEC_LEVELS.includes(receipt.securityLevel),
   /**
