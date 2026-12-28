@@ -328,6 +328,7 @@ export default async function crewRoutes(fastify) {
           playerId,
           spaceshipId: ship.id,
           name: candidate.name,
+          gender: candidate.gender,
           crewClass: candidate.crewClass,
           rank: candidate.rank,
           quirkId: candidate.quirkId,

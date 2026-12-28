@@ -1,5 +1,6 @@
 import { CREW_CLASS_IDS, CREW_STATUS, ENGINEER_JURY_RIG_TYPES, RANKS } from '../config/crew.js';
 import { MORALE_BANDS } from '../config/crew-morale.js';
+import { CREW_GENDERS } from '../config/crew-names.js';
 import { UNAVAILABLE } from '../lib/crew.js';
 import {
   BERTH_UNPAID_CODE, SECURITY, STATION_LOCKOUT_CODE, array, berthUnpaidProps, boolean, claimKeyUnavailable, enumOf, errorBody, integer,
@@ -57,6 +58,7 @@ export const CrewMember = {
   ...object({
     id: string,
     name: string,
+    gender: enumOf(CREW_GENDERS, { description: 'Absent on a member hired before genders were stored.' }),
     crewClass: crewClassField,
     className: { type: 'string', description: 'The class\'s display name.' },
     rank: rankField,
@@ -190,6 +192,7 @@ const CrewCandidate = {
     placementContext: { type: 'string', description: 'What the candidate is doing there.' },
     joinReasonSeed: { type: 'string', description: 'A hex seed the client derives the candidate\'s story from.' },
     name: string,
+    gender: enumOf(CREW_GENDERS, { description: 'The gender the name fits; a hire keeps it.' }),
     crewClass: crewClassField,
     rank: rankField,
     homeFactionId: string,
@@ -204,7 +207,7 @@ const CrewCandidate = {
     unavailableReasons: array({ $ref: 'CrewUnavailableReason#' }, { description: 'Why this pilot cannot hire the candidate now, most basic first.' })
   }, {
     required: [
-      'slotIndex', 'candidateId', 'name', 'crewClass', 'rank', 'homeFactionId', 'loyalty', 'luck', 'quirk', 'effects', 'baseWageShareBp',
+      'slotIndex', 'candidateId', 'name', 'gender', 'crewClass', 'rank', 'homeFactionId', 'loyalty', 'luck', 'quirk', 'effects', 'baseWageShareBp',
       'effectiveWageShareBp', 'signingBonusCredits', 'hireable', 'unavailableReasons'
     ],
     description: 'A candidate on the station\'s board.'

@@ -661,6 +661,15 @@
           "name": {
             "type": "string"
           },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male",
+              "nonbinary"
+            ],
+            "description": "Absent on a member hired before genders were stored."
+          },
           "crewClass": {
             "type": "string",
             "enum": [
@@ -1215,6 +1224,15 @@
           "name": {
             "type": "string"
           },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male",
+              "nonbinary"
+            ],
+            "description": "The gender the name fits; a hire keeps it."
+          },
           "crewClass": {
             "type": "string",
             "enum": [
@@ -1301,6 +1319,7 @@
           "slotIndex",
           "candidateId",
           "name",
+          "gender",
           "crewClass",
           "rank",
           "homeFactionId",
@@ -1489,6 +1508,15 @@
           },
           "name": {
             "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male",
+              "nonbinary"
+            ],
+            "description": "Absent on a member hired before genders were stored."
           },
           "crewClass": {
             "type": "string"

@@ -190,6 +190,9 @@ model CrewMember {
   spaceshipId          String?    @db.Uuid
   spaceship            Spaceship? @relation(fields: [spaceshipId], references: [id], onDelete: SetNull)
   name                 String
+  // female, male or nonbinary, rolled with the name (src/config/crew-names.js). Null on a member hired before it
+  // was stored, whose client keeps drawing the face it has.
+  gender               String?
   crewClass            String     // PILOT, NAVIGATOR, SCIENCE, ENGINEER, CHEF, DOCTOR, GUNNER, QUARTERMASTER, COMMS_OFFICER, DIPLOMAT, SMUGGLER
   rank                 String     // NOVICE, ADEPT, MASTER
   quirkId              String     // Q01..Q20

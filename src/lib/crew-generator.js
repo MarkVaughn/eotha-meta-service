@@ -33,20 +33,11 @@ import {
   quirkView,
   signingBonusCredits
 } from '../config/crew.js';
+import { CREW_GENDER_WEIGHTS, FIRST_NAMES_BY_GENDER, LAST_NAMES } from '../config/crew-names.js';
 import { ARRIVAL_ROOM_ID, CREW_ROOM_SOFT_CAP, CREW_ROOM_WEIGHTS, STATION_ROOM_IDS, placementContext } from '../config/crew-placement.js';
 import { UNAVAILABLE, boardingReasons } from './crew.js';
 import { quirkSum } from '../config/pilot-quirks.js';
 import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
-
-const FIRST_NAMES = [
-  'Kaelen', 'Talia', 'Orin', 'Mira', 'Dax', 'Seren', 'Joss', 'Ilya', 'Nadia', 'Teodor', 'Vesna', 'Rook',
-  'Anselm', 'Yara', 'Corin', 'Leda', 'Bram', 'Sunniva', 'Kito', 'Odalys', 'Piers', 'Zofia', 'Halden', 'Imara'
-];
-const LAST_NAMES = [
-  'Vance', 'Orlov', 'Marsh', 'Okafor', 'Reyes', 'Lindqvist', 'Tanaka', 'Brandt', 'Achterberg', 'Voss',
-  'Calloway', 'Dunmore', 'Esposito', 'Farrow', 'Grieve', 'Halloran', 'Ibarra', 'Jovanovic', 'Kessler',
-  'Lacroix', 'Mbeki', 'Novak', 'Ostrander', 'Pryce'
-];
 
 const REP_TIER_LABEL = Object.freeze({ NOVICE: 'Unfriendly', ADEPT: 'Neutral', MASTER: 'Trusted' });
 
@@ -148,10 +139,13 @@ function classAndRank(seed, slotIndex, boardProfile) {
  */
 export function generateCandidate(stationId, windowIndex, slotIndex, stationFactionId = '', boardProfile = CREW_BOARD_PROFILE.STANDARD) {
   const seed = candidateSeed(stationId, windowIndex, slotIndex);
+  const gender = pick(seed, 'gender', CREW_GENDER_WEIGHTS, 100);
+  const firstNames = FIRST_NAMES_BY_GENDER[gender];
   return {
     slotIndex,
     candidateId: `cand-${slotIndex}-${seed.toString('hex').slice(0, 8)}`,
-    name: `${FIRST_NAMES[roll(seed, 'first', FIRST_NAMES.length)]} ${LAST_NAMES[roll(seed, 'last', LAST_NAMES.length)]}`,
+    name: `${firstNames[roll(seed, 'first', firstNames.length)]} ${LAST_NAMES[roll(seed, 'last', LAST_NAMES.length)]}`,
+    gender,
     ...classAndRank(seed, slotIndex, boardProfile),
     homeFactionId: pick(seed, 'faction', HOME_FACTION_WEIGHTS),
     quirkId: pick(seed, 'quirk', QUIRK_TABLE),
@@ -274,6 +268,7 @@ export function candidateView(candidate, ctx, placement) {
       joinReasonSeed: placement.joinReasonSeed
     }),
     name: candidate.name,
+    gender: candidate.gender,
     crewClass: candidate.crewClass,
     rank: candidate.rank,
     homeFactionId: candidate.homeFactionId,

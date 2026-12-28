@@ -166,6 +166,7 @@ async function hireNavigator(tx, playerId, ship) {
       spaceshipId: aboard ? ship.id : null,
       status: aboard ? CREW_STATUS.ACTIVE : CREW_STATUS.STANDBY,
       name: candidate.name,
+      gender: candidate.gender,
       crewClass: 'NAVIGATOR',
       rank: 'NOVICE',
       quirkId: candidate.quirkId,
