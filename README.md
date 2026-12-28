@@ -1022,7 +1022,7 @@ Those three responses add `xpGained`, `currentLevel` and `traitPointsAvailable` 
 | `C1_HARD_BARGAINER` | crew wage shares `x 0.85`, signing bonuses `x 0.75` |
 | `C2_SHORE_CONTACTS` | new crew start with 10 more morale |
 
-`docking_time_mult`, `extraction_rate_mult` and `tuning_tolerance_hz` (contracts `ShipAttributes` fields 21-23) are always signed, at `1.0`, `1.0` and `100` without traits. The crew effects of `H6`, `C1` and `C2` are described under [Crew](#crew), and `C5_SMUGGLER_HOLD`'s inspection shield under [Customs](#customs). `citadel_inspection_mult` (field 39) is always signed too, at `1.0` without a [crew quirk](#card-effects).
+`docking_time_mult`, `extraction_rate_mult` and `tuning_tolerance_hz` (contracts `ShipAttributes` fields 21-23) are always signed, at `1.0`, `1.0` and `100` without traits (a Perfectionist [crew quirk](#card-effects) can raise the tolerance). The crew effects of `H6`, `C1` and `C2` are described under [Crew](#crew), and `C5_SMUGGLER_HOLD`'s inspection shield under [Customs](#customs). `citadel_inspection_mult` (field 39) is always signed too, at `1.0` without a [crew quirk](#card-effects).
 
 These traits act on what this service settles (`SKILL_TERMS` in `src/config/pilot-quirks.js`), and every answer and receipt shows the amount after them:
 
