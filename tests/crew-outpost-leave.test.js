@@ -65,16 +65,20 @@ describe('shore leave by dock class', () => {
 });
 
 describe('a paid inn stay by dock class', () => {
-  test('follows the same terms: 5 and half the flight at an outpost, on top of the docking; 15 with an Adept Chef', async () => {
-    // The docking leaves first and the stay second: each halves the 30 counted minutes, or each restores 15.
-    for (const [others, gains, minutes] of [[[], [45, 50], 7.5], [[chef('ADEPT')], [55, 70], 0]]) {
-      const { pilot, crew } = await aboard({ others });
+  test('restores full station terms at an outpost too, on top of the docking\'s outpost leave', async () => {
+    // [quirk options, morale after the docking's leave and after the stay]
+    for (const [options, gains] of [
+      [{}, [45, 60]],
+      [{ quirkId: SPARTAN }, [50, 65]],
+      [{ quirkId: HOME_BOUND, homeFactionId: 'alpha' }, [42, 50]]
+    ]) {
+      const { pilot, crew } = await aboard(options);
       const receipt = dockedReceipt(pilot, { dockedEntityId: randomUUID(), dockClass: PLANET });
       const res = await call(pilot, 'POST', '/game/captain/rest', { dockedReceipt: receipt });
       assert.equal(res.statusCode, 200, res.body);
       const mine = json(res).crew_morale.find((m) => m.crewId === crew.id);
-      assert.deepEqual([mine.moraleBefore, mine.morale], gains);
-      assert.equal((await shipOf(pilot)).flightMsSinceLeave, minutes * MIN);
+      assert.deepEqual([mine.moraleBefore, mine.morale], gains, options.quirkId);
+      assert.equal((await shipOf(pilot)).flightMsSinceLeave, 0);
     }
   });
 });

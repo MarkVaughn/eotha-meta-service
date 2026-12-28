@@ -2,7 +2,7 @@ import { Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
 import { SHORE_LEAVE_COOLDOWN_MS } from '../config/crew.js';
 import { moraleAfterCappedGain, moraleBand } from '../config/crew-morale.js';
 import { activeCrewOf } from './crew.js';
-import { dockLeaveKind, shoreLeaveTerms } from './crew-docking.js';
+import { shoreLeaveTerms } from './crew-docking.js';
 import { stationServices } from './outfitting-station.js';
 
 // An inn stay (POST /game/captain/rest, docked-stations design Captain Decision #7): what a night costs by the Wealth
@@ -42,20 +42,19 @@ export async function nextStayAtMs(db, ship, receipt) {
 /**
  * Inside the transaction that holds the pilot's lock (`ship` is lockActiveShip's result, its dock already recorded
  * with recordCrewDock), after `nextStayAtMs` allowed it: an inn stay's shore leave at `nowMs`. Every working member
- * aboard recovers the shore-leave gain a docking at this kind of dock would give (shoreLeaveTerms), up to the rested
- * cap, on top of any the docking itself just gave; a resigned member (morale 0) is not recovered by a stay, only by
- * explicit shore leave. The stay is recorded at this dock, so the inn's cooldown runs again from now; it is also this
- * dock's last leave, so a docking here within SHORE_LEAVE_COOLDOWN_MS gives no further free leave, and the flight
- * fatigue counted since the last leave starts over (at an outpost with no galley, it is halved). Returns the ship as it
- * now stands, the morale each member recovered and when the captain may next stay here.
+ * aboard recovers the full station shore-leave gain (shoreLeaveTerms), at an outpost's inn too since it charges the
+ * same price, up to the rested cap, on top of any the docking itself just gave; a resigned member (morale 0) is not
+ * recovered by a stay, only by explicit shore leave. The stay is recorded at this dock, so the inn's cooldown runs again from now; it is also this dock's last leave, so
+ * a docking here within SHORE_LEAVE_COOLDOWN_MS gives no further free leave, and the flight fatigue counted since the
+ * last leave starts over. Returns the ship as it now stands, the morale each member recovered and when the captain
+ * may next stay here.
  */
 export async function restCrew(tx, ship, receipt, nowMs) {
   const crew = ship.crew;
-  const kind = dockLeaveKind(receipt);
   const moraleGains = [];
   for (const member of crew) {
     if (member.morale <= 0) continue;
-    const { gain, cap } = shoreLeaveTerms(crew, kind, member, receipt.controllingFactionId);
+    const { gain, cap } = shoreLeaveTerms(crew, 'STATION', member, receipt.controllingFactionId);
     const morale = moraleAfterCappedGain(member, gain, cap);
     if (morale !== member.morale) await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     moraleGains.push({
@@ -73,8 +72,7 @@ export async function restCrew(tx, ship, receipt, nowMs) {
     create: { spaceshipId: ship.id, stationId: receipt.dockedEntityId, lastLeaveAtMs: at, lastInnStayAtMs: at },
     update: { lastLeaveAtMs: at, lastInnStayAtMs: at }
   });
-  const flightMsSinceLeave = Math.floor(ship.flightMsSinceLeave * shoreLeaveTerms(crew, kind).flightMult);
-  const data = { flightMsSinceLeave, lastLeaveStationId: receipt.dockedEntityId, lastLeaveAt: new Date(nowMs) };
+  const data = { flightMsSinceLeave: 0, lastLeaveStationId: receipt.dockedEntityId, lastLeaveAt: new Date(nowMs) };
   await tx.spaceship.update({ where: { id: ship.id }, data });
   return { ship: { ...ship, ...data, crew: await activeCrewOf(tx, ship.id) }, moraleGains, nextStayAtMs: nowMs + INN_STAY_COOLDOWN_MS };
 }
