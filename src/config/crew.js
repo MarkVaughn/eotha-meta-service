@@ -309,7 +309,8 @@ export const GUILD_YARD_HUB_RANK_WEIGHTS = Object.freeze([['ADEPT', 400], ['MAST
 // member holds the quirk, once however many hold it (workingQuirks): `missionPayoutMult` (CHARMING, every completed
 // mission), `vipPassagePayoutMult` (SPARTAN, a diplomat escort) and `covertGammaPayoutMult` (SYNDICATE_TIES, a
 // covert or gamma mission) multiply the gross mission reward (crewMissionPayoutMult); `overtReputationBonus` (DISCREET,
-// BY_THE_BOOK) is added to the reputation gain of a mission that is not covert (crewOvertReputationBonus);
+// BY_THE_BOOK) is added to the reputation gain of a mission that is not covert (crewOvertReputationBonus); a
+// promoted captain holds its quirk for these and the ship attributes below (withCaptain);
 // `covertExposureMult` (DISCREET), `citadelInspectionMult` (BY_THE_BOOK, SYNDICATE_TIES) and
 // `inspiredTuningToleranceHz` (PERFECTIONIST, while Inspired) change ship attributes (crewQuirkShipEffects). The rest
 // (retirement) acts in a later phase; the flat customs terms are folded in by src/config/customs.js.
@@ -572,27 +573,40 @@ export function crewQuirkShipEffects(crew = []) {
 // `innateClass`, `innateRank` and `quirkId`; computeShipAttributes receives it as the effect id
 // innateEffectId builds, next to the captain's trait ids. An innate Engineer also carries the
 // components the captain overdrives (`juryRigComponentTypes`, the Phase 3 Engineer rule: see
-// innateJuryRigTypes), as the last part of the id.
+// innateJuryRigTypes), and a captain promoted with a stored home faction (`homeFactionId`, what
+// LOYALIST reads) carries that too, as the last two parts of the id.
+//
+// The quirk's effects on the ship, mission rewards, reputation and customs stay with the captain,
+// helpful and harmful alike: it is one more holder of the quirk (withCaptain). Its morale, pay,
+// retention, seniority and expedition effects do not.
 export const INNATE_MORALE = INITIAL_CREW_MORALE;
 const INNATE_PREFIX = 'INNATE:';
 
-export const innateEffectId = ({ innateClass, innateRank, quirkId, juryRigComponentTypes } = {}) => {
+export const innateEffectId = ({ innateClass, innateRank, quirkId, juryRigComponentTypes, homeFactionId } = {}) => {
   if (!CREW_CLASSES[innateClass] || !isRank(innateRank)) return null;
   const overdriven = innateClass === 'ENGINEER' && Array.isArray(juryRigComponentTypes) ? juryRigComponentTypes.join('+') : '';
-  return `${INNATE_PREFIX}${innateClass}:${innateRank}:${quirkId ?? ''}:${overdriven}`;
+  return `${INNATE_PREFIX}${innateClass}:${innateRank}:${quirkId ?? ''}:${overdriven}:${homeFactionId ?? ''}`;
 };
 
 /**
  * The promoted captain an innate effect id (innateEffectId) describes, as a crew member at INNATE_MORALE
- * (`{ crewClass, rank, quirkId, morale, juryRigComponentTypes }`), or null for any other effect id.
+ * (`{ crewClass, rank, quirkId, morale, juryRigComponentTypes, homeFactionId }`, the home faction null when
+ * none is stored), or null for any other effect id.
  */
 export const innateMember = (effectId) => {
   if (!effectId.startsWith(INNATE_PREFIX)) return null;
-  const [crewClass, rank, quirkId, overdriven = ''] = effectId.slice(INNATE_PREFIX.length).split(':');
+  const [crewClass, rank, quirkId, overdriven = '', homeFactionId = ''] = effectId.slice(INNATE_PREFIX.length).split(':');
   return CREW_CLASSES[crewClass] && isRank(rank)
-    ? { crewClass, rank, quirkId, morale: INNATE_MORALE, juryRigComponentTypes: overdriven ? overdriven.split('+') : [] }
+    ? { crewClass, rank, quirkId, morale: INNATE_MORALE, juryRigComponentTypes: overdriven ? overdriven.split('+') : [], homeFactionId: homeFactionId || null }
     : null;
 };
+
+/**
+ * `crew` (active members) with the promoted captain among `effectIds`, if there is one, as one more holder of its
+ * quirk. Only for the quirk effects a captain keeps: its class effects are signed by innateShipEffects, and it takes
+ * no wage, berth, morale or customs class share.
+ */
+export const withCaptain = (crew = [], effectIds = []) => [...crew, ...effectIds.map(innateMember).filter(Boolean)];
 
 /** The ship attribute effects of the innate class among `effectIds` (a captain's trait and doctrine ids too). */
 export const innateShipEffects = (effectIds = []) => crewShipEffects(effectIds.map(innateMember).filter(Boolean));

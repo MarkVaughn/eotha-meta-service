@@ -311,6 +311,7 @@ export default async function captainRetirementRoutes(fastify) {
           innateClass: successor?.crewClass ?? null,
           innateRank: successor?.rank ?? null,
           quirkId: successor?.quirkId ?? null,
+          homeFactionId: successor?.homeFactionId ?? null,
           juryRigComponentTypes: []
         }
       });
