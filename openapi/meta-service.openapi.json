@@ -15568,7 +15568,7 @@
         "tags": [
           "captain"
         ],
-        "description": "Docked only: the body carries the engine-signed docked receipt (and optionally the stationId the client believes the ship is at). The captain pays 5 to 15 credits (by the dock's wealth) and the crew aboard take shore leave, up to the rested morale cap, on top of the free leave the docking gave. A stay is full station leave at every dock, a moon or planet outpost included: the station morale gain, and the counted flight starts over. The receipt's docking is recorded first. Refused 409 rest_cooldown until the inn's cooldown since the last paid stay at this dock has passed, 402 insufficient_credits, and 403 without a current receipt for this pilot (and stationId). Refusals charge and change nothing and carry the code in `error`.",
+        "description": "Docked only: the body carries the engine-signed docked receipt (and optionally the stationId the client believes the ship is at). The captain pays for the night (at a station 5 to 15 credits by the dock's wealth; at a moon or planet outpost half that rounded up, 3 to 8) and the crew aboard take shore leave, up to the rested morale cap, on top of the free leave the docking gave. A stay gives the leave terms of the dock's signed class: station leave (the station morale gain, and the counted flight starts over), or at an outpost the outpost gain and half the counted flight stays counted, unless an Adept or better Chef aboard makes it station leave (the price stays the outpost one). The receipt's docking is recorded first. Refused 409 rest_cooldown until the inn's cooldown since the last paid stay at this dock has passed, 402 insufficient_credits, and 403 without a current receipt for this pilot (and stationId). Refusals charge and change nothing and carry the code in `error`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15772,7 +15772,7 @@
                   "properties": {
                     "cost_credits": {
                       "type": "integer",
-                      "description": "The price of the stay, set by the dock's wealth."
+                      "description": "The price of the stay, set by the dock's wealth and class (half at a moon or planet outpost)."
                     },
                     "credits": {
                       "type": "integer",

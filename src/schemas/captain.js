@@ -250,7 +250,7 @@ const restEffect = object({
 export const restResponses = {
   200: {
     ...object({
-      cost_credits: { type: 'integer', description: "The price of the stay, set by the dock's wealth." },
+      cost_credits: { type: 'integer', description: "The price of the stay, set by the dock's wealth and class (half at a moon or planet outpost)." },
       credits: { type: 'integer', description: 'The balance after the charge.' },
       rested_at_ms: { type: 'integer', description: 'Unix time in milliseconds of the stay.' },
       next_rest_at_ms: { type: 'integer', description: 'Unix time in milliseconds before which the inn at this dock sells no further stay.' },
