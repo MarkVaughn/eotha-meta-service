@@ -238,6 +238,10 @@ export const completeResponses = {
     clandestineBonusCredits: integer,
     bribe_paid_credits: integer,
     bribe_charged_credits: integer,
+    bribe_shortfall_credits: {
+      ...integer,
+      description: 'Taken from this mission\'s pay for the customs bribes delivered before it that the balance did not cover. Absent when nothing was taken.'
+    },
     reputation_change: integer,
     standings,
     ...captainAwardFields,
@@ -254,8 +258,7 @@ export const completeResponses = {
   ...standardErrors({ validated: true }),
   400: refused('The request failed validation, or the claim does not match the mission. A claim past the late window has code mission_expired.',
     [VALIDATION_CODE, 'mission_expired']),
-  402: gatePayment('The balance does not cover the bribe the claim signs (code bribe_unaffordable). Or:', ['bribe_unaffordable'],
-    { bribe_paid_credits: integer }),
+  402: gatePayment(),
   403: refused('The claim is another pilot\'s or badly signed (no code), or the docked receipt sent is not this pilot\'s or has expired.',
     ['docked_receipt_invalid', 'docked_receipt_expired']),
   404: { ...apiError, description: 'No matching active mission (no code).' },

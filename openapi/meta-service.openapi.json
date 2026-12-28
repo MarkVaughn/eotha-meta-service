@@ -8408,6 +8408,10 @@
                     "bribe_charged_credits": {
                       "type": "integer"
                     },
+                    "bribe_shortfall_credits": {
+                      "type": "integer",
+                      "description": "Taken from this mission's pay for the customs bribes delivered before it that the balance did not cover. Absent when nothing was taken."
+                    },
                     "reputation_change": {
                       "type": "integer"
                     },
@@ -8519,12 +8523,12 @@
             }
           },
           "402": {
-            "description": "The balance does not cover the bribe the claim signs (code bribe_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The balance does not cover the bribe the claim signs (code bribe_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -8537,7 +8541,6 @@
                     "code": {
                       "type": "string",
                       "enum": [
-                        "bribe_unaffordable",
                         "berth_fee_unpaid"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
@@ -8545,9 +8548,6 @@
                     "message": {
                       "type": "string",
                       "description": "More detail; present on validation failures, internal errors and 503s."
-                    },
-                    "bribe_paid_credits": {
-                      "type": "integer"
                     },
                     "station_id": {
                       "type": "string"

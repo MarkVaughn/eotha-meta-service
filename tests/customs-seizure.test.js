@@ -660,20 +660,14 @@ describe('bribed mission completion', () => {
     assert.equal(await standingOf(pilot, 'beta'), 40);
   });
 
-  test('a bribe the pilot cannot pay leaves the mission active and changes nothing', async () => {
+  test('a bribe the pilot cannot pay takes the balance to zero and completes the mission', async () => {
     const pilot = await newPilot();
     const active = await take(pilot);
     await setCredits(pilot, 0);
     const response = await complete(pilot, claimFor(pilot, active, { bribePaidCredits: 2501 }));
-    assert.equal(response.statusCode, 402, response.body);
-    assert.equal(json(response).code, 'bribe_unaffordable');
-    assert.equal((await held(pilot)).length, 1);
-    assert.equal(await credits(pilot), 0);
-    assert.equal(await app.prisma.completedMission.count({ where: { playerId: pilot.id } }), 0);
-    assert.equal(await app.prisma.reputationLedger.count({ where: { playerId: pilot.id } }), 0);
-    assert.equal(await standingOf(pilot, 'alpha'), 0);
-    // The same mission settles once the bribe is one the balance and payout cover.
-    assert.equal((await complete(pilot, claimFor(pilot, active, { bribePaidCredits: 2500 }))).statusCode, 200);
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(json(response).bribe_charged_credits, 2500);
+    assert.equal((await held(pilot)).length, 0);
     assert.equal(await credits(pilot), 0);
   });
 
