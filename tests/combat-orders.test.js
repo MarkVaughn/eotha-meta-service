@@ -283,10 +283,10 @@ describe('engine restore multipliers', () => {
   test('a captain promoted from a LAZY Engineer slows the restore, once with a LAZY Engineer', () => {
     const traits = [captain('ENGINEER', Q.LAZY)];
     // 0.85 innate Engineer x 1.1 LAZY.
-    assert.deepEqual(restoreOf([], { traits }), { withEngineer: 935, withoutEngineer: 935 });
+    assert.deepEqual(restoreOf([], { traits }), { withEngineer: 935, withoutEngineer: 935, engineerId: undefined });
     // Novice LAZY Engineer: (1 - 0.15) x 0.85 x 1.1.
-    assert.deepEqual(restoreOf([member('ENGINEER', { rank: 'NOVICE', quirkId: Q.LAZY })], { traits }),
-      { withEngineer: 795, withoutEngineer: 935 });
+    const lazy = member('ENGINEER', { rank: 'NOVICE', quirkId: Q.LAZY });
+    assert.deepEqual(restoreOf([lazy], { traits }), { withEngineer: 795, withoutEngineer: 935, engineerId: lazy.id });
     assert.equal(restoreOf([], { traits: [captain('PILOT', Q.LAZY)] }).withoutEngineer, 1000);
   });
 
