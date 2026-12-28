@@ -226,6 +226,14 @@ describe('aggregates', () => {
     assert.equal(aggregatesOf([member('CHEF', { quirkId: Q.NERVOUS_TELL, detained: true })]).enemy_stance_leak_bp, 0);
   });
 
+  test('a promoted NERVOUS_TELL captain leaks the stance, once with a crew member', () => {
+    const traits = [captain('PILOT', Q.NERVOUS_TELL)];
+    const tell = member('CHEF', { quirkId: Q.NERVOUS_TELL });
+    assert.equal(aggregatesOf([], { traits }).enemy_stance_leak_bp, 1000);
+    assert.equal(aggregatesOf([tell], { traits }).enemy_stance_leak_bp, 1000);
+    assert.equal(aggregatesOf([{ ...tell, detained: true }], { traits }).enemy_stance_leak_bp, 1000);
+  });
+
   test('component wear follows each installed component quality', () => {
     const { quality_wear_mult_milli: wear } = aggregatesOf([], {
       tiers: { SHIELDS: 2, WEAPONS: 1, LANDER: 1 },
@@ -270,6 +278,16 @@ describe('engine restore multipliers', () => {
     assert.deepEqual(restoreOf([member('ENGINEER', { rank: 'NOVICE', quirkId: Q.LAZY })]).withEngineer, 935);
     // LAZY on anyone else changes nothing.
     assert.equal(restoreOf([member('CHEF', { quirkId: Q.LAZY })]).withoutEngineer, 1000);
+  });
+
+  test('a captain promoted from a LAZY Engineer slows the restore, once with a LAZY Engineer', () => {
+    const traits = [captain('ENGINEER', Q.LAZY)];
+    // 0.85 innate Engineer x 1.1 LAZY.
+    assert.deepEqual(restoreOf([], { traits }), { withEngineer: 935, withoutEngineer: 935, engineerId: undefined });
+    // Novice LAZY Engineer: (1 - 0.15) x 0.85 x 1.1.
+    const lazy = member('ENGINEER', { rank: 'NOVICE', quirkId: Q.LAZY });
+    assert.deepEqual(restoreOf([lazy], { traits }), { withEngineer: 795, withoutEngineer: 935, engineerId: lazy.id });
+    assert.equal(restoreOf([], { traits: [captain('PILOT', Q.LAZY)] }).withoutEngineer, 1000);
   });
 
   test('each restore quirk counts once, from working, unhurt crew or the captain', () => {

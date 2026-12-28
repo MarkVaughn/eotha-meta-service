@@ -206,8 +206,8 @@ describe('utilization', () => {
 
 describe('hiring', () => {
   const stationAt = (i) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`;
-  const plainQuirk = (id) => !QUIRKS[id].stat;
-  // The first station whose board offers a Novice of `crewClass` whose quirk adds nothing to its class numbers.
+  const plainQuirk = (id) => !QUIRKS[id].stat && !QUIRKS[id].covertExposureMult;
+  // The first station whose board offers a Novice of `crewClass` whose quirk moves neither its class numbers nor covert exposure.
   function findNovice(crewClass) {
     for (let i = 0; i < 20_000; i++) {
       const candidate = generateCrewBoard(stationAt(i), BOARD_NOW).candidates.find((c) => c.crewClass === crewClass && c.rank === 'NOVICE' && plainQuirk(c.quirkId));

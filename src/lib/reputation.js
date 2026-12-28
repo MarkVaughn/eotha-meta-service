@@ -8,7 +8,7 @@ import {
   isFactionId
 } from '../config/factions.js';
 import { INDEPENDENT_FACTION_ID } from '../config/missions.js';
-import { CREW_PERK, QUIRKS, crewOvertReputationBonus, crewPerk } from '../config/crew.js';
+import { CREW_PERK, QUIRKS, crewOvertReputationBonus, crewPerk, withCaptain } from '../config/crew.js';
 import { SKILL_TERMS, quirkCredits } from '../config/pilot-quirks.js';
 
 // What a ReputationLedger row's `reason` records.
@@ -41,7 +41,7 @@ export const isMissionSponsor = (factionId) => isFactionId(factionId) || faction
 // civilian hidden missions) name none, so such a mission gains or loses no standing with anyone.
 export const missionFaction = (offer) => (isMissionSponsor(offer.faction_id) ? offer.faction_id : null);
 
-// The share a gain with `factionId` is raised by the active `crew`'s LOYALISTs: the best `homeReputationBonus`
+// The share a gain with `factionId` is raised by the LOYALISTs of `crew`: the best `homeReputationBonus`
 // among the working members whose home faction it is (it does not stack).
 const loyalistReputationBonus = (crew, factionId) =>
   Math.max(0, ...crew.filter((member) => member.morale > 0 && !member.detained && member.homeFactionId === factionId)
@@ -50,10 +50,13 @@ const loyalistReputationBonus = (crew, factionId) =>
 // `delta` of a mission for `factionId` as the active `crew` change it: a gain is raised by a Diplomat's
 // reputation bonus and by a LOYALIST of that faction and, on a mission that is not `covert`, raised by a
 // By-the-Book member and cut by a Discreet one (crewOvertReputationBonus). The shares are summed. A loss is never changed.
-export const withCrewReputationBonus = (delta, crew, factionId, { covert = false } = {}) => {
+// A promoted captain among `traits` holds its LOYALIST, By-the-Book or Discreet quirk as a member does (withCaptain);
+// the Diplomat's bonus is the crew's alone.
+export const withCrewReputationBonus = (delta, crew, factionId, { covert = false, traits = [] } = {}) => {
   if (!(delta > 0)) return delta;
-  const share = crewPerk(crew, CREW_PERK.REPUTATION_GAIN_BONUS) + loyalistReputationBonus(crew, factionId)
-    + (covert ? 0 : crewOvertReputationBonus(crew));
+  const holders = withCaptain(crew, traits);
+  const share = crewPerk(crew, CREW_PERK.REPUTATION_GAIN_BONUS) + loyalistReputationBonus(holders, factionId)
+    + (covert ? 0 : crewOvertReputationBonus(holders));
   return Math.round(Math.round(delta * (1 + share) * 1e6) / 1e6);
 };
 

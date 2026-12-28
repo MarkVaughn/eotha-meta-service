@@ -1376,7 +1376,7 @@
                   "null",
                   "string"
                 ],
-                "description": "The crew quirk it keeps."
+                "description": "The crew quirk it keeps: its effects on the ship, mission rewards, reputation and customs stay in force, helpful and harmful alike; its morale, pay, retention, seniority and expedition effects do not apply to a captain."
               },
               "juryRig": {
                 "type": "object",

@@ -28,7 +28,7 @@ export const CaptainView = {
       ...object({
         crewClass: { type: 'string', description: 'The crew class the captain was promoted from.' },
         rank: enumOf(RANKS, { description: 'The rank it held; its class effects apply at this rank.' }),
-        quirkId: nullable({ type: 'string', description: 'The crew quirk it keeps.' }),
+        quirkId: nullable({ type: 'string', description: 'The crew quirk it keeps: its effects on the ship, mission rewards, reputation and customs stay in force, helpful and harmful alike; its morale, pay, retention, seniority and expedition effects do not apply to a captain.' }),
         juryRig: {
           ...object({
             slots: { type: 'integer', description: 'How many components the captain may overdrive (by rank).' },

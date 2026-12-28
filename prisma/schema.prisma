@@ -110,9 +110,9 @@ model Player {
 // The pilot's one Captain (src/config/captain.js), created at Level 1 the first time the pilot logs in
 // or its ship is next locked (src/lib/captain.js), so existing pilots need no backfill. `level` is
 // always levelForXp(xp); `unlockedTraits` is the array of trait ids spent, at most one per level above 1.
-// `originType`, `promotedFromCrewId`, `innateClass`, `innateRank` and `quirkId` are set when a retiring
-// captain is succeeded by a promoted crew member (POST /game/captain/retire) and stay at their
-// defaults otherwise.
+// `originType`, `promotedFromCrewId`, `innateClass`, `innateRank`, `quirkId` and `homeFactionId` are set when a
+// retiring captain is succeeded by a promoted crew member (POST /game/captain/retire) and stay at their
+// defaults otherwise. `homeFactionId` is also null on a captain promoted before it was stored.
 model Captain {
   id                 String   @id @default(uuid()) @db.Uuid
   playerId           String   @unique @db.Uuid
@@ -126,6 +126,7 @@ model Captain {
   innateClass        String?
   innateRank         String?
   quirkId            String?
+  homeFactionId      String?
   juryRigComponentTypes Json  @default("[]") // an innate Engineer's overdriven components
   missionsCompleted  Int      @default(0)
   createdAt          DateTime @default(now())
@@ -150,6 +151,7 @@ model RetiredCaptain {
   innateClass              String?
   innateRank               String?
   quirkId                  String?
+  homeFactionId            String?
   finalLevel               Int
   finalXp                  Int
   retirementTier           String   // EARLY_DISCHARGE, HONORS, MASTER

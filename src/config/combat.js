@@ -111,7 +111,7 @@ export const WEAR_MULT_FLOOR_MILLI = 500;
 // sentinel_response_mult_milli = 1000 x (1 - Comms Officer share x morale_mult).
 export const COMMS_SENTINEL_RESPONSE_REDUCTION = Object.freeze([0.15, 0.25, 0.35]);
 
-// enemy_stance_leak_bp: any crew member aboard with NERVOUS_TELL gives the ship's stance away this often.
+// enemy_stance_leak_bp: any crew member aboard, or a promoted captain, with NERVOUS_TELL gives the ship's stance away this often.
 export const NERVOUS_TELL_STANCE_LEAK_BP = 1000;
 
 // first_strike_bonus_bp: a Smuggler's ambush damage bonus, times morale_mult.
@@ -141,7 +141,7 @@ export const RESTORE_QUIRK_MULT = Object.freeze({
   PERFECTIONIST: Object.freeze({ mult: 0.92, minMorale: 88 }),
   QUICK_STUDY: Object.freeze({ mult: 0.95 })
 });
-// A LAZY Engineer slows its own work: only with the Engineer, and only when the Engineer itself is LAZY.
+// A LAZY Engineer slows its own work: a crew Engineer only with the Engineer, a promoted Engineer captain always.
 export const LAZY_ENGINEER_RESTORE_MULT = 1.1;
 // The captain's traits that shorten the restore, and a captain promoted from an Engineer.
 export const RESTORE_TRAIT_MULT = Object.freeze({ H1_TRIM_THRUSTERS: 0.9, H5_DEAD_RECKONING: 0.85 });

@@ -53,7 +53,8 @@ import {
   RANKS,
   effectiveMorale,
   effectiveMoraleMult,
-  innateMember
+  innateMember,
+  withCaptain
 } from '../config/crew.js';
 import { FACTION_IDS, rivalFaction } from '../config/factions.js';
 import { defaultComponents } from '../config/components.js';
@@ -188,8 +189,8 @@ const classShare = (able, crewClass, values) => able
  * RESTORE_QUIRK_MULT counts once when a working, unhurt crew member or a promoted captain holds it (at its
  * `minMorale`); the captain's H1_TRIM_THRUSTERS and H5_DEAD_RECKONING and a captain promoted from an Engineer
  * count too. With the Engineer (`engineer`, one who can give orders) its rank share times morale_mult comes off,
- * and a LAZY Engineer adds 10%. Without it (the Engineer was hurt on the losing beat), the Engineer's own quirk no
- * longer counts.
+ * and a LAZY Engineer, crew or captain, adds 10% once. Without it (the Engineer was hurt on the losing beat), the
+ * Engineer's own quirk no longer counts.
  */
 function restoreMultipliers(crew, traits, engineer, nowMs) {
   const captain = traits.map(innateMember).find(Boolean) ?? null;
@@ -202,11 +203,12 @@ function restoreMultipliers(crew, traits, engineer, nowMs) {
       (present.some((member) => quirkKey(member) === key && effectiveMorale(member) >= minMorale) ? mult * factor : mult), 1);
   };
   const held = (value) => clamp(toMilli(value), RESTORE_MULT_FLOOR_MILLI, RESTORE_MULT_CEILING_MILLI);
-  const withoutEngineer = held(quirkMult(engineer) * captainMult);
+  const lazyMult = (...members) => (members.some((member) => member?.crewClass === 'ENGINEER' && quirkKey(member) === 'LAZY')
+    ? LAZY_ENGINEER_RESTORE_MULT : 1);
+  const withoutEngineer = held(quirkMult(engineer) * captainMult * lazyMult(captain));
   if (!engineer) return { withEngineer: withoutEngineer, withoutEngineer };
-  const engineerMult = (1 - ENGINEER_RESTORE_REDUCTION[rankIndex(engineer.rank)] * combatMoraleMult(engineer))
-    * (quirkKey(engineer) === 'LAZY' ? LAZY_ENGINEER_RESTORE_MULT : 1);
-  return { withEngineer: held(engineerMult * quirkMult(null) * captainMult), withoutEngineer };
+  const engineerMult = 1 - ENGINEER_RESTORE_REDUCTION[rankIndex(engineer.rank)] * combatMoraleMult(engineer);
+  return { withEngineer: held(engineerMult * quirkMult(null) * captainMult * lazyMult(engineer, captain)), withoutEngineer };
 }
 
 /**
@@ -236,7 +238,8 @@ function combatAggregates(crew, components, traits, nowMs) {
     wear_mult_milli: Math.max(WEAR_MULT_FLOOR_MILLI, toMilli(1 - classShare(able, 'ENGINEER', ENGINEER_WEAR_REDUCTION))),
     sentinel_response_mult_milli: toMilli(1 - classShare(able, 'COMMS_OFFICER', COMMS_SENTINEL_RESPONSE_REDUCTION)),
     first_strike_bonus_bp: Math.round(classShare(able, 'SMUGGLER', SMUGGLER_FIRST_STRIKE_BP)),
-    enemy_stance_leak_bp: crew.some((member) => !member.detained && quirkKey(member) === 'NERVOUS_TELL') ? NERVOUS_TELL_STANCE_LEAK_BP : 0,
+    enemy_stance_leak_bp: withCaptain(crew, traits).some((member) => !member.detained && quirkKey(member) === 'NERVOUS_TELL')
+      ? NERVOUS_TELL_STANCE_LEAK_BP : 0,
     ...(engineer && { engineer_crew_id: engineer.id }),
     engine_restore_mult_milli: restore.withEngineer,
     engine_restore_no_eng_mult_milli: restore.withoutEngineer,

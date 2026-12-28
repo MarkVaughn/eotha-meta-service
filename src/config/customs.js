@@ -2,7 +2,7 @@
 // ship, and what the crew do to the engine's customs rolls. Pure data and functions; the database side is
 // src/lib/customs.js. The engine rolls the inspection and signs the capture; everything below is the
 // meta-service's side of it.
-import { CREW_CLASSES, DISGRUNTLED_MORALE_THRESHOLD, NOMINAL_MORALE_THRESHOLD, QUIRKS, RANKS, effectiveMorale, effectiveMoraleMult } from './crew.js';
+import { CREW_CLASSES, DISGRUNTLED_MORALE_THRESHOLD, NOMINAL_MORALE_THRESHOLD, QUIRKS, RANKS, effectiveMorale, effectiveMoraleMult, innateMember } from './crew.js';
 import { PILOT_QUIRKS, quirkMult } from './pilot-quirks.js';
 
 const round6 = (value) => Math.round(value * 1e6) / 1e6;
@@ -102,7 +102,8 @@ export const INSPECT_SHIELD = Object.freeze({
 
 // The quirks' flat share of it (by quirk key), unscaled by morale: a nervous crew member is nervous at any
 // morale. The citadel terms (BY_THE_BOOK's discount, SYNDICATE_TIES's penalty) apply at high-security docks only,
-// so they are signed apart, as citadel_inspection_mult (crewQuirkShipEffects in crew.js).
+// so they are signed apart, as citadel_inspection_mult (crewQuirkShipEffects in crew.js). A promoted captain's quirk
+// adds its share too.
 export const QUIRK_INSPECT_SHIELD = Object.freeze({
   COOL_HEADED: 0.05, CHARMING: 0.08, DISCREET: 0.1, SYNDICATE_TIES: 0.15, NERVOUS_TELL: -0.06
 });
@@ -149,11 +150,13 @@ function leakOf(member) {
 /**
  * The two customs multipliers `crew` (the active members) and the captain's `traits` sign into the ship:
  * `customs_evasion_mult` (what the engine multiplies P_inspect and P_caught by) and `bribe_cost_mult` (what it
- * multiplies a bribe demand by). Both are 1.0 for a ship with neither.
+ * multiplies a bribe demand by). Both are 1.0 for a ship with neither. A promoted captain among `traits` adds its
+ * quirk's share, beside any member with the same quirk, but no class share of either; having no morale, it never leaks.
  */
 export function crewCustomsMults(crew = [], traits = []) {
   const members = crew.filter(working);
   let shield = traits.reduce((sum, id) => sum + (CAPTAIN_INSPECT_SHIELD[id] ?? PILOT_QUIRKS[id]?.inspectShield ?? 0), 0);
+  for (const captain of traits.map(innateMember).filter(Boolean)) shield += QUIRK_INSPECT_SHIELD[QUIRKS[captain.quirkId]?.key] ?? 0;
   let discount = 0;
   for (const member of members) {
     const quirkKey = QUIRKS[member.quirkId]?.key;

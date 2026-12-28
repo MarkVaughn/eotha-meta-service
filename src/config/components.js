@@ -10,7 +10,7 @@ import {
   gateOutfittingCapabilities,
   normalizeQuality
 } from './outfitting.js';
-import { LIFE_SUPPORT_BERTHS_BY_TIER, crewCapabilityFlags, engineerJuryRigTypes, innateJuryRigTypes, crewResists, crewShipEffects, crewQuirkShipEffects, innateShipEffects } from './crew.js';
+import { LIFE_SUPPORT_BERTHS_BY_TIER, crewCapabilityFlags, engineerJuryRigTypes, innateJuryRigTypes, crewResists, crewShipEffects, crewQuirkShipEffects, innateShipEffects, withCaptain } from './crew.js';
 import { quirkCredits } from './pilot-quirks.js';
 
 export const COMPONENT_TYPES = [
@@ -269,7 +269,7 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     attributes.sensor_range_m = TIER_TABLE.SENSORS.sensor_range_m[MIN_TIER - 1] * QUALITY_EFFECTIVENESS[quality.SENSORS];
   }
   Object.assign(attributes, BASE_ATTRIBUTES);
-  applyShipEffects(attributes, [...traitShipEffects(traits), ...innateShipEffects(traits), ...crewShipEffects(activeCrew), ...crewQuirkShipEffects(activeCrew)]);
+  applyShipEffects(attributes, [...traitShipEffects(traits), ...innateShipEffects(traits), ...crewShipEffects(activeCrew), ...crewQuirkShipEffects(withCaptain(activeCrew, traits))]);
   Object.assign(attributes, crewResists(activeCrew), crewCustomsMults(activeCrew, traits), { crew_capability_flags: gateOutfittingCapabilities(crewCapabilityFlags(activeCrew), healthPct) });
   attributes.harvester_health_pct = harvesterHealthPct(healthPct.HARVESTER);
   attributes.crew_aboard = activeCrew.length;

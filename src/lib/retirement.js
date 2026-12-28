@@ -29,6 +29,7 @@ export function retiredCaptainData(captain, { tier, level, factions, dock, doctr
     innateClass: captain.innateClass,
     innateRank: captain.innateRank,
     quirkId: captain.quirkId,
+    homeFactionId: captain.homeFactionId,
     finalLevel: level,
     finalXp: captain.xp,
     retirementTier: tier,

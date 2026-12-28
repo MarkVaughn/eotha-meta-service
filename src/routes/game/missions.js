@@ -15,7 +15,7 @@ import {
   requiresArmedShip,
   underMissionLimit
 } from '../../config/missions.js';
-import { crewMissionPayoutMult } from '../../config/crew.js';
+import { crewMissionPayoutMult, withCaptain } from '../../config/crew.js';
 import { CARGO_MAX_LOTS } from '../../config/cargo.js';
 import { MISSION_UNLOCK_CATEGORIES } from '../../config/intel.js';
 import { missionXp } from '../../config/captain.js';
@@ -815,9 +815,9 @@ export default async function missionsRoutes(fastify) {
           ? clandestineBonusCredits(ship.crew, claim.rewardCredits, active.offer.clandestine_bonus_credits ?? 0) : 0;
         // C6_SHADOW_BROKER raises a covert mission's pay by a share of what the engine signed (its clean bonus included,
         // the Smuggler's extra not); then a pilot quirk or captain skill of the mission's type raises the whole, and the
-        // crew's quirks multiply with it, rounded once.
+        // crew's quirks (a promoted captain's among them) multiply with it, rounded once.
         const covertBonus = covert ? quirkCredits(claim.rewardCredits, ship.traits, 'covertPayoutMult') - claim.rewardCredits : 0;
-        const crewMult = crewMissionPayoutMult(ship.crew, {
+        const crewMult = crewMissionPayoutMult(withCaptain(ship.crew, ship.traits), {
           covert, sponsorFactionId: factionId,
           vip: missionEnum(active.offer.archetype, MISSION_ARCHETYPES) === MISSION_ARCHETYPES.MISSION_ARCHETYPE_DIPLOMAT_ESCORT
         });
@@ -861,7 +861,7 @@ export default async function missionsRoutes(fastify) {
           ? Math.round(claim.reputationChange * BRIBE_SAVED_REP_MULTIPLIER) : claim.reputationChange;
         // The Flying Colors bonus is for a clean run: a bribed one (design-factions 4.3) has no C_colors factor.
         const colored = bribe > 0 ? signedReputation : withColorsBonus(signedReputation, factionId, ship.factions.active_colors);
-        const crewed = factionId ? withCrewReputationBonus(colored, ship.crew, factionId, { covert }) : 0;
+        const crewed = factionId ? withCrewReputationBonus(colored, ship.crew, factionId, { covert, traits: ship.traits }) : 0;
         const reputationChange = covert ? crewed : withQuirkReputationBonus(crewed, ship.traits);
         const reason = bribe > 0 ? LEDGER_REASONS.COMPLETE_BRIBED
           : covert
