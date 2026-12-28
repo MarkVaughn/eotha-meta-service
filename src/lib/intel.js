@@ -54,8 +54,7 @@ export function costOf(item, clearance) {
 }
 
 // Whether the pilot's clearance reads `item`: its category, or any free item of FREE_READABLE_CATEGORIES (a drifting body
-// call-out). The tier an outfitter tip is shown at (see CLEARANCES[...].maxOutfitterTier) is not checked: it is in the
-// engine's unsigned detail, which a relayed item cannot vouch for.
+// call-out).
 export const visibleAt = (item, clearance) =>
   CLEARANCES[clearance].categories.includes(item.category)
   || (FREE_READABLE_CATEGORIES.includes(item.category) && costOf(item, clearance) === 0);

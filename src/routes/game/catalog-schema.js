@@ -39,6 +39,7 @@ const shipTables = object({
   hullTierComponentHeadroom: int,
   hullBudgets: ints,
   hullStandingRequirement: object({ hullTier: int, minStanding: int }),
+  partStandingRequirement: object({ tier: int, minStanding: int }),
   tierUpgradeCost: mapOf(int),
   landerTierUpgradeCost: mapOf(int),
   quality: object({

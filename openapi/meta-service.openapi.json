@@ -24743,6 +24743,22 @@
                           ],
                           "additionalProperties": false
                         },
+                        "partStandingRequirement": {
+                          "type": "object",
+                          "properties": {
+                            "tier": {
+                              "type": "integer"
+                            },
+                            "minStanding": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "tier",
+                            "minStanding"
+                          ],
+                          "additionalProperties": false
+                        },
                         "tierUpgradeCost": {
                           "type": "object",
                           "additionalProperties": {
@@ -24930,6 +24946,7 @@
                         "hullTierComponentHeadroom",
                         "hullBudgets",
                         "hullStandingRequirement",
+                        "partStandingRequirement",
                         "tierUpgradeCost",
                         "landerTierUpgradeCost",
                         "quality",
@@ -31544,7 +31561,7 @@
         "tags": [
           "ship"
         ],
-        "description": "Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs sells a Tier 5 HULL only to a pilot with standing 150 or better with that faction (403 hull_standing_too_low).",
+        "description": "Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs raises a component to Tier 5 only for a pilot with standing 150 or better with that faction (403 hull_standing_too_low for the HULL, part_standing_too_low for any other).",
         "requestBody": {
           "required": true,
           "content": {
@@ -32027,7 +32044,8 @@
                         "guest_hull_locked",
                         "lander_restricted_guest_or_t1",
                         "terminal_barred_hostile",
-                        "hull_standing_too_low"
+                        "hull_standing_too_low",
+                        "part_standing_too_low"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
                     },
@@ -32052,7 +32070,7 @@
                     },
                     "componentType": {
                       "type": "string",
-                      "description": "The component type a stock refusal names."
+                      "description": "The component type a stock or part_standing_too_low refusal names."
                     },
                     "maxTier": {
                       "type": "integer",
@@ -32068,15 +32086,15 @@
                     },
                     "factionId": {
                       "type": "string",
-                      "description": "The faction governing the dock (hull_standing_too_low)."
+                      "description": "The faction governing the dock (hull_standing_too_low, part_standing_too_low)."
                     },
                     "requiredStanding": {
                       "type": "integer",
-                      "description": "The standing that faction asks for (hull_standing_too_low)."
+                      "description": "The standing that faction asks for (hull_standing_too_low, part_standing_too_low)."
                     },
                     "standing": {
                       "type": "integer",
-                      "description": "The pilot's standing with that faction (hull_standing_too_low)."
+                      "description": "The pilot's standing with that faction (hull_standing_too_low, part_standing_too_low)."
                     }
                   }
                 }

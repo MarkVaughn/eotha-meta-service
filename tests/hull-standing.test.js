@@ -1,4 +1,5 @@
-// A dock a faction governs sells a Tier 5 hull only to a pilot with standing 150 or better with that faction.
+// A dock a faction governs raises a component, the hull or any other, to Tier 5 only for a pilot with standing 150 or
+// better with that faction.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -110,5 +111,95 @@ describe('POST /ship/upgrade to a Tier 5 hull', () => {
     assert.equal(regraded.statusCode, 200, regraded.body);
     const { tier, quality, healthPct } = await hull(pilot);
     assert.deepEqual({ tier, quality, healthPct }, { tier: 5, quality: 'ARTISAN', healthPct: 100 });
+  });
+});
+
+describe('POST /ship/upgrade to a Tier 5 part other than the hull', () => {
+  const fit = (pilot, targetTier, receiptOverrides = {}, qualityGrade) => call(pilot, 'POST', '/ship/upgrade', {
+    componentType: 'SHIELDS',
+    targetTier,
+    ...(qualityGrade && { qualityGrade }),
+    dockedReceipt: dockedReceipt(pilot, receiptOverrides)
+  });
+  const shields = async (pilot) => json(await call(pilot, 'GET', '/ship/loadout')).components.find((c) => c.type === 'SHIELDS');
+
+  // A part reaches Tier 5 only on a hull of Tier 4 or better; an independent dock fits that hull without standing.
+  async function onTier4Hull(prefix) {
+    const pilot = await funded(prefix);
+    const res = await upgrade(pilot, 4);
+    assert.equal(res.statusCode, 200, res.body);
+    await setCredits(pilot, FUNDS);
+    return pilot;
+  }
+
+  async function assertPartRefused(pilot, res, held) {
+    assert.equal(res.statusCode, 403, res.body);
+    const body = await expectConforms(res, 'POST', '/ship/upgrade');
+    const { error, ...rest } = body;
+    assert.match(error, /SHIELDS part needs a standing of 150/);
+    assert.deepEqual(rest, { code: 'part_standing_too_low', factionId: 'alpha', requiredStanding: 150, standing: held, componentType: 'SHIELDS' });
+    assert.equal(await credits(pilot), FUNDS);
+    assert.ok((await shields(pilot)).tier < 5);
+  }
+
+  test('standing 149 is refused in every grade and nothing is charged or fitted', async () => {
+    const pilot = await onTier4Hull('Part149');
+    await standing(pilot, 'alpha', 149);
+    const before = await shields(pilot);
+    for (const grade of ['CHEAP', 'BASIC', 'ARTISAN']) {
+      await assertPartRefused(pilot, await fit(pilot, 5, ALPHA, grade), 149);
+    }
+    assert.deepEqual(await shields(pilot), before);
+  });
+
+  test('standing 150 buys it', async () => {
+    const pilot = await onTier4Hull('Part150');
+    await standing(pilot, 'alpha', 150);
+    const res = await fit(pilot, 5, ALPHA);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await shields(pilot)).tier, 5);
+  });
+
+  test('the black market sells no Tier 5 part either', async () => {
+    const pilot = await onTier4Hull('PartHostile');
+    await standing(pilot, 'alpha', -600);
+    await assertPartRefused(pilot, await fit(pilot, 5, { ...ALPHA, securityLevel: SecurityLevel.SECURITY_LEVEL_LOW }), -600);
+  });
+
+  test('Tier 4 Artisan asks for no standing, and the step from it to Tier 5 does', async () => {
+    const pilot = await onTier4Hull('PartFromFour');
+    const four = await fit(pilot, 4, ALPHA, 'ARTISAN');
+    assert.equal(four.statusCode, 200, four.body);
+    await setCredits(pilot, FUNDS);
+    await assertPartRefused(pilot, await fit(pilot, 5, ALPHA, 'ARTISAN'), 0);
+    assert.equal((await shields(pilot)).tier, 4);
+  });
+
+  test('a dock without a faction asks for no standing', async () => {
+    const pilot = await onTier4Hull('PartFree');
+    await standing(pilot, 'alpha', -300);
+    const res = await fit(pilot, 5);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await shields(pilot)).tier, 5);
+  });
+
+  test('the guild shipyard asks for no standing', async () => {
+    const pilot = await onTier4Hull('PartYard');
+    const stationId = randomUUID();
+    assert.equal((await buyBerth(pilot, stationId)).statusCode, 200);
+    await setCredits(pilot, FUNDS);
+    const res = await fit(pilot, 5, { dockedEntityId: stationId, dockableKind: DockableKind.DOCKABLE_KIND_SHIPYARD });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await shields(pilot)).tier, 5);
+  });
+
+  test('a pilot who owns a Tier 5 part regrades it below 150', async () => {
+    const pilot = await onTier4Hull('PartOwned');
+    const bought = await fit(pilot, 5);
+    assert.equal(bought.statusCode, 200, bought.body);
+    const regraded = await fit(pilot, 5, ALPHA, 'ARTISAN');
+    assert.equal(regraded.statusCode, 200, regraded.body);
+    const { tier, quality } = await shields(pilot);
+    assert.deepEqual({ tier, quality }, { tier: 5, quality: 'ARTISAN' });
   });
 });
