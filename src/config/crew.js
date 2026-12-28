@@ -312,7 +312,8 @@ export const GUILD_YARD_HUB_RANK_WEIGHTS = Object.freeze([['ADEPT', 400], ['MAST
 // BY_THE_BOOK) is added to the reputation gain of a mission that is not covert (crewOvertReputationBonus); a
 // promoted captain holds its quirk for these and the ship attributes below (withCaptain);
 // `covertExposureMult` (DISCREET), `citadelInspectionMult` (BY_THE_BOOK, SYNDICATE_TIES) and
-// `inspiredTuningToleranceHz` (PERFECTIONIST, while Inspired) change ship attributes (crewQuirkShipEffects). The rest
+// `inspiredTuningToleranceHz` (PERFECTIONIST, while Inspired; always for a promoted captain) change ship attributes
+// (crewQuirkShipEffects). The rest
 // (retirement) acts in a later phase; the flat customs terms are folded in by src/config/customs.js.
 const quirk = (id, key, name, category, weight, summary, effects = {}) =>
   Object.freeze({ id, key, name, category, weight, summary, ...effects });
@@ -554,9 +555,13 @@ export const crewMissionPayoutMult = (crew, { covert, sponsorFactionId, vip }) =
 /** The share the quirks of the working `crew` add to the reputation gain of a mission that is not covert. */
 export const crewOvertReputationBonus = (crew) => workingQuirks(crew).reduce((sum, q) => sum + (q.overtReputationBonus ?? 0), 0);
 
-/** The ship attribute effects of the quirks of the working `crew`, as crewShipEffects returns a class's. */
+/**
+ * The ship attribute effects of the quirks of the working `crew`, as crewShipEffects returns a class's. A promoted
+ * captain (innateMember) has no morale, so its `inspiredTuningToleranceHz` needs none.
+ */
 export function crewQuirkShipEffects(crew = []) {
-  const inspired = crew.filter((member) => effectiveMorale(member) >= (QUIRKS[member.quirkId]?.inspiredAt ?? INSPIRED_MORALE_THRESHOLD));
+  const inspired = crew.filter((member) => member.captain
+    || effectiveMorale(member) >= (QUIRKS[member.quirkId]?.inspiredAt ?? INSPIRED_MORALE_THRESHOLD));
   return [
     ...workingQuirks(inspired).flatMap((q) => (q.inspiredTuningToleranceHz
       ? [['tuning_tolerance_hz', { add: q.inspiredTuningToleranceHz }]] : [])),
@@ -578,7 +583,8 @@ export function crewQuirkShipEffects(crew = []) {
 //
 // The quirk's effects on the ship, combat (the stance leak and engine restore included), mission
 // rewards, reputation and customs stay with the captain, helpful and harmful alike: it is one more
-// holder of the quirk. Its morale, pay, retention, seniority and expedition effects do not.
+// holder of the quirk. Its morale, pay, retention, seniority and expedition effects do not, except a Perfectionist's
+// tuning tolerance, which the captain keeps without being Inspired.
 export const INNATE_MORALE = INITIAL_CREW_MORALE;
 const INNATE_PREFIX = 'INNATE:';
 
@@ -590,14 +596,14 @@ export const innateEffectId = ({ innateClass, innateRank, quirkId, juryRigCompon
 
 /**
  * The promoted captain an innate effect id (innateEffectId) describes, as a crew member at INNATE_MORALE
- * (`{ crewClass, rank, quirkId, morale, juryRigComponentTypes, homeFactionId }`, the home faction null when
- * none is stored), or null for any other effect id.
+ * (`{ crewClass, rank, quirkId, morale, juryRigComponentTypes, homeFactionId, captain: true }`, the home faction
+ * null when none is stored), or null for any other effect id.
  */
 export const innateMember = (effectId) => {
   if (!effectId.startsWith(INNATE_PREFIX)) return null;
   const [crewClass, rank, quirkId, overdriven = '', homeFactionId = ''] = effectId.slice(INNATE_PREFIX.length).split(':');
   return CREW_CLASSES[crewClass] && isRank(rank)
-    ? { crewClass, rank, quirkId, morale: INNATE_MORALE, juryRigComponentTypes: overdriven ? overdriven.split('+') : [], homeFactionId: homeFactionId || null }
+    ? { crewClass, rank, quirkId, morale: INNATE_MORALE, juryRigComponentTypes: overdriven ? overdriven.split('+') : [], homeFactionId: homeFactionId || null, captain: true }
     : null;
 };
 
