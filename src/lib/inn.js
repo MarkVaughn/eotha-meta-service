@@ -44,10 +44,10 @@ export async function nextStayAtMs(db, ship, receipt) {
  * with recordCrewDock), after `nextStayAtMs` allowed it: an inn stay's shore leave at `nowMs`. Every working member
  * aboard recovers the full station shore-leave gain (shoreLeaveTerms), at an outpost's inn too since it charges the
  * same price, up to the rested cap, on top of any the docking itself just gave; a resigned member (morale 0) is not
- * recovered by a stay, only by explicit shore leave. The stay is recorded at this dock, so the inn's cooldown runs again from now; it is also this dock's last leave, so
- * a docking here within SHORE_LEAVE_COOLDOWN_MS gives no further free leave, and the flight fatigue counted since the
- * last leave starts over. Returns the ship as it now stands, the morale each member recovered and when the captain
- * may next stay here.
+ * recovered by a stay, only by explicit shore leave. The stay is recorded at this dock, so the inn's cooldown runs
+ * again from now; it is also this dock's last leave, so a docking here within SHORE_LEAVE_COOLDOWN_MS gives no further
+ * free leave, and the flight fatigue counted since the last leave starts over. Returns the ship as it now stands,
+ * the morale each member recovered and when the captain may next stay here.
  */
 export async function restCrew(tx, ship, receipt, nowMs) {
   const crew = ship.crew;
