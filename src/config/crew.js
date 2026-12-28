@@ -576,9 +576,9 @@ export function crewQuirkShipEffects(crew = []) {
 // innateJuryRigTypes), and a captain promoted with a stored home faction (`homeFactionId`, what
 // LOYALIST reads) carries that too, as the last two parts of the id.
 //
-// The quirk's effects on the ship, mission rewards, reputation and customs stay with the captain,
-// helpful and harmful alike: it is one more holder of the quirk (withCaptain). Its morale, pay,
-// retention, seniority and expedition effects do not.
+// The quirk's effects on the ship, combat (the stance leak and engine restore included), mission
+// rewards, reputation and customs stay with the captain, helpful and harmful alike: it is one more
+// holder of the quirk. Its morale, pay, retention, seniority and expedition effects do not.
 export const INNATE_MORALE = INITIAL_CREW_MORALE;
 const INNATE_PREFIX = 'INNATE:';
 
