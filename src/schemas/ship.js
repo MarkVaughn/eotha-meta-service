@@ -12,7 +12,8 @@ const SHIP_ATTRIBUTE_NUMBERS = [
   'signature_dissipation_rate', 'max_shield_hp', 'shield_regen_rate', 'weapon_dps', 'weapon_range_m', 'energy_capacity',
   'energy_regen_rate', 'comms_range_m', 'max_speed_mps', 'passenger_capacity', 'sensor_range_m', 'sensor_cooldown_mult',
   'lander_capacity', 'docking_time_mult', 'extraction_rate_mult', 'tuning_tolerance_hz', 'ion_fog_shield_resist',
-  'node_interference_resist', 'covert_exposure_mult', 'customs_evasion_mult', 'bribe_cost_mult'
+  'node_interference_resist', 'covert_exposure_mult', 'customs_evasion_mult', 'bribe_cost_mult',
+  'citadel_inspection_mult'
 ];
 const SHIP_ATTRIBUTE_INTEGERS = [
   'hull_tier', 'cargo_tier', 'sensor_tier', 'lander_tier', 'harvester_tier', 'crew_capability_flags', 'harvester_health_pct',

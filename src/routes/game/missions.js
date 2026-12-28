@@ -7,7 +7,6 @@ import {
   MAX_REWARD_CREDITS,
   MISSION_COOLDOWN_MS,
   RESCUE_PASSAGE_ACCEPT_WINDOW_MS,
-  hasSpeedBonus,
   isAcceptedInFlight,
   isArmed,
   lateCutoffMs,
@@ -16,6 +15,7 @@ import {
   requiresArmedShip,
   underMissionLimit
 } from '../../config/missions.js';
+import { crewMissionPayoutMult } from '../../config/crew.js';
 import { CARGO_MAX_LOTS } from '../../config/cargo.js';
 import { MISSION_UNLOCK_CATEGORIES } from '../../config/intel.js';
 import { missionXp } from '../../config/captain.js';
@@ -44,7 +44,7 @@ import { FREE_CANCEL_REASON, abandonOutcome, abandonTermsBody, freeCancelEndsAtM
 import { accruedPenalty, basePenalty, disembarkPlace, hostageMinutes, hostageState } from '../../lib/hostage.js';
 import { verifyClaimSignature } from '../../lib/mission-claim.js';
 import {
-  MISSION_ARCHETYPES, MISSION_TYPES, MISSION_VISIBILITIES, isClassified, isCovert, isLegacyRow, missionOfferVersion, verifyMissionOffer
+  MISSION_ARCHETYPES, MISSION_TYPES, MISSION_VISIBILITIES, isClassified, isCovert, isLegacyRow, missionEnum, missionOfferVersion, verifyMissionOffer
 } from '../../lib/mission-offer.js';
 import { fromStoredOffer, toActiveMission } from '../../lib/active-mission.js';
 import { withColorsBonus } from '../../config/factions.js';
@@ -814,9 +814,14 @@ export default async function missionsRoutes(fastify) {
         const clandestineBonus = covert && !claim.wasDetected && bribe === 0
           ? clandestineBonusCredits(ship.crew, claim.rewardCredits, active.offer.clandestine_bonus_credits ?? 0) : 0;
         // C6_SHADOW_BROKER raises a covert mission's pay by a share of what the engine signed (its clean bonus included,
-        // the Smuggler's extra not); then a pilot quirk or captain skill of the mission's type raises the whole.
+        // the Smuggler's extra not); then a pilot quirk or captain skill of the mission's type raises the whole, and the
+        // crew's quirks multiply with it, rounded once.
         const covertBonus = covert ? quirkCredits(claim.rewardCredits, ship.traits, 'covertPayoutMult') - claim.rewardCredits : 0;
-        const rewardCredits = quirkCredits(claim.rewardCredits + clandestineBonus + covertBonus, ship.traits, payoutTermOf(active.offer.type));
+        const crewMult = crewMissionPayoutMult(ship.crew, {
+          covert, sponsorFactionId: factionId,
+          vip: missionEnum(active.offer.archetype, MISSION_ARCHETYPES) === MISSION_ARCHETYPES.MISSION_ARCHETYPE_DIPLOMAT_ESCORT
+        });
+        const rewardCredits = quirkCredits((claim.rewardCredits + clandestineBonus + covertBonus) * crewMult, ship.traits, payoutTermOf(active.offer.type));
         // Read before the payout record below, which is what a bribe claim delivered later is charged against.
         const bribeCharge = await completionBribeCharge(tx, playerId, missionId, bribe);
         await tx.completedMission.create({
@@ -856,7 +861,7 @@ export default async function missionsRoutes(fastify) {
           ? Math.round(claim.reputationChange * BRIBE_SAVED_REP_MULTIPLIER) : claim.reputationChange;
         // The Flying Colors bonus is for a clean run: a bribed one (design-factions 4.3) has no C_colors factor.
         const colored = bribe > 0 ? signedReputation : withColorsBonus(signedReputation, factionId, ship.factions.active_colors);
-        const crewed = factionId ? withCrewReputationBonus(colored, ship.crew, factionId) : 0;
+        const crewed = factionId ? withCrewReputationBonus(colored, ship.crew, factionId, { covert }) : 0;
         const reputationChange = covert ? crewed : withQuirkReputationBonus(crewed, ship.traits);
         const reason = bribe > 0 ? LEDGER_REASONS.COMPLETE_BRIBED
           : covert
@@ -886,15 +891,6 @@ export default async function missionsRoutes(fastify) {
         const researched = RESEARCH_TYPES.includes(active.offer.type) ? quirkMult(ship.traits, 'researchXpMult') : 1;
         const captain = await awardCaptainXp(tx, ship.captain, Math.round(missionXp(active.offer, claim) * researched), { missionCompleted: true, traits: ship.traits });
         // Morale and seniority follow the settlement; the token below carries the crew as it now stands.
-        // The speed bonus is earned when the claim paid above the offered reward, not counting the clean
-        // covert bonus the engine adds after the speed and late terms. A type without one cannot earn it,
-        // so only a late (reduced) payout counts as missing it (a convoy escort paid above its offer earned the
-        // ambush bonus, which is no speed bonus).
-        const cleanBonus = covert && !claim.wasDetected && bribe === 0 ? active.offer.clandestine_bonus_credits ?? 0 : 0;
-        const paid = claim.rewardCredits - cleanBonus;
-        const speedBonus = hasSpeedBonus(active.offer.type)
-          ? paid > active.offer.reward_credits
-          : paid < active.offer.reward_credits ? false : undefined;
         // The standing changes the pilot just made, for the crew's partisan morale (their loyalties to those
         // factions): the sponsor's gain or loss, and the rival's harm when the covert run was detected. A covert
         // run completed undetected moves the crew half as much.
@@ -903,7 +899,7 @@ export default async function missionsRoutes(fastify) {
           ...(harmsRival ? [{ factionId: active.offer.opposed_faction_id, delta: -Math.abs(rivalHarm) }] : [])
         ];
         const settledCrew = await recordCrewSettlement(tx, ship, payroll, {
-          settlement: missionSettlement(active.offer, { speedBonus }),
+          settlement: missionSettlement(active.offer),
           payout, deferred, captainXp: captain.xpGained, factionDeltas, cleanCovert: covert && !claim.wasDetected
         });
         const currentShip = { ...ship, crew: settledCrew.crew };

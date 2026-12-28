@@ -404,6 +404,9 @@
           "bribe_cost_mult": {
             "type": "number"
           },
+          "citadel_inspection_mult": {
+            "type": "number"
+          },
           "hull_tier": {
             "type": "integer"
           },
@@ -468,6 +471,7 @@
           "covert_exposure_mult",
           "customs_evasion_mult",
           "bribe_cost_mult",
+          "citadel_inspection_mult",
           "hull_tier",
           "cargo_tier",
           "sensor_tier",
@@ -25495,9 +25499,6 @@
                               "betrayalPenalty": {
                                 "type": "number"
                               },
-                              "lateMoralePenalty": {
-                                "type": "number"
-                              },
                               "abandonPenalty": {
                                 "type": "number"
                               },
@@ -25523,6 +25524,27 @@
                                 "type": "number"
                               },
                               "awayFatigueMult": {
+                                "type": "number"
+                              },
+                              "missionPayoutMult": {
+                                "type": "number"
+                              },
+                              "vipPassagePayoutMult": {
+                                "type": "number"
+                              },
+                              "covertGammaPayoutMult": {
+                                "type": "number"
+                              },
+                              "overtReputationBonus": {
+                                "type": "number"
+                              },
+                              "covertExposureMult": {
+                                "type": "number"
+                              },
+                              "citadelInspectionMult": {
+                                "type": "number"
+                              },
+                              "inspiredTuningToleranceHz": {
                                 "type": "number"
                               }
                             },

@@ -101,8 +101,8 @@ export const INSPECT_SHIELD = Object.freeze({
 });
 
 // The quirks' flat share of it (by quirk key), unscaled by morale: a nervous crew member is nervous at any
-// morale. The site-specific terms (BY_THE_BOOK's high-security discount, SYNDICATE_TIES's high-security
-// penalty) cannot be signed into a ship attribute and are not applied.
+// morale. The citadel terms (BY_THE_BOOK's discount, SYNDICATE_TIES's penalty) apply at high-security docks only,
+// so they are signed apart, as citadel_inspection_mult (crewQuirkShipEffects in crew.js).
 export const QUIRK_INSPECT_SHIELD = Object.freeze({
   COOL_HEADED: 0.05, CHARMING: 0.08, DISCREET: 0.1, SYNDICATE_TIES: 0.15, NERVOUS_TELL: -0.06
 });

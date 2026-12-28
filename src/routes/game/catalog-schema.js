@@ -107,7 +107,6 @@ const quirkEffects = {
   homeXpMult: num,
   homeReputationBonus: num,
   betrayalPenalty: num,
-  lateMoralePenalty: num,
   abandonPenalty: num,
   homeAbandonPenalty: num,
   covertAcceptPenalty: num,
@@ -116,7 +115,14 @@ const quirkEffects = {
   homeRestedCap: num,
   awayStationGain: num,
   awayOutpostGain: num,
-  awayFatigueMult: num
+  awayFatigueMult: num,
+  missionPayoutMult: num,
+  vipPassagePayoutMult: num,
+  covertGammaPayoutMult: num,
+  overtReputationBonus: num,
+  covertExposureMult: num,
+  citadelInspectionMult: num,
+  inspiredTuningToleranceHz: num
 };
 
 const crewTables = object({

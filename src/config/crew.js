@@ -299,15 +299,20 @@ export const GUILD_YARD_HUB_RANK_WEIGHTS = Object.freeze([['ADEPT', 400], ['MAST
 // and `betrayalPenalty` (LOYALIST: the morale a paid utilized mission restores instead of
 // MORALE_GAIN_UTILIZED_PAID, the seniority XP multiplier and the share added to the reputation gain
 // when the mission is for the home faction, and the morale lost when it is against it),
-// `lateMoralePenalty` (PERFECTIONIST: lost when a mission misses the speed bonus), `abandonPenalty`
-// (PERFECTIONIST: lost on any abandoned mission) and `homeAbandonPenalty` (LOYALIST: lost when the abandoned
-// mission was for its home faction), `covertAcceptPenalty`
+// `abandonPenalty` (PERFECTIONIST: lost on any abandoned mission) and `homeAbandonPenalty` (LOYALIST: lost when
+// the abandoned mission was for its home faction), `covertAcceptPenalty`
 // (BY_THE_BOOK: lost on accepting a covert contract) and, for HOME_BOUND, the shore-leave terms in and
 // out of its home faction's space: `homeStationGain`, `homeOutpostGain`, `homeRestedCap`,
 // `awayStationGain`, `awayOutpostGain` and `awayFatigueMult` (on the flight time that tires it). `luck` is the
 // points the quirk moves its member's luck by on a planetary expedition: the engine applies
-// it from the quirk id, so these four values are the ones it must use. The rest
-// (retirement) acts in a later phase; the customs terms are folded in by src/config/customs.js.
+// it from the quirk id, so these four values are the ones it must use. The terms below act while a working
+// member holds the quirk, once however many hold it (workingQuirks): `missionPayoutMult` (CHARMING, every completed
+// mission), `vipPassagePayoutMult` (SPARTAN, a diplomat escort) and `covertGammaPayoutMult` (SYNDICATE_TIES, a
+// covert or gamma mission) multiply the gross mission reward (crewMissionPayoutMult); `overtReputationBonus` (DISCREET,
+// BY_THE_BOOK) is added to the reputation gain of a mission that is not covert (crewOvertReputationBonus);
+// `covertExposureMult` (DISCREET), `citadelInspectionMult` (BY_THE_BOOK, SYNDICATE_TIES) and
+// `inspiredTuningToleranceHz` (PERFECTIONIST, while Inspired) change ship attributes (crewQuirkShipEffects). The rest
+// (retirement) acts in a later phase; the flat customs terms are folded in by src/config/customs.js.
 const quirk = (id, key, name, category, weight, summary, effects = {}) =>
   Object.freeze({ id, key, name, category, weight, summary, ...effects });
 
@@ -343,13 +348,13 @@ export const QUIRKS = Object.freeze(Object.fromEntries([
     { wageBp: -100, signingMult: 0.7 }),
   quirk('Q13', 'CHARMING', 'Charming', 'CORE', 55,
     '+6% client mission payouts and -8% customs inspection chance; +1.5% wage share; +3 luck on expeditions',
-    { wageBp: 150, luck: 3 }),
+    { wageBp: 150, luck: 3, missionPayoutMult: 1.06 }),
   quirk('Q14', 'SPARTAN', 'Spartan', 'CORE', 45,
     '+50% shore-leave endurance and +10 morale at outposts; +0.5% wage share and -10% passage payouts with VIPs aboard',
-    { wageBp: 50, enduranceMult: 1.5, outpostGain: 10 }),
+    { wageBp: 50, enduranceMult: 1.5, outpostGain: 10, vipPassagePayoutMult: 0.9 }),
   quirk('Q15', 'PERFECTIONIST', 'Perfectionist', 'CORE', 40,
     '+12% class modifiers and +10 Hz tuning tolerance when Inspired, which takes 88 morale; -8 morale on a failed or abandoned mission',
-    { stat: [{ delta: 0.12, minMorale: 88 }], inspiredAt: 88, lateMoralePenalty: PERFECTIONIST_FAIL_PENALTY, abandonPenalty: PERFECTIONIST_FAIL_PENALTY }),
+    { stat: [{ delta: 0.12, minMorale: 88 }], inspiredAt: 88, inspiredTuningToleranceHz: 10, abandonPenalty: PERFECTIONIST_FAIL_PENALTY }),
   quirk('Q16', 'LOYALIST', 'Faction Loyalist', 'FACTION', 60,
     'For its home faction: +6 morale, +40% seniority XP, +10% class modifiers and +10% reputation gain; against it: -12 morale, capabilities off and double leak risk',
     { homeMoraleGain: 6, homeXpMult: 1.4, homeReputationBonus: 0.1, betrayalPenalty: LOYALIST_BETRAYAL_PENALTY,
@@ -358,12 +363,14 @@ export const QUIRKS = Object.freeze(Object.fromEntries([
     'In home-faction space shore leave restores +25 at stations and +12 at outposts, and rested morale reaches 86; elsewhere +8 and +2, with fatigue 20% faster',
     { homeStationGain: 25, homeOutpostGain: 12, homeRestedCap: 86, awayStationGain: 8, awayOutpostGain: 2, awayFatigueMult: 1.2 }),
   quirk('Q18', 'DISCREET', 'Discreet', 'FACTION', 50,
-    '-12% covert exposure, -10% customs catch chance and no intel leaks; +1.0% wage share and -15% overt reputation gain', { wageBp: 100 }),
+    '-12% covert exposure, -10% customs catch chance and no intel leaks; +1.0% wage share and -15% overt reputation gain',
+    { wageBp: 100, covertExposureMult: 0.88, overtReputationBonus: -0.15 }),
   quirk('Q19', 'BY_THE_BOOK', 'By-the-Book', 'FACTION', 50,
     '-15% customs inspection chance at high-security docks and +10% overt reputation gain; -0.5% wage share; refuses to conceal contraband and loses 8 morale on covert contracts',
-    { wageBp: -50, covertAcceptPenalty: BY_THE_BOOK_COVERT_PENALTY }),
+    { wageBp: -50, covertAcceptPenalty: BY_THE_BOOK_COVERT_PENALTY, citadelInspectionMult: 0.85, overtReputationBonus: 0.1 }),
   quirk('Q20', 'SYNDICATE_TIES', 'Underworld Ties', 'FACTION', 45,
-    '+12% covert and gamma payouts and -15% customs catch chance; +12% inspection chance at high-security alpha and beta docks and +1.0% wage share', { wageBp: 100 })
+    '+12% covert and gamma payouts and -15% customs catch chance; +12% inspection chance at high-security alpha and beta docks and +1.0% wage share',
+    { wageBp: 100, covertGammaPayoutMult: 1.12, citadelInspectionMult: 1.12 })
 ].map((q) => [q.id, q])));
 export const QUIRK_IDS = Object.freeze(Object.keys(QUIRKS));
 
@@ -527,6 +534,36 @@ export function crewShipEffects(crew = []) {
         ? [effect.attr, { add: round6(effect.add[rankIndex(member.rank)] * scale) }]
         : [effect.attr, { mult: round6(1 + effect.pct[rankIndex(member.rank)] * scale) }]);
   });
+}
+
+/** The quirks the working members of `crew` (morale above 0, not held by customs) hold, each once. */
+export const workingQuirks = (crew = []) =>
+  [...new Set(crew.filter((member) => member.morale > 0 && !member.detained).map((member) => QUIRKS[member.quirkId]).filter(Boolean))];
+
+/**
+ * What the quirks of the working `crew` multiply a completed mission's gross reward by. `sponsorFactionId` is the
+ * faction the mission is for, and `vip` whether its passengers are VIPs (a diplomat escort).
+ */
+export const crewMissionPayoutMult = (crew, { covert, sponsorFactionId, vip }) =>
+  workingQuirks(crew).reduce((product, q) => product
+    * (q.missionPayoutMult ?? 1)
+    * (vip ? q.vipPassagePayoutMult ?? 1 : 1)
+    * (covert || sponsorFactionId === 'gamma' ? q.covertGammaPayoutMult ?? 1 : 1), 1);
+
+/** The share the quirks of the working `crew` add to the reputation gain of a mission that is not covert. */
+export const crewOvertReputationBonus = (crew) => workingQuirks(crew).reduce((sum, q) => sum + (q.overtReputationBonus ?? 0), 0);
+
+/** The ship attribute effects of the quirks of the working `crew`, as crewShipEffects returns a class's. */
+export function crewQuirkShipEffects(crew = []) {
+  const inspired = crew.filter((member) => effectiveMorale(member) >= (QUIRKS[member.quirkId]?.inspiredAt ?? INSPIRED_MORALE_THRESHOLD));
+  return [
+    ...workingQuirks(inspired).flatMap((q) => (q.inspiredTuningToleranceHz
+      ? [['tuning_tolerance_hz', { add: q.inspiredTuningToleranceHz }]] : [])),
+    ...workingQuirks(crew).flatMap((q) => [
+      ...(q.covertExposureMult ? [['covert_exposure_mult', { mult: q.covertExposureMult }]] : []),
+      ...(q.citadelInspectionMult ? [['citadel_inspection_mult', { mult: q.citadelInspectionMult }]] : [])
+    ])
+  ];
 }
 
 // A crew member promoted to Captain keeps its class: the ship effects of its class at its rank, scaled

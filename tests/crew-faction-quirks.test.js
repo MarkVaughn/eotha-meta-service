@@ -22,7 +22,7 @@ const member = (overrides = {}) => ({
 });
 const mission = (overrides = {}) => ({
   kind: SETTLEMENT.MISSION, type: 'MISSION_TYPE_PASSAGE', distanceHexes: 2, requiredBerths: 2, covert: false,
-  sponsorFactionId: 'alpha', opposedFactionId: '', speedBonus: true, ...overrides
+  sponsorFactionId: 'alpha', opposedFactionId: '', ...overrides
 });
 const ctx = { weaponsTier: 1, subsystemUse: 0.5, activeCrew: 1 };
 const settle = (m, settlement, opts = {}) => settleUtilization(m, settlement, ctx, { deferred: false, traits: [], ...opts });
@@ -112,26 +112,11 @@ describe('LOYALIST (pure)', () => {
 });
 
 describe('PERFECTIONIST and BY_THE_BOOK (pure)', () => {
-  test('a mission that missed the speed bonus costs a Perfectionist 8, whether or not it was used', () => {
+  test('a completed mission costs a Perfectionist no morale', () => {
     const perfectionist = member({ quirkId: PERFECTIONIST });
-    assert.equal(settle(perfectionist, mission({ speedBonus: true })).morale, 79);
-    const missed = settle(perfectionist, mission({ speedBonus: false }));
-    assert.equal(missed.morale, 71);
-    assert.deepEqual(missed.quirkEffects, [{ quirk: 'PERFECTIONIST', effect: 'SPEED_BONUS_MISSED', moraleLoss: 8 }]);
-    assert.equal(settle(member({ ...perfectionist, crewClass: 'CHEF' }), mission({ speedBonus: false, requiredBerths: 0 })).morale, 75 - 8);
-    assert.equal(settle(member(), mission({ speedBonus: false })).morale, 79);
-  });
-
-  test('only a mission claim can miss the bonus: other settlements and unsettled offers cost nothing', () => {
-    const perfectionist = member({ quirkId: PERFECTIONIST, crewClass: 'ENGINEER' });
-    assert.equal(settle(perfectionist, { kind: SETTLEMENT.CARGO_SALE }).morale, 79);
-    assert.equal(settle(perfectionist, mission({ type: 'MISSION_TYPE_GATHER', speedBonus: undefined })).morale, 79);
-  });
-
-  test('the speed bonus is earned only by a claim paid above the offer', () => {
-    const offer = { type: 'MISSION_TYPE_PASSAGE', reward_credits: 2500 };
-    assert.equal(missionSettlement(offer, { speedBonus: true }).speedBonus, true);
-    assert.equal(missionSettlement(offer).speedBonus, undefined);
+    const done = settle(perfectionist, mission());
+    assert.equal(done.morale, 79);
+    assert.equal(done.quirkEffects, undefined);
   });
 
   test('only By-the-Book members lose morale on a covert contract', () => {
@@ -326,38 +311,16 @@ describe('LOYALIST on a settled mission', () => {
 });
 
 describe('PERFECTIONIST on a settled mission', () => {
-  const run = async (rewardCredits) => {
-    const pilot = await newPilot('Perfect');
-    const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: PERFECTIONIST });
-    const { active } = await hold(pilot, research(pilot, { reward_credits: 2000 }));
-    await setMorale(crew, 75);
-    const res = await complete(pilot, active, rewardCredits === undefined ? {} : { rewardCredits });
-    assert.equal(res.statusCode, 200, res.body);
-    return { body: json(res), morale: (await row(crew.id)).morale, crew };
-  };
-
-  test('a speed bonus keeps the +4', async () => {
-    assert.equal((await run(2400)).morale, 79);
-  });
-
-  test('paid the offered reward, the bonus window was missed: +4 and -8', async () => {
-    const { body, morale, crew } = await run();
-    assert.equal(morale, 71);
-    assert.deepEqual(body.crew_morale.find((e) => e.crewId === crew.id).quirkEffects,
-      [{ quirk: 'PERFECTIONIST', effect: 'SPEED_BONUS_MISSED', moraleLoss: 8 }]);
-  });
-
-  test('a late completion paid less than the offer also missed it', async () => {
-    assert.equal((await run(1500)).morale, 71);
-  });
-
-  test('another quirk takes no penalty for the same claim', async () => {
-    const pilot = await newPilot('Calm');
-    const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: NEUTRAL });
-    const { active } = await hold(pilot, research(pilot));
-    await setMorale(crew, 75);
-    assert.equal((await complete(pilot, active)).statusCode, 200);
-    assert.equal((await row(crew.id)).morale, 79);
+  test('completing with or without the speed bonus, or late, costs no morale', async () => {
+    for (const rewardCredits of [2400, 2000, 1500]) {
+      const pilot = await newPilot('Perfect');
+      const crew = await addCrew(pilot, { crewClass: 'PILOT', quirkId: PERFECTIONIST });
+      const { active } = await hold(pilot, research(pilot, { reward_credits: 2000 }));
+      await setMorale(crew, 75);
+      const res = await complete(pilot, active, { rewardCredits });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal((await row(crew.id)).morale, 79, String(rewardCredits));
+    }
   });
 });
 

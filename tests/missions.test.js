@@ -751,36 +751,10 @@ describe('engine-signed missions', () => {
       assert.equal(await activeMission(pilot), null);
     });
 
-    test('a Perfectionist does not count an escort ambush bonus as a missed or earned speed bonus', async () => {
-      const pilot = await armedPilot();
-      const perfectionist = await addCrew(pilot, { crewClass: 'PILOT', quirkId: 'Q15' });
-      const offer = escort(pilot);
-      const active = await acceptOk(pilot, offer);
-      await app.prisma.crewMember.update({ where: { id: perfectionist.id }, data: { morale: 70 } });
-      const res = await complete(pilot, signedClaim(pilot, active, paid(3750)));
-      assert.equal(res.statusCode, 200, res.body);
-      // As for an escort paid at its offer (see the next test): the utilized Pilot's usual gain, nothing else.
-      assert.equal((await app.prisma.crewMember.findUnique({ where: { id: perfectionist.id } })).morale, 74);
-    });
-
     test('a survivor passage still pays at most its offer', () => {
       assert.equal(maxRewardCredits({ type: 'MISSION_TYPE_RESCUE_PASSAGE', reward_credits: 3000 }), 3000);
       assert.equal(maxRewardCredits({ type: 'MISSION_TYPE_CONVOY_ESCORT', reward_credits: 3000 }), 3750);
       assert.equal(maxRewardCredits({ type: 'MISSION_TYPE_PASSAGE', reward_credits: 3000 }), 3750);
-    });
-
-    test('a Perfectionist minds a late escort only', async () => {
-      for (const [reward, morale] of [[3000, 74], [2000, 66]]) {
-        const pilot = await armedPilot();
-        // Q15 is the Perfectionist; a Pilot is utilized by any mission of a hex or more.
-        const perfectionist = await addCrew(pilot, { crewClass: 'PILOT', quirkId: 'Q15' });
-        const offer = escort(pilot);
-        const active = await acceptOk(pilot, offer);
-        await app.prisma.crewMember.update({ where: { id: perfectionist.id }, data: { morale: 70 } });
-        const res = await complete(pilot, signedClaim(pilot, active, paid(reward)));
-        assert.equal(res.statusCode, 200, res.body);
-        assert.equal((await app.prisma.crewMember.findUnique({ where: { id: perfectionist.id } })).morale, morale, String(reward));
-      }
     });
 
     const ARMED_SHIP_REQUIRED = { error: 'Escort missions need an armed ship.', code: 'armed_ship_required' };
@@ -1391,12 +1365,12 @@ describe('engine-signed missions', () => {
       const res = await complete(pilot, claim);
       assert.equal(res.statusCode, 200, res.body);
       const body = json(res);
-      // 5.0% and 9.5% of 1000, rounded down.
-      assert.deepEqual([body.grossCredits, body.crewShareCredits, body.netCredits], [1000, 145, 855]);
-      assert.deepEqual(body.crewPayouts.map((p) => [p.crewId, p.shareCredits]), [[chef.id, 50], [doctor.id, 95]]);
-      assert.equal(body.payout, 1000);
-      assert.equal(body.credits, 855);
-      assert.equal(await credits(pilot), 855);
+      // CHARMING raises the 1000 by 6%, then 5.0% and 9.5% of 1060, rounded down.
+      assert.deepEqual([body.grossCredits, body.crewShareCredits, body.netCredits], [1060, 153, 907]);
+      assert.deepEqual(body.crewPayouts.map((p) => [p.crewId, p.shareCredits]), [[chef.id, 53], [doctor.id, 100]]);
+      assert.equal(body.payout, 1060);
+      assert.equal(body.credits, 907);
+      assert.equal(await credits(pilot), 907);
     });
 
     test('a crew share rounds down, so a tiny payout can leave the pilot everything', async () => {
