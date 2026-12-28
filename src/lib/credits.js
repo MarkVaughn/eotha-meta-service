@@ -23,7 +23,8 @@ export const CREDIT_REASONS = Object.freeze({
   EXPEDITION: 'EXPEDITION', // claim nonce
   MISSION: 'MISSION', // mission id
   MISSION_BRIBED: 'MISSION_BRIBED', // mission id: the payout of a completion that paid a customs bribe
-  // The bribe claim's nonce, or the mission id when a completion claim charged what no bribe claim had.
+  // The bribe claim's nonce (also for the rest of it a completion takes from the mission's pay), or the mission id when
+  // a completion claim charged what no bribe claim had.
   CUSTOMS_BRIBE: 'CUSTOMS_BRIBE',
   COMBAT_PAY: 'COMBAT_PAY', // combat id
   COMBAT_TOW_FEE: 'COMBAT_TOW_FEE', // combat id

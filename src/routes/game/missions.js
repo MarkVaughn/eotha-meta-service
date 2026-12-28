@@ -32,7 +32,7 @@ import { awardCaptainXp, captainTraits } from '../../lib/captain.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { activeLockouts, stationLockoutRefusal } from '../../lib/customs.js';
 import { activeGuildBans } from '../../lib/guild-ban.js';
-import { completionBribeCharge } from '../../lib/customs-bribe.js';
+import { collectBribeShortfall, completionBribeCharge } from '../../lib/customs-bribe.js';
 import { customsSeizureSchema, verifyCustomsSeizure } from '../../lib/customs-seizure.js';
 import {
   activeCrewOf, clandestineBonusCredits, deductCrewRevenueShare, missionSettlement, payrollCrewOf, recordCovertAcceptance,
@@ -772,7 +772,8 @@ export default async function missionsRoutes(fastify) {
   // Captain and crew earn full XP. The ledger row records the bribe. From eotha-contracts 1.57.0 the engine also
   // delivers each bribe itself (src/lib/customs-bribe.js), so the claim charges only what it signs above the mission's
   // bribe claims already settled: nothing once they cover it. UNAFFORDABLE_BRIBE (mission left active, nothing changed)
-  // if the pilot could not pay that from the balance after the payout.
+  // if the pilot could not pay that from the balance after the payout. Whatever the completion claim signs, the unpaid rest
+  // of the mission's settled bribe claims comes out of what the mission leaves the pilot (collectBribeShortfall).
   //
   // Returns `{ credits, payout, reputationChange, standings, factions, ship, passengersAboard, captain, clandestineBonusCredits }` (`payout` the crew's split of the reward, see deductCrewRevenueShare; plus the stored `lots` for a gather claim), null
   // if the mission was already settled, `{ refusal }` (a cargo 409; nothing changed) if a gather
@@ -830,6 +831,7 @@ export default async function missionsRoutes(fastify) {
         // Guarded increment; throwing rolls back the mission delete and payout record.
         const payroll = await payrollCrewOf(tx, playerId, ship);
         const payout = deductCrewRevenueShare(payroll, ship.traits, rewardCredits, { deferred });
+        const { credits: creditsBefore } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
         const credited = await changeCredits(tx, playerId, payout.netCredits, {
           reason: bribe > 0 ? CREDIT_REASONS.MISSION_BRIBED : CREDIT_REASONS.MISSION, referenceId: missionId,
           where: { credits: { lte: MAX_REWARD_CREDITS - payout.netCredits } }
@@ -840,6 +842,12 @@ export default async function missionsRoutes(fastify) {
         if (bribeCharge > 0 && await changeCredits(tx, playerId, -bribeCharge, {
           reason: CREDIT_REASONS.CUSTOMS_BRIBE, referenceId: missionId
         }) === null) throw UNAFFORDABLE_BRIBE;
+        // The rest of the mission's delivered bribes comes out of what is left of its pay, never out of the balance the
+        // pilot had before (which a fine garnished from the payout or the charge above may already have left nothing of).
+        const { credits: creditsPaid } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
+        const bribeShortfall = await collectBribeShortfall(
+          tx, playerId, missionId, Math.min(payout.netCredits, creditsPaid - creditsBefore)
+        );
         // The signed reputation, negative for a late enough completion, goes to the sponsor: a gain
         // for the faction whose colors the pilot flies is multiplied (withColorsBonus), and the active
         // Diplomat raises any gain and softens the harm to the rival.
@@ -904,7 +912,7 @@ export default async function missionsRoutes(fastify) {
         const balance = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
         return {
           credits: balance.credits, payout, reputationChange, standings, factions, ship: dock.ship,
-          passengersAboard, captain, clandestineBonusCredits: clandestineBonus, bribePaidCredits: bribe, bribeChargedCredits: bribeCharge, crewMorale: settledCrew.effects, ...(dock.docking && { docking: dock.docking }), ...(lots && { lots })
+          passengersAboard, captain, clandestineBonusCredits: clandestineBonus, bribePaidCredits: bribe, bribeChargedCredits: bribeCharge, bribeShortfallCredits: bribeShortfall, crewMorale: settledCrew.effects, ...(dock.docking && { docking: dock.docking }), ...(lots && { lots })
         };
       }, SETTLEMENT_TRANSACTION);
     } catch (err) {
@@ -1012,6 +1020,8 @@ export default async function missionsRoutes(fastify) {
       ...(settled.clandestineBonusCredits > 0 && { clandestineBonusCredits: settled.clandestineBonusCredits }),
       // `bribe_paid_credits` is what the claim signs; `bribe_charged_credits` what this settlement took of it.
       ...(settled.bribePaidCredits > 0 && { bribe_paid_credits: settled.bribePaidCredits, bribe_charged_credits: settled.bribeChargedCredits }),
+      // Taken from this mission's pay for the bribes the engine delivered that the balance could not cover then.
+      ...(settled.bribeShortfallCredits > 0 && { bribe_shortfall_credits: settled.bribeShortfallCredits }),
       reputation_change: settled.reputationChange,
       standings: settled.standings,
       ...settled.captain,

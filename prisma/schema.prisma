@@ -752,7 +752,8 @@ model PatrolFineLedger {
 // A paid customs bribe, as the engine delivered it itself (eotha-contracts 1.57.0 CustomsBribeClaim, a PenaltyDelivery of
 // PENALTY_KIND_CUSTOMS_BRIBE; src/lib/customs-bribe.js). Settled once per nonce. `chargedCredits` is what the claim
 // charges of its signed amount once the mission's other bribe claims and its completion claim are counted, and
-// `takenCredits` what the balance covered of that; the shortfall is not owed.
+// `takenCredits` what was taken of that: from the balance when the claim was settled, then from the pay of its mission's
+// completion. The rest is not owed.
 model CustomsBribeLedger {
   id                   String   @id @default(uuid()) @db.Uuid
   pilotId              String   @db.Uuid

@@ -397,7 +397,8 @@ describe('customs bribe claims', () => {
       assert.equal(await credits(pilot), 0);
       const body = json(await complete(pilot, claimFor(pilot, active, { bribePaidCredits: 400 })));
       assert.equal(body.bribe_charged_credits, 0);
-      assert.equal(await credits(pilot), 2500);
+      assert.equal(body.bribe_shortfall_credits, 300);
+      assert.equal(await credits(pilot), 2500 - 300);
     });
 
     test('a completion claim refused for its bribe records nothing, so the bribe claim is charged in full', async () => {
@@ -414,6 +415,7 @@ describe('customs bribe claims', () => {
       const response = await complete(pilot, claimFor(pilot, active, { bribePaidCredits: 2501 }));
       assert.equal(response.statusCode, 200, response.body);
       assert.equal(json(response).bribe_charged_credits, 0);
+      assert.equal(json(response).bribe_shortfall_credits, undefined);
       assert.equal(await credits(pilot), 499 + 2500);
     });
 
@@ -430,5 +432,92 @@ describe('customs bribe claims', () => {
       assert.equal(await credits(pilot), 1000 - 100 + 2500 - 400);
       assert.equal(await credits(other), 600);
     });
+  });
+});
+
+// What a delivered bribe charged and the balance did not cover comes out of its mission's pay. The mission pays 2500.
+describe('the unpaid rest comes out of the mission reward', () => {
+  const takenOf = async (pilot) => (await ledgerOf(pilot)).map((row) => row.takenCredits);
+  const nonceOf = (delivery) => Buffer.from(delivery.customsBribe.nonce).toString('hex');
+  // The pilot with a held mission and `balance` credits, after the engine delivered a bribe of `amount` for it.
+  async function bribed(balance, amount) {
+    const pilot = await newPilot();
+    const active = await take(pilot);
+    await setCredits(pilot, balance);
+    const delivery = bribeFor(pilot, active, amount);
+    await applied(delivery);
+    return { pilot, active, delivery };
+  }
+
+  test('an empty wallet: the whole bribe comes out of the reward, once, and the ledgers add up', async () => {
+    const { pilot, active, delivery } = await bribed(0, 400);
+    const claim = claimFor(pilot, active, { bribePaidCredits: 400 });
+    const body = json(await complete(pilot, claim));
+    assert.equal(body.bribe_charged_credits, 0);
+    assert.equal(body.bribe_shortfall_credits, 400);
+    assert.equal(body.netCredits, 2500);
+    assert.equal(body.credits, 2100);
+    assert.deepEqual(await takenOf(pilot), [400]);
+    assert.deepEqual(await creditRows(pilot, 'CUSTOMS_BRIBE'), [[-400, nonceOf(delivery)]]);
+    assert.deepEqual(await creditRows(pilot, 'MISSION_BRIBED'), [[2500, active.mission_id]]);
+
+    // Replays of the completion and of the bribe claim take nothing more.
+    assert.equal((await complete(pilot, claim)).statusCode, 404);
+    assert.equal((await deliver(delivery)).status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal(await credits(pilot), 2100);
+    assert.deepEqual(await takenOf(pilot), [400]);
+  });
+
+  test('a bribe the wallet partly covered: only the rest comes out of the reward', async () => {
+    const { pilot, active } = await bribed(150, 400);
+    // A completion claim that signs no bribe settles the rest all the same.
+    const body = json(await complete(pilot, claimFor(pilot, active)));
+    assert.equal(body.bribe_shortfall_credits, 250);
+    assert.equal(body.credits, 2250);
+    assert.deepEqual(await takenOf(pilot), [400]);
+  });
+
+  test('a reward smaller than the rest: it takes the reward only, never the balance the pilot had', async () => {
+    const { pilot, active } = await bribed(0, 4000);
+    await setCredits(pilot, 50);
+    const body = json(await complete(pilot, claimFor(pilot, active, { bribePaidCredits: 4000 })));
+    assert.equal(body.bribe_shortfall_credits, 2500);
+    assert.equal(body.credits, 50);
+    assert.deepEqual(await takenOf(pilot), [2500]);
+  });
+
+  test('several bribes over one mission are drawn down oldest first', async () => {
+    const { pilot, active } = await bribed(0, 1500);
+    await applied(bribeFor(pilot, active, 1500));
+    const body = json(await complete(pilot, claimFor(pilot, active, { bribePaidCredits: 3000 })));
+    assert.equal(body.bribe_shortfall_credits, 2500);
+    assert.equal(body.credits, 0);
+    assert.deepEqual(await takenOf(pilot), [1500, 1000]);
+  });
+
+  test('a bribe claim delivered after the completion is charged from the balance', async () => {
+    const pilot = await newPilot();
+    const active = await take(pilot);
+    await setCredits(pilot, 0);
+    const claim = claimFor(pilot, active);
+    const body = json(await complete(pilot, claim));
+    assert.equal(body.bribe_shortfall_credits, undefined);
+    const delivery = bribeFor(pilot, active, 3000);
+    await applied(delivery);
+    assert.equal(await credits(pilot), 0);
+    assert.equal((await deliver(delivery)).status, PenaltyAckStatus.PENALTY_ACK_STATUS_DUPLICATE);
+    assert.equal((await complete(pilot, claim)).statusCode, 404);
+    assert.deepEqual(await takenOf(pilot), [2500]);
+  });
+
+  test('a bribe that names no mission is not taken from any reward', async () => {
+    const pilot = await newPilot();
+    const active = await take(pilot);
+    await setCredits(pilot, 0);
+    await applied(customsBribe(pilot, { missionId: '', amountCredits: '400' }));
+    const body = json(await complete(pilot, claimFor(pilot, active)));
+    assert.equal(body.bribe_shortfall_credits, undefined);
+    assert.equal(body.credits, 2500);
+    assert.deepEqual(await takenOf(pilot), [0]);
   });
 });

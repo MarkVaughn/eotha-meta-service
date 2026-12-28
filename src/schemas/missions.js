@@ -238,6 +238,10 @@ export const completeResponses = {
     clandestineBonusCredits: integer,
     bribe_paid_credits: integer,
     bribe_charged_credits: integer,
+    bribe_shortfall_credits: {
+      ...integer,
+      description: 'Taken from this mission\'s pay for the customs bribes delivered before it that the balance did not cover. Absent when nothing was taken.'
+    },
     reputation_change: integer,
     standings,
     ...captainAwardFields,

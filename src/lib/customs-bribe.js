@@ -132,11 +132,35 @@ export async function completionBribeCharge(tx, playerId, missionId, bribePaidCr
 }
 
 /**
+ * Inside the transaction that completes `missionId` and holds the pilot's lock: takes the unpaid rest of the mission's
+ * settled bribe claims (what each charged and the balance did not cover) out of `available`, what the pilot got for
+ * the mission, oldest claim first. Each part taken is a CUSTOMS_BRIBE credit row under that claim's nonce and is added
+ * to its `takenCredits`. What `available` cannot cover is not owed. Returns the credits taken.
+ */
+export async function collectBribeShortfall(tx, playerId, missionId, available) {
+  if (!(available > 0)) return 0;
+  const claims = await tx.customsBribeLedger.findMany({
+    where: { pilotId: playerId, missionId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+  });
+  let collected = 0;
+  for (const { id, nonce, chargedCredits, takenCredits } of claims) {
+    const rest = chargedCredits - BigInt(takenCredits);
+    const wanted = Math.min(Number(rest), available - collected);
+    if (wanted <= 0) continue;
+    const taken = await takeCredits(tx, playerId, wanted, { reason: CREDIT_REASONS.CUSTOMS_BRIBE, referenceId: nonce });
+    if (taken > 0) await tx.customsBribeLedger.update({ where: { id }, data: { takenCredits: { increment: taken } } });
+    collected += taken;
+  }
+  return collected;
+}
+
+/**
  * Settles an engine-delivered CustomsBribeClaim (already verified, `claim` as claimFromProto returns it) for `playerId`
  * in one transaction under the pilot's lock. A claim whose nonce was already settled writes nothing and is answered as
  * replayed with the first settlement. Otherwise it takes what the claim charges (bribeClaimCharge; the whole amount for
  * a claim that names no mission) from the balance, down to zero and never below: the inspection is already cleared, so
- * a pilot who cannot pay is never refused, and the shortfall is not kept as a debt. It records the claim in
+ * a pilot who cannot pay is never refused. The shortfall is not kept as a debt: only the completion of the claim's
+ * mission, if still to come, takes it from that mission's pay (collectBribeShortfall). It records the claim in
  * CustomsBribeLedger and raises the pilot's authority revision.
  *
  * Returns `{ failure }` for a pilot that does not exist, or `{ replayed, ledger, authorityRevision, projection }`.
