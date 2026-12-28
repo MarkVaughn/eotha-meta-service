@@ -118,7 +118,6 @@ model Captain {
   playerId           String   @unique @db.Uuid
   player             Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
   name               String
-  gender             String?  // of a captain promoted from the crew, kept from the member; not sent to clients
   level              Int      @default(1)
   xp                 Int      @default(0)
   unlockedTraits     Json     @default("[]")
@@ -146,7 +145,6 @@ model RetiredCaptain {
   playerId                 String   @db.Uuid
   player                   Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
   name                     String
-  gender                   String?  // the retired captain's (Captain.gender); not sent to clients
   originType               String   @default("STARTER")
   promotedFromCrewId       String?  @db.Uuid
   innateClass              String?

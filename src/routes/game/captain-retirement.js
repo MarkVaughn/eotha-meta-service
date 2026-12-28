@@ -302,7 +302,6 @@ export default async function captainRetirementRoutes(fastify) {
         where: { id: captain.id },
         data: {
           name: successor?.name ?? successorName ?? ACADEMY_RECRUIT_NAME,
-          gender: successor?.gender ?? null,
           level: 1,
           xp: 0,
           unlockedTraits: [],

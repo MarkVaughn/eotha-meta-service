@@ -6,7 +6,6 @@ import {
 } from '../src/config/crew-names.js';
 import { CREW_BOARD_OFFER_COUNT } from '../src/config/crew.js';
 import { generateCandidate, generateCrewBoard, placeCrewBoard, stationRoomIds } from '../src/lib/crew-generator.js';
-import { retiredCaptainData } from '../src/lib/retirement.js';
 
 const BOARD_NOW = pinCrewBoard();
 
@@ -172,12 +171,5 @@ describe('gender on the board and the roster', () => {
     const res = await call(pilot, 'POST', '/game/captain/rest', { dockedReceipt: dockedReceipt(pilot) });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(json(res).crew[0].gender, 'nonbinary');
-  });
-
-  test('a retired captain keeps the gender of the captain', () => {
-    const data = retiredCaptainData({ name: 'Björn Vance', gender: 'male', unlockedTraits: [] }, {
-      tier: 'EARLY_DISCHARGE', level: 1, factions: {}, dock: {}
-    });
-    assert.equal(data.gender, 'male');
   });
 });

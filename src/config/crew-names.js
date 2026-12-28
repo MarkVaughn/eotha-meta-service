@@ -60,10 +60,10 @@ export const MALE_FIRST_NAMES = Object.freeze([
   'Teodor', 'Thane', 'Thiago', 'Tomasz', 'Torben', 'Ulric', 'Yuri', 'Yusuf', 'Yuto', 'Zaid', 'Zane'
 ]);
 export const NEUTRAL_FIRST_NAMES = Object.freeze([
-  'Aarya', 'Abiola', 'Adama', 'Ade', 'Akira', 'Alex', 'Ali', 'Alix', 'Amani', 'Andi', 'Arden', 'Ari', 'Ariel', 'Avery',
+  'Aarya', 'Abiola', 'Adama', 'Ade', 'Akira', 'Alex', 'Casey', 'Alix', 'Amani', 'Andi', 'Arden', 'Ari', 'Ariel', 'Avery',
   'Bilge', 'Bo', 'Bowie', 'Caelan', 'Camille', 'Chiaki', 'Claude', 'Damilola', 'Dani', 'Deniz', 'Dwi', 'Eka', 'Eyram',
   'Hibiki', 'Hikari', 'Janne', 'Joss', 'Kaelen', 'Kaoru', 'Kim', 'Kiran', 'Linden', 'Lou', 'Luca', 'Lumi', 'Mika',
-  'Milan', 'Morgan', 'Mthunzi', 'Nico', 'Nikita', 'Nikola', 'Noa', 'Noor', 'Nova', 'Quinn', 'Remy', 'Ren', 'River',
+  'Jules', 'Morgan', 'Mthunzi', 'Nico', 'Nikita', 'Emery', 'Noa', 'Noor', 'Nova', 'Quinn', 'Remy', 'Ren', 'River',
   'Robin', 'Rook', 'Rowan', 'Sage', 'Sora', 'Umut', 'Vesper'
 ]);
 export const LAST_NAMES = Object.freeze([
