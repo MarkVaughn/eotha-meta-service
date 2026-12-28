@@ -18,8 +18,8 @@ import {
   QUALITY_GRADES,
   STANDING_BANDS,
   STANDING_DISCOUNT,
-  STANDING_GATED_HULL_MIN_STANDING,
-  STANDING_GATED_HULL_TIER,
+  STANDING_GATED_MIN_STANDING,
+  STANDING_GATED_TIER,
   blackMarketMultiplier,
   normalizeQuality,
   qualityRank,
@@ -55,7 +55,7 @@ const loadoutSchema = {
 const upgradeSchema = {
   tags: ['ship'],
   summary: 'Fit or upgrade a component',
-  description: 'Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs sells a Tier 5 HULL only to a pilot with standing 150 or better with that faction (403 hull_standing_too_low).',
+  description: 'Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs sells a Tier 5 component, a change of grade at Tier 5 included, only to a pilot with standing 150 or better with that faction (403 hull_standing_too_low for the HULL, part_standing_too_low for any other).',
   security: SECURITY,
   response: upgradeResponses,
   body: {
@@ -289,15 +289,16 @@ export default async function shipRoutes(fastify, opts) {
         return fail(400, `${componentType} is already at tier ${fromTier}${fitted ? ` (${fromQuality})` : ''}.`);
       }
 
-      // A faction's dock asks for standing to raise a hull to the gated tier. A hull already there is not being bought
-      // again, so its regrade passes.
-      if (componentType === 'HULL' && stationFactionId && fromTier < STANDING_GATED_HULL_TIER && targetTier >= STANDING_GATED_HULL_TIER
-        && standing < STANDING_GATED_HULL_MIN_STANDING) {
-        return fail(403, `A Tier ${STANDING_GATED_HULL_TIER} hull needs a standing of ${STANDING_GATED_HULL_MIN_STANDING} with this station's faction (yours is ${standing}).`, {
-          code: 'hull_standing_too_low',
+      // A faction's dock asks for standing for any purchase that ends at the gated tier, a change of grade there included.
+      if (stationFactionId && targetTier >= STANDING_GATED_TIER && standing < STANDING_GATED_MIN_STANDING) {
+        const isHull = componentType === 'HULL';
+        const named = isHull ? 'hull' : `${componentType} part`;
+        return fail(403, `A Tier ${STANDING_GATED_TIER} ${named} needs a standing of ${STANDING_GATED_MIN_STANDING} with this station's faction (yours is ${standing}).`, {
+          code: isHull ? 'hull_standing_too_low' : 'part_standing_too_low',
           factionId: stationFactionId,
-          requiredStanding: STANDING_GATED_HULL_MIN_STANDING,
-          standing
+          requiredStanding: STANDING_GATED_MIN_STANDING,
+          standing,
+          ...(!isHull && { componentType })
         });
       }
 

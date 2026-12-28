@@ -65,6 +65,7 @@ describe('GET /game/catalog', () => {
     assert.deepEqual(ship.tierTable, TIER_TABLE);
     assert.deepEqual(ship.hullBudgets, HULL_BUDGETS);
     assert.deepEqual(ship.hullStandingRequirement, { hullTier: 5, minStanding: 150 });
+    assert.deepEqual(ship.partStandingRequirement, { tier: 5, minStanding: 150 });
     assert.deepEqual(ship.zeroTierOverrides, ZERO_TIER_OVERRIDES);
     assert.deepEqual(ship.baseAttributes, BASE_ATTRIBUTES);
     assert.deepEqual(ship.quality.priceMult, QUALITY_PRICE_MULT);

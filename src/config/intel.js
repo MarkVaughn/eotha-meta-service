@@ -71,20 +71,18 @@ export const MISSION_UNLOCK_CATEGORIES = Object.freeze([INTEL_CATEGORIES.INTEL_C
 
 // The standing bands of `IntelClearance` and what each terminal shows (report 2.3). `categories` are the kinds of intel
 // the band may read at all; gathering a kind a band cannot read is refused, except a free item of FREE_READABLE_CATEGORIES.
-// `surchargePct` is what the band adds to a paid item's list price, in percent. `maxOutfitterTier` is the highest component
-// tier of an outfitter tip it is shown. It is not enforced yet: a tip's tier is in the engine's unsigned detail, which this
-// service never receives from a trustworthy source (the engine redacts paid items and a relayed detail is never trusted).
+// `surchargePct` is what the band adds to a paid item's list price, in percent.
 const ALL = Object.values(INTEL_CATEGORIES);
 const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT, INTEL_CATEGORY_DRIFTING_BODY: DRIFTING, INTEL_CATEGORY_PIRATE_WARNING: WARNING, INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT, INTEL_CATEGORY_GUILD_YARD_LEAD: YARD_LEAD } = INTEL_CATEGORIES;
 // A guild shipyard lead (1.48.0) is read by the same bands as a raider hideout: Civilian and above.
 export const CLEARANCES = Object.freeze({
-  INTEL_CLEARANCE_ACCESS_REFUSED: Object.freeze({ value: 1, minStanding: -1000, categories: Object.freeze([]), surchargePct: 0, maxOutfitterTier: 0, banner: '[ACCESS REFUSED: HOSTILE COMBATANT]' }),
-  INTEL_CLEARANCE_SYNDICATE_TAP: Object.freeze({ value: 2, minStanding: -749, categories: Object.freeze([TIP, LEAD]), surchargePct: 0, maxOutfitterTier: 5, banner: '[UNREGISTERED SYNDICATE TAP]' }),
-  INTEL_CLEARANCE_PROBATIONARY: Object.freeze({ value: 3, minStanding: -499, categories: Object.freeze([TIP]), surchargePct: PROBATIONARY_SURCHARGE_PCT, maxOutfitterTier: 3, banner: '[PROBATIONARY MONITORING ACTIVE]' }),
-  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT, DRIFTING, WARNING, HIDEOUT, YARD_LEAD]), surchargePct: 0, maxOutfitterTier: 3, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
-  INTEL_CLEARANCE_REGISTERED_OPERATIVE: Object.freeze({ value: 5, minStanding: 150, categories: Object.freeze(ALL), surchargePct: 0, maxOutfitterTier: 4, banner: '[CLEARANCE: REGISTERED OPERATIVE]' }),
-  INTEL_CLEARANCE_SECURITY_LEVEL_3: Object.freeze({ value: 6, minStanding: 450, categories: Object.freeze(ALL), surchargePct: 0, maxOutfitterTier: 5, banner: '[SECURITY CLEARANCE: LEVEL 3 AUTHORIZED]' }),
-  INTEL_CLEARANCE_ADMIRALTY: Object.freeze({ value: 7, minStanding: 800, categories: Object.freeze(ALL), surchargePct: 0, maxOutfitterTier: 5, banner: '[CLEARED: ADMIRALTY PRIVILEGED ACCESS]' })
+  INTEL_CLEARANCE_ACCESS_REFUSED: Object.freeze({ value: 1, minStanding: -1000, categories: Object.freeze([]), surchargePct: 0, banner: '[ACCESS REFUSED: HOSTILE COMBATANT]' }),
+  INTEL_CLEARANCE_SYNDICATE_TAP: Object.freeze({ value: 2, minStanding: -749, categories: Object.freeze([TIP, LEAD]), surchargePct: 0, banner: '[UNREGISTERED SYNDICATE TAP]' }),
+  INTEL_CLEARANCE_PROBATIONARY: Object.freeze({ value: 3, minStanding: -499, categories: Object.freeze([TIP]), surchargePct: PROBATIONARY_SURCHARGE_PCT, banner: '[PROBATIONARY MONITORING ACTIVE]' }),
+  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT, DRIFTING, WARNING, HIDEOUT, YARD_LEAD]), surchargePct: 0, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
+  INTEL_CLEARANCE_REGISTERED_OPERATIVE: Object.freeze({ value: 5, minStanding: 150, categories: Object.freeze(ALL), surchargePct: 0, banner: '[CLEARANCE: REGISTERED OPERATIVE]' }),
+  INTEL_CLEARANCE_SECURITY_LEVEL_3: Object.freeze({ value: 6, minStanding: 450, categories: Object.freeze(ALL), surchargePct: 0, banner: '[SECURITY CLEARANCE: LEVEL 3 AUTHORIZED]' }),
+  INTEL_CLEARANCE_ADMIRALTY: Object.freeze({ value: 7, minStanding: 800, categories: Object.freeze(ALL), surchargePct: 0, banner: '[CLEARED: ADMIRALTY PRIVILEGED ACCESS]' })
 });
 // What any band that is not refused reads when the item is free, whatever its own categories: a drifting body call-out.
 export const FREE_READABLE_CATEGORIES = Object.freeze([DRIFTING]);

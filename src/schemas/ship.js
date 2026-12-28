@@ -124,11 +124,12 @@ export const upgradeResponses = {
   },
   ...shipErrors({
     props: {
-      factionId: { type: 'string', description: 'The faction governing the dock (hull_standing_too_low).' },
-      requiredStanding: { type: 'integer', description: 'The standing that faction asks for (hull_standing_too_low).' },
-      standing: { type: 'integer', description: 'The pilot\'s standing with that faction (hull_standing_too_low).' }
+      componentType: { type: 'string', description: 'The component type a stock or part_standing_too_low refusal names.' },
+      factionId: { type: 'string', description: 'The faction governing the dock (hull_standing_too_low, part_standing_too_low).' },
+      requiredStanding: { type: 'integer', description: 'The standing that faction asks for (hull_standing_too_low, part_standing_too_low).' },
+      standing: { type: 'integer', description: 'The pilot\'s standing with that faction (hull_standing_too_low, part_standing_too_low).' }
     },
-    codes: ['hull_standing_too_low']
+    codes: ['hull_standing_too_low', 'part_standing_too_low']
   }),
   400: errorBody({
     maxTier: { type: 'integer', description: 'The ceiling a tier_above_component_max or tier_above_hull_cap refusal names.' },
