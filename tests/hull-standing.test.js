@@ -1,5 +1,5 @@
-// A dock a faction governs raises a component, the hull or any other, to Tier 5 only for a pilot with standing 150 or
-// better with that faction.
+// A dock a faction governs sells a Tier 5 component, the hull or any other, a change of grade at Tier 5 included, only
+// to a pilot with standing 150 or better with that faction.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -96,9 +96,9 @@ describe('POST /ship/upgrade to a Tier 5 hull', () => {
     await assertRefused(pilot, await upgrade(pilot, 5, { ...ALPHA, securityLevel: SecurityLevel.SECURITY_LEVEL_LOW }), -600);
   });
 
-  test('a pilot who owns a Tier 5 hull keeps it, repairs it and regrades it below 150', async () => {
+  test('a pilot who owns a Tier 5 hull repairs it below 150, but a faction\'s dock regrades it only at 150', async () => {
     const pilot = await funded('HullOwned');
-    const bought = await upgrade(pilot, 5);
+    const bought = await upgrade(pilot, 5, {}, 'CHEAP');
     assert.equal(bought.statusCode, 200, bought.body);
     await standing(pilot, 'alpha', 0);
     const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
@@ -107,6 +107,15 @@ describe('POST /ship/upgrade to a Tier 5 hull', () => {
     const repaired = await call(pilot, 'POST', '/ship/repair', { componentTypes: ['HULL'], dockedReceipt: dockedReceipt(pilot, ALPHA) });
     assert.equal(repaired.statusCode, 200, repaired.body);
 
+    await setCredits(pilot, FUNDS);
+    await assertRefused(pilot, await upgrade(pilot, 5, ALPHA, 'BASIC'), 0, 5);
+    assert.equal((await hull(pilot)).quality, 'CHEAP');
+
+    const independent = await upgrade(pilot, 5, {}, 'BASIC');
+    assert.equal(independent.statusCode, 200, independent.body);
+
+    await standing(pilot, 'alpha', 150);
+    await setCredits(pilot, FUNDS);
     const regraded = await upgrade(pilot, 5, ALPHA, 'ARTISAN');
     assert.equal(regraded.statusCode, 200, regraded.body);
     const { tier, quality, healthPct } = await hull(pilot);
@@ -139,7 +148,6 @@ describe('POST /ship/upgrade to a Tier 5 part other than the hull', () => {
     assert.match(error, /SHIELDS part needs a standing of 150/);
     assert.deepEqual(rest, { code: 'part_standing_too_low', factionId: 'alpha', requiredStanding: 150, standing: held, componentType: 'SHIELDS' });
     assert.equal(await credits(pilot), FUNDS);
-    assert.ok((await shields(pilot)).tier < 5);
   }
 
   test('standing 149 is refused in every grade and nothing is charged or fitted', async () => {
@@ -193,10 +201,20 @@ describe('POST /ship/upgrade to a Tier 5 part other than the hull', () => {
     assert.equal((await shields(pilot)).tier, 5);
   });
 
-  test('a pilot who owns a Tier 5 part regrades it below 150', async () => {
+  test('a faction\'s dock changes the grade of an owned Tier 5 part only at 150', async () => {
     const pilot = await onTier4Hull('PartOwned');
-    const bought = await fit(pilot, 5);
+    const bought = await fit(pilot, 5, {}, 'CHEAP');
     assert.equal(bought.statusCode, 200, bought.body);
+    await setCredits(pilot, FUNDS);
+    const owned = await shields(pilot);
+    await assertPartRefused(pilot, await fit(pilot, 5, ALPHA, 'BASIC'), 0);
+    assert.deepEqual(await shields(pilot), owned);
+
+    const independent = await fit(pilot, 5, {}, 'BASIC');
+    assert.equal(independent.statusCode, 200, independent.body);
+
+    await standing(pilot, 'alpha', 150);
+    await setCredits(pilot, FUNDS);
     const regraded = await fit(pilot, 5, ALPHA, 'ARTISAN');
     assert.equal(regraded.statusCode, 200, regraded.body);
     const { tier, quality } = await shields(pilot);

@@ -31561,7 +31561,7 @@
         "tags": [
           "ship"
         ],
-        "description": "Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs raises a component to Tier 5 only for a pilot with standing 150 or better with that faction (403 hull_standing_too_low for the HULL, part_standing_too_low for any other).",
+        "description": "Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs sells a Tier 5 component, a change of grade at Tier 5 included, only to a pilot with standing 150 or better with that faction (403 hull_standing_too_low for the HULL, part_standing_too_low for any other).",
         "requestBody": {
           "required": true,
           "content": {

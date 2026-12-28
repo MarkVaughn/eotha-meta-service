@@ -37,7 +37,7 @@ import { MOTIVATIONS, PILOT_QUIRKS } from '../config/pilot-quirks.js';
 import { EXPORT_TOLL_BP, HOSTILE_STANDING_MAX, MINING_PERMIT_COSTS, MINING_PERMIT_TTL_MS, STANDING_TIERS } from '../config/regulation.js';
 
 // Bumped when the shape of the catalog changes, not when a value in it does (the hash follows the values).
-export const CATALOG_SCHEMA_VERSION = 2;
+export const CATALOG_SCHEMA_VERSION = 3;
 
 // Ship and part prices, and what the derived ship statistics are computed from (computeShipAttributes in
 // src/config/components.js): the attribute each tier of each component sets, the attributes no component sets, the
@@ -55,8 +55,8 @@ function shipTables() {
     hullTierComponentHeadroom: HULL_TIER_COMPONENT_HEADROOM,
     // The subsystem points a hull of each tier carries (index 0 is tier 1), before the captain's traits.
     hullBudgets: HULL_BUDGETS,
-    // A dock a faction governs raises any component, the hull included, to `tier` only for a pilot with `minStanding` or
-    // better with it. `hullStandingRequirement` states the hull's share of that rule, which released clients read.
+    // A dock a faction governs sells any component, the hull included, at `tier` (a raise or a change of grade) only to a
+    // pilot with `minStanding` or better with it. `hullStandingRequirement` states the hull's share of that rule, which released clients read.
     hullStandingRequirement: { hullTier: STANDING_GATED_TIER, minStanding: STANDING_GATED_MIN_STANDING },
     partStandingRequirement: { tier: STANDING_GATED_TIER, minStanding: STANDING_GATED_MIN_STANDING },
     // Credits to reach a tier from the one below it, keyed by the tier reached; the lander has its own table.
