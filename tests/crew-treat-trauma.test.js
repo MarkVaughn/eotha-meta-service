@@ -1,7 +1,7 @@
 import { after, before, describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addCrew, app, buyBerth, call, closeApp, credits, dockedReceipt, json, newPilot, setCredits } from './helpers.js';
-import { DockableKind } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
+import { DockClass, DockableKind, Wealth } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import { DOCKED_RECEIPT_TTL_MS } from '../src/config/docking.js';
 import { stationServices } from '../src/lib/outfitting-station.js';
 
@@ -172,6 +172,28 @@ describe('POST /game/crew/treat-trauma', () => {
       const treated = await atDock(DockableKind.DOCKABLE_KIND_COLONY);
       assert.equal(treated.statusCode, 200, treated.body);
       assert.equal(await credits(pilot), 750);
+    });
+
+    test('a station treats whatever its wealth; an outpost only when comfortable or better; a mining dock never', async () => {
+      const { pilot, patient } = await setup('NOVICE', 10_000);
+      const atDock = async (dockClass, wealth, dockableKind = DockableKind.DOCKABLE_KIND_COLONY) => {
+        await app.prisma.crewMember.update({ where: { id: patient.id }, data: { traumaUntil: new Date(Date.now() + 30 * MIN), traumaType: 'BURNS' } });
+        const res = await treat(pilot, patient, { dockedReceipt: dockedReceipt(pilot, { dockClass, wealth, dockableKind }) });
+        if (res.statusCode !== 200) assert.equal(json(res).error, 'station_has_no_infirmary', res.body);
+        return res.statusCode;
+      };
+      const { WEALTH_THRIVING, WEALTH_COMFORTABLE, WEALTH_STRUGGLING, WEALTH_DESTITUTE, WEALTH_UNSPECIFIED } = Wealth;
+      const wealths = [WEALTH_THRIVING, WEALTH_COMFORTABLE, WEALTH_STRUGGLING, WEALTH_DESTITUTE, WEALTH_UNSPECIFIED, 99];
+      for (const dockClass of [DockClass.DOCK_CLASS_ORBITAL_STATION, DockClass.DOCK_CLASS_SOLAR_STATION, DockClass.DOCK_CLASS_UNSPECIFIED, 99]) {
+        for (const wealth of wealths) assert.equal(await atDock(dockClass, wealth), 200, `class ${dockClass}, wealth ${wealth}`);
+      }
+      for (const dockClass of [DockClass.DOCK_CLASS_MOON_OUTPOST, DockClass.DOCK_CLASS_PLANET_OUTPOST]) {
+        const statuses = [];
+        for (const wealth of wealths) statuses.push(await atDock(dockClass, wealth));
+        assert.deepEqual(statuses, [200, 200, 409, 409, 409, 409], `class ${dockClass}`);
+        assert.equal(await atDock(dockClass, WEALTH_THRIVING, DockableKind.DOCKABLE_KIND_MINING), 409);
+      }
+      assert.equal(await atDock(DockClass.DOCK_CLASS_ORBITAL_STATION, WEALTH_THRIVING, DockableKind.DOCKABLE_KIND_MINING), 409);
     });
 
     test('a dock whose receipt signs no known kind refuses, since kinds are required', async () => {

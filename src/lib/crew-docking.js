@@ -8,6 +8,7 @@ import {
 import { moraleAfterCappedGain, moraleAfterLoss, restedMoraleCap } from '../config/crew-morale.js';
 import { activeCrewOf, removeCrew, standbyCrewOf } from './crew.js';
 import { CREDIT_REASONS, changeCredits } from './credits.js';
+import { stationServices } from './outfitting-station.js';
 
 // The fatigue intervals `ms` of flight amounts to for `member`. A HOME_BOUND one tires faster (its
 // `awayFatigueMult` on the flight time) while the dock it ends at, the one governed by
@@ -18,7 +19,10 @@ export const fatigueIntervals = (ms, member = {}, controllingFactionId = '') => 
   return Math.floor(Math.max(0, flightMs - SHORE_LEAVE_GRACE_MS * (quirk?.enduranceMult ?? 1)) / SHORE_LEAVE_DECAY_INTERVAL_MS);
 };
 
-// Outpost rules await a signed dock-kind protocol: EVERY signed dock is currently a station. A HOME_BOUND
+/** The kind of dock shore leave is taken at, from the `dockClass` the docked `receipt` signs; unknown is a station. */
+export const dockLeaveKind = (receipt) => (stationServices.isOutpost(receipt) ? 'OUTPOST' : 'STATION');
+
+// `flightMult` is the share of the counted flight that stays counted after the leave. A HOME_BOUND
 // member's gain and rested cap depend on whether `controllingFactionId`, the faction the docked receipt
 // signs as governing the dock ('' for an independent system), is its home faction.
 export function shoreLeaveTerms(crew, kind = 'STATION', member = {}, controllingFactionId = '') {
@@ -160,7 +164,10 @@ export async function recordCrewDock(tx, ship, receipt, {
   const previous = newDock ? await tx.crewShoreLeave.findUnique({ where }) : null;
   const recovery = newDock && (!previous || at - previous.lastLeaveAtMs >= BigInt(SHORE_LEAVE_COOLDOWN_MS));
   // Freeze overrides before recovery; a recovering Chef cannot raise later members' caps by order.
-  const leaveTerms = new Map(currentCrew.map((m) => [m.id, shoreLeaveTerms(currentCrew, 'STATION', m, receipt.controllingFactionId)]));
+  const kind = dockLeaveKind(receipt);
+  const leaveTerms = new Map(currentCrew.map((m) => [m.id, shoreLeaveTerms(currentCrew, kind, m, receipt.controllingFactionId)]));
+  // The same for every member: the leave clears the counted flight, or halves it at an outpost with no galley.
+  const { flightMult } = shoreLeaveTerms(currentCrew, kind);
   for (const member of survivors) {
     if (rescued.has(member.id)) {
       // Exactly one arrears recovery gain, never an additional station gain at the same dock.
@@ -178,7 +185,7 @@ export async function recordCrewDock(tx, ship, receipt, {
   if (newDock) {
     if (recovery) await tx.crewShoreLeave.upsert({ where,
       create: { spaceshipId: ship.id, stationId: receipt.dockedEntityId, lastLeaveAtMs: at }, update: { lastLeaveAtMs: at } });
-    data = { lastCrewDockedAtMs: at, crewPayoutSinceDock: false, flightMsSinceLeave: recovery ? 0 : flight,
+    data = { lastCrewDockedAtMs: at, crewPayoutSinceDock: false, flightMsSinceLeave: recovery ? Math.floor(flight * flightMult) : flight,
       ...(recovery && { lastLeaveStationId: receipt.dockedEntityId, lastLeaveAt: new Date(receipt.dockedAtMs) }) };
     await tx.spaceship.update({ where: { id: ship.id }, data });
   }

@@ -16,6 +16,11 @@ describe('stationServices reads the signed dock profile', () => {
     }
   });
 
+  test('isOutpost is true for a moon or planet outpost alone; a station and an unknown class are not', () => {
+    assert.deepEqual([1, 2, 3, 4, 0, 99, undefined].map((dockClass) => stationServices.isOutpost({ dockClass })),
+      [false, false, true, true, false, false, false]);
+  });
+
   test('wealth is the signed wealth, and UNSPECIFIED for an unknown number', () => {
     for (const band of ['THRIVING', 'COMFORTABLE', 'STRUGGLING', 'DESTITUTE']) {
       const signed = Wealth[`WEALTH_${band}`];

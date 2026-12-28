@@ -100,7 +100,7 @@ const promoteSchema = crewActionSchema({
 });
 const treatTraumaSchema = crewActionSchema({
   summary: 'Treat a crew member\'s expedition trauma',
-  description: 'Docked only, at a station with an infirmary. Pays the infirmary to clear the trauma of a crew member aboard at once and raise their morale to at least the nominal floor; the fee follows the patient\'s rank and is waived by an active Adept or Master Doctor aboard. Refused with 404 for no such crew member, 409 when the station has no infirmary, the crew member is not aboard or not traumatized, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only, at a dock with an infirmary: a colony, research, trading or guild shipyard dock that is a station, or such a moon or planet outpost that is comfortable or thriving (never a mining dock). Pays the infirmary to clear the trauma of a crew member aboard at once and raise their morale to at least the nominal floor; the fee follows the patient\'s rank and is waived by an active Adept or Master Doctor aboard. Refused with 404 for no such crew member, 409 when the station has no infirmary, the crew member is not aboard or not traumatized, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   response: treatTraumaResponses
 });
 
@@ -135,7 +135,7 @@ const payArrearsSchema = {
 const shoreLeaveSchema = {
   tags: ['crew'],
   summary: 'Apply a dock to the crew (shore leave)',
-  description: 'Docked only. Credits the crew with the docking the receipt vouches for, once per docking: fatigue from the flight, flight stipends, shore-leave recovery. Resigned crew (aboard or on standby) are resolved here: they leave, or with payResignedArrears are rescued for twice their arrears. The answer lists the crew aboard afterwards. Refused with the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only. Credits the crew with the docking the receipt vouches for, once per docking: fatigue from the flight, flight stipends, shore-leave recovery. A moon or planet outpost restores less morale than a station and only halves the counted flight, unless a working Chef of Adept rank or higher is aboard. Resigned crew (aboard or on standby) are resolved here: they leave, or with payResignedArrears are rescued for twice their arrears. The answer lists the crew aboard afterwards. Refused with the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   security: SECURITY,
   response: shoreLeaveResponses,
   body: { type: 'object', additionalProperties: false, properties: {

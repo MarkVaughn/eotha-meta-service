@@ -1,25 +1,29 @@
-import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
+import { DockableKind, Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
 import { RANKS } from '../config/crew.js';
 import { TRAUMA_FEE_WAIVER_MIN_RANK, TRAUMA_TREATED_MORALE_FLOOR, TRAUMA_TREATMENT_FEE_CREDITS } from '../config/expedition.js';
 import { stationServices } from './outfitting-station.js';
 
-// The docks with medical facilities. Mining outposts have none.
+// The kinds of dock with medical facilities. Mining docks have none.
 const INFIRMARY_KINDS = Object.freeze([
   DockableKind.DOCKABLE_KIND_COLONY,
   DockableKind.DOCKABLE_KIND_RESEARCH,
   DockableKind.DOCKABLE_KIND_TRADING,
   DockableKind.DOCKABLE_KIND_SHIPYARD
 ]);
+// The wealth an outpost of those kinds needs for an infirmary; a station needs none.
+const OUTPOST_INFIRMARY_WEALTHS = Object.freeze([Wealth.WEALTH_COMFORTABLE, Wealth.WEALTH_THRIVING]);
 
 /**
- * Whether the dock the docked `receipt` vouches for has an infirmary: a colony, research or trading dock, or the
- * mercenary guild's shipyard. A dock of known kind that is none of those (a mining outpost) has none. A dock of unknown kind (the receipt signs
- * UNSPECIFIED) qualifies only while `stationServices.requireKnownDockableKind` is off; it is on, so it does not.
+ * Whether the dock the docked `receipt` vouches for has an infirmary (the engine's `has_infirmary`): a colony,
+ * research, trading or shipyard dock that is a station, or such an outpost that is comfortable or thriving (not one of
+ * unknown wealth). A mining dock never has one. A dock of unknown kind (the receipt signs UNSPECIFIED) qualifies only
+ * while `stationServices.requireKnownDockableKind` is off; it is on, so it does not.
  */
 export function hasInfirmary(receipt) {
   const kind = stationServices.dockableKind(receipt);
   if (kind === DockableKind.DOCKABLE_KIND_UNSPECIFIED) return !stationServices.requireKnownDockableKind;
-  return INFIRMARY_KINDS.includes(kind);
+  return INFIRMARY_KINDS.includes(kind)
+    && (!stationServices.isOutpost(receipt) || OUTPOST_INFIRMARY_WEALTHS.includes(stationServices.wealth(receipt)));
 }
 
 /** Whether `member` is still incapacitated by an expedition trauma at `nowMs`. */
