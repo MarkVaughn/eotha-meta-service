@@ -30,7 +30,7 @@ import {
 } from '../../lib/docked-receipt.js';
 import { awardCaptainXp, captainTraits } from '../../lib/captain.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
-import { activeLockouts, stationLockoutRefusal } from '../../lib/customs.js';
+import { activeLockouts, stationLockoutRefusal, takeCredits } from '../../lib/customs.js';
 import { activeGuildBans } from '../../lib/guild-ban.js';
 import { collectBribeShortfall, completionBribeCharge } from '../../lib/customs-bribe.js';
 import { customsSeizureSchema, verifyCustomsSeizure } from '../../lib/customs-seizure.js';
@@ -200,7 +200,6 @@ const seizureSchema = {
 // Tolerated RTSE/meta clock skew for completion timestamps.
 const MAX_FUTURE_SKEW_MS = 60_000;
 const OVERFLOW = Symbol('credit-overflow');
-const UNAFFORDABLE_BRIBE = Symbol('bribe-unaffordable');
 
 const completeSchema = {
   tags: ['missions'],
@@ -771,8 +770,8 @@ export default async function missionsRoutes(fastify) {
   // BRIBE_SAVED_REP_MULTIPLIER of the signed one, the rival and the inspecting station lose nothing, and the
   // Captain and crew earn full XP. The ledger row records the bribe. From eotha-contracts 1.57.0 the engine also
   // delivers each bribe itself (src/lib/customs-bribe.js), so the claim charges only what it signs above the mission's
-  // bribe claims already settled: nothing once they cover it. UNAFFORDABLE_BRIBE (mission left active, nothing changed)
-  // if the pilot could not pay that from the balance after the payout. Whatever the completion claim signs, the unpaid rest
+  // bribe claims already settled: nothing once they cover it. It takes that from the balance after the payout, down to zero;
+  // a shortfall is not owed. Whatever the completion claim signs, the unpaid rest
   // of the mission's settled bribe claims comes out of what the mission leaves the pilot (collectBribeShortfall).
   //
   // Returns `{ credits, payout, reputationChange, standings, factions, ship, passengersAboard, captain, clandestineBonusCredits }` (`payout` the crew's split of the reward, see deductCrewRevenueShare; plus the stored `lots` for a gather claim), null
@@ -837,11 +836,11 @@ export default async function missionsRoutes(fastify) {
           where: { credits: { lte: MAX_REWARD_CREDITS - payout.netCredits } }
         });
         if (credited === null) throw OVERFLOW;
-        // What the claim charges of the bribe is paid from the balance as the payout leaves it; the pilot never goes
-        // below zero.
-        if (bribeCharge > 0 && await changeCredits(tx, playerId, -bribeCharge, {
-          reason: CREDIT_REASONS.CUSTOMS_BRIBE, referenceId: missionId
-        }) === null) throw UNAFFORDABLE_BRIBE;
+        // What the claim charges of the bribe is taken from the balance as the payout leaves it, down to zero and never
+        // below, as for a delivered bribe claim: the mission completes and a shortfall is not owed.
+        const bribeTaken = bribeCharge > 0
+          ? await takeCredits(tx, playerId, bribeCharge, { reason: CREDIT_REASONS.CUSTOMS_BRIBE, referenceId: missionId })
+          : 0;
         // The rest of the mission's delivered bribes comes out of what is left of its pay, never out of the balance the
         // pilot had before (which a fine garnished from the payout or the charge above may already have left nothing of).
         const { credits: creditsPaid } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
@@ -912,11 +911,11 @@ export default async function missionsRoutes(fastify) {
         const balance = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
         return {
           credits: balance.credits, payout, reputationChange, standings, factions, ship: dock.ship,
-          passengersAboard, captain, clandestineBonusCredits: clandestineBonus, bribePaidCredits: bribe, bribeChargedCredits: bribeCharge, bribeShortfallCredits: bribeShortfall, crewMorale: settledCrew.effects, ...(dock.docking && { docking: dock.docking }), ...(lots && { lots })
+          passengersAboard, captain, clandestineBonusCredits: clandestineBonus, bribePaidCredits: bribe, bribeChargedCredits: bribeTaken, bribeShortfallCredits: bribeShortfall, crewMorale: settledCrew.effects, ...(dock.docking && { docking: dock.docking }), ...(lots && { lots })
         };
       }, SETTLEMENT_TRANSACTION);
     } catch (err) {
-      if (err === OVERFLOW || err === UNAFFORDABLE_BRIBE) return err;
+      if (err === OVERFLOW) return err;
       if (err?.code === 'P2002') return null; // payout for this (player, mission) already recorded
       throw err;
     }
@@ -1003,11 +1002,6 @@ export default async function missionsRoutes(fastify) {
     // 5. Atomic settlement: payout (less the crew's share), reputation (with any Flying Colors bonus), cooldown, captain XP, and the passengers disembark.
     const settled = await settle(request, active, claim, request.body.deferCrewPay);
     if (settled === OVERFLOW) return conflict(reply, 'Payout would overflow the credit balance.');
-    if (settled === UNAFFORDABLE_BRIBE) {
-      return reply.code(402).send({
-        error: 'Not enough credits to pay the bribe.', code: 'bribe_unaffordable', bribe_paid_credits: claim.bribePaidCredits
-      });
-    }
     if (settled === null) return conflict(reply, 'Mission has already been completed.');
     if (settled.refusal) return reply.code(409).send(settled.refusal);
     return {
