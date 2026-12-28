@@ -24,6 +24,7 @@ export function retiredCaptainData(captain, { tier, level, factions, dock, doctr
   const standings = standingsSnapshot(factions);
   return {
     name: captain.name,
+    gender: captain.gender,
     originType: captain.originType,
     promotedFromCrewId: captain.promotedFromCrewId,
     innateClass: captain.innateClass,

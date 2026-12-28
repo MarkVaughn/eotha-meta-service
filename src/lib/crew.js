@@ -214,6 +214,8 @@ export function crewMemberView(member, traits = []) {
   return {
     id: member.id,
     name: member.name,
+    // Null on a member hired before genders were stored: the field is left out, never guessed.
+    ...(member.gender && { gender: member.gender }),
     crewClass: member.crewClass,
     className: CREW_CLASSES[member.crewClass]?.name ?? member.crewClass,
     rank: member.rank,

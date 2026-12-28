@@ -1,5 +1,6 @@
 import { SUCCESSOR_TYPES } from '../config/captain.js';
 import { ENGINEER_JURY_RIG_TYPES, RANKS } from '../config/crew.js';
+import { CREW_GENDERS } from '../config/crew-names.js';
 import {
   BERTH_UNPAID_CODE, DOCKED_RECEIPT_CODES, STATION_LOCKOUT_CODE, array, berthUnpaidProps, boolean, claimKeyUnavailable,
   dictionary, enumOf, errorBody, integer, nullable, number, object, standardErrors, stationLockoutProps, string
@@ -80,6 +81,7 @@ export const CaptainCrewMember = {
   properties: {
     id: string,
     name: string,
+    gender: enumOf(CREW_GENDERS, { description: 'Absent on a member hired before genders were stored.' }),
     crewClass: string,
     className: string,
     rank: enumOf(RANKS),

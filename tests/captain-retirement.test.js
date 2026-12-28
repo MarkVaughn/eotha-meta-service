@@ -190,7 +190,7 @@ describe('POST /game/captain/retire', () => {
 
   test('ASSERT-4.1.2: promoting a Master Engineer removes it from the crew and carries its class and quirk into the token', async () => {
     const pilot = await pilotWith(LV10);
-    const engineer = await addCrew(pilot, { name: 'Mara Vell', crewClass: 'ENGINEER', rank: 'MASTER', morale: 85, quirkId: COOL_HEADED, wageShareBp: 1200 });
+    const engineer = await addCrew(pilot, { name: 'Mara Vell', gender: 'female', crewClass: 'ENGINEER', rank: 'MASTER', morale: 85, quirkId: COOL_HEADED, wageShareBp: 1200 });
     const res = await retire(pilot, { successorType: 'PROMOTED_CREW', successorCrewId: engineer.id });
     assert.equal(res.statusCode, 200, res.body);
     const body = json(res);
@@ -210,6 +210,9 @@ describe('POST /game/captain/retire', () => {
       [stored.originType, stored.promotedFromCrewId, stored.innateClass, stored.innateRank, stored.quirkId, stored.level, stored.xp],
       ['PROMOTED_CREW', engineer.id, 'ENGINEER', 'MASTER', COOL_HEADED, 1, 0]
     );
+    // The person keeps their gender; the captain view does not send it.
+    assert.equal(stored.gender, 'female');
+    assert.ok(!('gender' in body.captain));
 
     // Master Engineer terms at the Nominal band, plus COOL_HEADED's +3%: +50 x 1.03 Hz, energy regen x (1 + 0.65 x 1.03).
     const attributes = tokenClaims(res).ship_attributes;
