@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, spentDockReceipt } from './helpers.js';
+import { ALL_STATION_ROOMS, addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, spentDockReceipt } from './helpers.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalSaleRecordPayload } from '../src/lib/cargo.js';
 import { computeShipAttributes } from '../src/config/components.js';
@@ -468,6 +468,20 @@ describe('POST /game/crew/promote', () => {
     assert.deepEqual([poor.statusCode, json(poor).error, json(poor).requiredCredits], [402, 'insufficient_credits', 800]);
     assert.equal(await credits(pilot), 799);
     assert.equal((await crewRow(ready.id)).rank, 'NOVICE');
+  });
+
+  test('a dock without an academy refuses training and changes neither credits nor rank', async () => {
+    const pilot = await newPilot('PromoteNoAcademy');
+    await setCredits(pilot, 1000);
+    const crew = await addCrew(pilot, { crewClass: 'ENGINEER', quirkId: NEUTRAL, seniorityXp: 1500 });
+    // Every room but the academy (LocationType 8), and a dock whose receipt names no room.
+    for (const stationRooms of [ALL_STATION_ROOMS.filter((room) => room !== 8), []]) {
+      const res = await call(pilot, 'POST', '/game/crew/promote', { crewId: crew.id, dockedReceipt: dockedReceipt(pilot, { stationRooms }) });
+      assert.deepEqual([res.statusCode, json(res).error], [409, 'station_has_no_academy'], res.body);
+      assert.match(json(res).message, /dock with an academy/);
+    }
+    assert.equal(await credits(pilot), 1000);
+    assert.equal((await crewRow(crew.id)).rank, 'NOVICE');
   });
 
   test('an Adept needs 5000 XP and 2,500 cr for Master, and the quirk moves the fee', async () => {

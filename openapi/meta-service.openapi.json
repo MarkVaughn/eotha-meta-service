@@ -20984,7 +20984,7 @@
         "tags": [
           "crew"
         ],
-        "description": "Docked only. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 when they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.",
+        "description": "Docked only, at a dock with an academy. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 when the station has no academy, they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21368,12 +21368,12 @@
             }
           },
           "409": {
-            "description": "The crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.",
+            "description": "Training needs a dock with an academy and this one has none, or the crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.",
+                  "description": "Training needs a dock with an academy and this one has none, or the crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -21381,7 +21381,7 @@
                     },
                     "error": {
                       "type": "string",
-                      "description": "The refusal code: already_master, insufficient_seniority_xp, crew_refuses_promotion."
+                      "description": "The refusal code: station_has_no_academy, already_master, insufficient_seniority_xp, crew_refuses_promotion."
                     },
                     "code": {
                       "type": "string",
