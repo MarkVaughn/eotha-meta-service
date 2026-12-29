@@ -147,7 +147,7 @@ const crewTables = object({
     disgruntledThreshold: num,
     multipliers: mapOf(num),
     bands: strings,
-    shorePay: object({ credits: mapOf(int), gain: int, cap: int, masterChefCap: int, wealths: strings })
+    shorePay: object({ credits: mapOf(int), gain: int, cap: int, wealths: strings })
   }),
   capabilityBits: mapOf(int),
   perks: mapOf(str),

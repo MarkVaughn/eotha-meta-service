@@ -1,4 +1,4 @@
-// Shore pay (POST /game/crew/shore-pay): the paid stipend that lifts the crew above what free shore leave and the inn reach.
+// Shore pay (POST /game/crew/shore-pay): the paid stipend that lifts the crew's morale.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -108,18 +108,14 @@ describe('POST /game/crew/shore-pay', () => {
     assert.deepEqual(body.crew_morale.map((m) => m.moraleGain), [10, 10, 10]);
   });
 
-  test('an active Master Chef raises the limit to 100', async () => {
-    const chef = { crewClass: 'CHEF', rank: 'MASTER' };
-    const { pilot, crew: [galley, member] } = await aboard({ ...chef, morale: 95 }, { morale: 90 });
+  test('an active Master Chef does not raise the limit: a member at 90 is skipped and not charged', async () => {
+    const { pilot, crew: [galley, rested, member] } = await aboard(
+      { crewClass: 'CHEF', rank: 'MASTER', morale: 90 }, { morale: 90 }, { crewClass: 'GUNNER', morale: 60 }
+    );
     const body = await bought(pilot, dockedReceipt(pilot));
-    assert.deepEqual(gains(body), [[galley.id, 95, 100, 5], [member.id, 90, 100, 10]]);
-    // The Master Chef at 20, the Novice at 5.
-    assert.equal(body.cost_credits, 25);
-
-    for (const inactive of [{ ...chef, rank: 'ADEPT' }, { ...chef, detainedUntil: new Date(Date.now() + 10 * MIN) }]) {
-      const without = await aboard({ ...inactive, morale: 90 }, { morale: 85 });
-      assert.deepEqual(gains(await bought(without.pilot, dockedReceipt(without.pilot))), [[without.crew[1].id, 85, 90, 5]]);
-    }
+    assert.deepEqual(gains(body), [[member.id, 75, 85, 10]]);
+    assert.deepEqual([body.cost_credits, body.credits], [5, 995]);
+    assert.deepEqual(await morales(galley, rested, member), [90, 90, 85]);
   });
 
   test('resigned, detained and standby members get nothing and cost nothing', async () => {

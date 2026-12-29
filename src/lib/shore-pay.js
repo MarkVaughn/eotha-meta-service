@@ -1,11 +1,12 @@
 import { Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
-import { SHORE_PAY_COOLDOWN_MS, SHORE_PAY_CREDITS, SHORE_PAY_MORALE_GAIN, SHORE_PAY_WEALTHS } from '../config/crew.js';
-import { moraleAfterCappedGain, moraleBand, shorePayCap } from '../config/crew-morale.js';
+import {
+  SHORE_PAY_COOLDOWN_MS, SHORE_PAY_CREDITS, SHORE_PAY_MORALE_CAP, SHORE_PAY_MORALE_GAIN, SHORE_PAY_WEALTHS
+} from '../config/crew.js';
+import { moraleAfterCappedGain, moraleBand } from '../config/crew-morale.js';
 import { activeCrewOf } from './crew.js';
 import { stationServices } from './outfitting-station.js';
 
-// Shore pay (POST /game/crew/shore-pay): a stipend for the crew aboard that lifts their morale above what free shore
-// leave and an inn stay reach. The terms are in src/config/crew.js.
+// Shore pay (POST /game/crew/shore-pay): a paid stipend that lifts the morale of the crew aboard. The terms are in src/config/crew.js.
 
 /** Whether the dock the docked `receipt` vouches for sells shore pay, by its signed Wealth; unknown does not. */
 export const sellsShorePay = (receipt) => SHORE_PAY_WEALTHS.some((name) => Wealth[`WEALTH_${name}`] === stationServices.wealth(receipt));
@@ -27,14 +28,12 @@ export async function shorePayWait(db, ship, receipt, nowMs) {
 
 /**
  * The members of `crew` (the crew aboard) that shore pay would lift, each `{ member, morale }` with the morale it brings
- * them to: the working ones (morale above 0, not held by customs) below the limit. The limit is read from the crew as it
- * stands before anyone is paid.
+ * them to: the working ones (morale above 0, not held by customs) below SHORE_PAY_MORALE_CAP.
  */
 export function shorePayGains(crew) {
-  const cap = shorePayCap(crew);
   return crew
-    .filter((member) => member.morale > 0 && !member.detained && member.morale < cap)
-    .map((member) => ({ member, morale: moraleAfterCappedGain(member, SHORE_PAY_MORALE_GAIN, cap) }));
+    .filter((member) => member.morale > 0 && !member.detained && member.morale < SHORE_PAY_MORALE_CAP)
+    .map((member) => ({ member, morale: moraleAfterCappedGain(member, SHORE_PAY_MORALE_GAIN, SHORE_PAY_MORALE_CAP) }));
 }
 
 /** What shore pay for `gains` (shorePayGains) costs: SHORE_PAY_CREDITS by each member's rank, cut to the limit or not. */

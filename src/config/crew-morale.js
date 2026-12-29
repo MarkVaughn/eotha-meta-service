@@ -10,7 +10,6 @@ import {
   DOCTOR_COOLDOWN_REDUCTION,
   INSPIRED_MORALE_THRESHOLD,
   MASTER_CHEF_RESTED_MORALE_CAP,
-  MASTER_CHEF_SHORE_PAY_MORALE_CAP,
   MAX_CREW_MORALE,
   MAX_SENIORITY_XP,
   MORALE_DECAY_UNUTILIZED,
@@ -24,7 +23,6 @@ import {
   QUIRKS,
   RANKS,
   RESTED_MORALE_CAP,
-  SHORE_PAY_MORALE_CAP,
   UNUTILIZED_GRACE_MISSIONS,
   effectiveMorale,
   loyaltyTo
@@ -255,9 +253,6 @@ const hasMasterChef = (crew) => crew.some((member) => member.crewClass === 'CHEF
 
 /** The morale shore leave and paid arrears bring the crew up to: 80, or 90 with an active Master Chef (Captain's Table). */
 export const restedMoraleCap = (crew) => (hasMasterChef(crew) ? MASTER_CHEF_RESTED_MORALE_CAP : RESTED_MORALE_CAP);
-
-/** The morale shore pay brings the crew up to: 90, or 100 with an active Master Chef. */
-export const shorePayCap = (crew) => (hasMasterChef(crew) ? MASTER_CHEF_SHORE_PAY_MORALE_CAP : SHORE_PAY_MORALE_CAP);
 
 /** The share of the station mission cooldown an active Doctor (at Nominal morale or better) takes off, 0 to 0.5. */
 export function doctorCooldownReduction(crew) {
