@@ -81,12 +81,12 @@ const crewActionBody = {
 const crewActionSchema = (docs) => ({ tags: ['crew'], security: SECURITY, ...docs, body: crewActionBody });
 const dismissSchema = crewActionSchema({
   summary: 'Dismiss a crew member',
-  description: 'Docked only. Removes the crew member (aboard or on standby) from the roster for good; the signing bonus is not refunded. While the pilot holds a mission, dismissing one aboard costs the crew still aboard morale (crew_morale in the answer). Refused with 404 for no such crew member, 409 while customs are holding them (crew_detained), and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only. Removes the crew member (aboard or on standby) from the roster for good; the signing bonus is not refunded. While the pilot holds a mission, dismissing one aboard costs the crew still aboard morale (crew_morale in the answer), except those customs hold. Refused with 404 for no such crew member, 409 while customs are holding them (crew_detained), and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   response: dismissResponses
 });
 const standbySchema = crewActionSchema({
   summary: 'Move a crew member to Harbor Standby',
-  description: 'Docked only. Moves a crew member aboard to Harbor Standby for a fee (feeCredits): off the ship\'s berths, still on the roster. While the pilot holds a mission it costs the crew morale (crew_morale in the answer). Refused with 404 for no such crew member, 409 when they are not aboard, are held by customs or Harbor Standby is full, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only. Moves a crew member aboard to Harbor Standby for a fee (feeCredits): off the ship\'s berths, still on the roster. While the pilot holds a mission it costs the crew morale (crew_morale in the answer), except those customs hold. Refused with 404 for no such crew member, 409 when they are not aboard, are held by customs or Harbor Standby is full, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   response: standbyResponses
 });
 const activateSchema = crewActionSchema({
@@ -136,7 +136,7 @@ const payArrearsSchema = {
 const shoreLeaveSchema = {
   tags: ['crew'],
   summary: 'Apply a dock to the crew (shore leave)',
-  description: 'Docked only. Credits the crew with the docking the receipt vouches for, once per docking: fatigue from the flight, flight stipends, shore-leave recovery. A moon or planet outpost restores less morale than a station and only halves the counted flight, unless a working Chef of Adept rank or higher is aboard. Resigned crew (aboard or on standby) are resolved here: they leave, or with payResignedArrears are rescued for twice their arrears. The answer lists the crew aboard afterwards. Refused with the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only. Credits the crew with the docking the receipt vouches for, once per docking: fatigue from the flight, flight stipends, shore-leave recovery. A moon or planet outpost restores less morale than a station and only halves the counted flight, unless a working Chef of Adept rank or higher is aboard. Resigned crew (aboard or on standby) are resolved here: they leave, or with payResignedArrears are rescued for twice their arrears. A member customs hold takes no part: no fatigue, new stipend, recovery or resignation, and a pending stipend waits for the first docking after release. The answer lists the crew aboard afterwards. Refused with the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   security: SECURITY,
   response: shoreLeaveResponses,
   body: { type: 'object', additionalProperties: false, properties: {

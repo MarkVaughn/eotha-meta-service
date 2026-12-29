@@ -592,7 +592,7 @@ export default async function missionsRoutes(fastify) {
   // while docked at its origin, where the passengers step back off, has those terms. Abandoned
   // anywhere else its passengers stay aboard as hostages, still in their berths and so blocking new
   // crew, at no cost and with no cooldown until POST /missions/disembark drops them. Either way the
-  // crew whose quirk minds an abandon lose morale (recordCrewAbandonment).
+  // crew whose quirk minds an abandon lose morale, except those customs hold (recordCrewAbandonment).
   // A free cancel (FREE_CANCEL_WINDOW_MS) is the exception to the costs: docked at the origin soon after accepting,
   // no standing, cooldown or morale is lost, once per station in FREE_CANCEL_INTERVAL_MS. A cooldown already running
   // there keeps running.

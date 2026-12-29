@@ -347,7 +347,8 @@ describe('BY_THE_BOOK on accepting a contract', () => {
     const res = await accept(pilot, covertOffer(pilot));
     assert.equal(res.statusCode, 200, res.body);
     assert.equal((await row(aboard.id)).morale, 67);
-    assert.equal((await row(held.id)).morale, 75);
+    // Held crew are not aboard, so the accept's docking restores them nothing either.
+    assert.equal((await row(held.id)).morale, 60);
     assert.deepEqual(json(res).crew_morale.map((effect) => effect.crewId), [aboard.id]);
   });
 

@@ -8,7 +8,7 @@ import { undockResponses } from '../../schemas/undock.js';
 const undockSchema = {
   tags: ['undock'],
   summary: 'Apply the engine\'s undock receipt',
-  description: 'Relays the engine-signed undock receipt (`undockReceipt`) proving the pilot cast off from a station or outpost. Applies the departure once per receipt: the FLAKY crew departure roll, the crew\'s flight clock and the station\'s sighting log. A repeat of a receipt answers what the first did (replayed true) and changes nothing, even after its window has passed; the engine\'s ship state report applies the same receipt, and whichever arrives first wins. Refused when the receipt is not valid for this pilot (403 undock_receipt_invalid) or a first application is too old, from the future or inconsistent (403 undock_receipt_expired). Not gated by a docked receipt.',
+  description: 'Relays the engine-signed undock receipt (`undockReceipt`) proving the pilot cast off from a station or outpost. Applies the departure once per receipt: the FLAKY crew departure roll (crew held by customs do not roll), the crew\'s flight clock and the station\'s sighting log. A repeat of a receipt answers what the first did (replayed true) and changes nothing, even after its window has passed; the engine\'s ship state report applies the same receipt, and whichever arrives first wins. Refused when the receipt is not valid for this pilot (403 undock_receipt_invalid) or a first application is too old, from the future or inconsistent (403 undock_receipt_expired). Not gated by a docked receipt.',
   security: SECURITY,
   response: undockResponses,
   body: {

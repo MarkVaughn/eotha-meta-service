@@ -398,14 +398,14 @@ export function missionCrewOpinions(ship, offer) {
 /**
  * Inside the transaction that abandons a mission sponsored by `sponsorFactionId`, holding the pilot's
  * lock and after the mission is gone: every working member of the active crew aboard `shipId` loses the
- * morale its quirk costs on an abandon (see abandonPenalty). Returns `{ crew, effects }` as
- * recordCovertAcceptance does.
+ * morale its quirk costs on an abandon (see abandonPenalty), except one customs hold (`detained`).
+ * Returns `{ crew, effects }` as recordCovertAcceptance does.
  */
 export async function recordCrewAbandonment(tx, shipId, traits, sponsorFactionId) {
   const effects = [];
   for (const member of await activeCrewOf(tx, shipId)) {
     const penalty = abandonPenalty(member, sponsorFactionId);
-    if (!penalty || member.morale <= 0) continue;
+    if (!penalty || member.morale <= 0 || member.detained) continue;
     const morale = moraleAfterLoss(member, penalty.moraleLoss, traits);
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
@@ -423,15 +423,15 @@ export async function recordCrewAbandonment(tx, shipId, traits, sponsorFactionId
 /**
  * Inside the transaction that stands a crew member down to Harbor Standby or dismisses one while the
  * pilot holds a mission, holding the pilot's lock and after the member has left: every working member
- * still aboard `shipId` loses CREW_LEFT_MID_MISSION_MORALE_PENALTY morale, and so does the member stood
- * down (`standbyMemberId`; a dismissed member is gone). Returns `{ crew, effects }` as
- * recordCovertAcceptance does.
+ * still aboard `shipId` loses CREW_LEFT_MID_MISSION_MORALE_PENALTY morale, except one customs hold
+ * (`detained`), and so does the member stood down (`standbyMemberId`; a dismissed member is gone).
+ * Returns `{ crew, effects }` as recordCovertAcceptance does.
  */
 export async function recordCrewLeftMidMission(tx, shipId, traits, standbyMemberId = null) {
   const effects = [];
   const standingBy = standbyMemberId ? await tx.crewMember.findUnique({ where: { id: standbyMemberId } }) : null;
   for (const member of [...(await activeCrewOf(tx, shipId)), ...(standingBy ? [standingBy] : [])]) {
-    if (member.morale <= 0) continue;
+    if (member.morale <= 0 || member.detained) continue;
     const morale = moraleAfterLoss(member, CREW_LEFT_MID_MISSION_MORALE_PENALTY, traits);
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
