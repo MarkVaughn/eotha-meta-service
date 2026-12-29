@@ -21396,7 +21396,7 @@
         "tags": [
           "crew"
         ],
-        "description": "Docked only, at a dock with an academy. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 when the station has no academy, they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.",
+        "description": "Docked only, at a dock with an academy. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 while customs are holding them (crew_detained), when the station has no academy, they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21780,12 +21780,12 @@
             }
           },
           "409": {
-            "description": "Training needs a dock with an academy and this one has none, or the crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.",
+            "description": "Training needs a dock with an academy and this one has none, customs are holding the crew member, or they are already a Master, have not earned enough Seniority XP, or are Mutinous and refuse training.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Training needs a dock with an academy and this one has none, or the crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.",
+                  "description": "Training needs a dock with an academy and this one has none, customs are holding the crew member, or they are already a Master, have not earned enough Seniority XP, or are Mutinous and refuse training.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -21793,7 +21793,7 @@
                     },
                     "error": {
                       "type": "string",
-                      "description": "The refusal code: station_has_no_academy, already_master, insufficient_seniority_xp, crew_refuses_promotion."
+                      "description": "The refusal code: station_has_no_academy, crew_detained, already_master, insufficient_seniority_xp, crew_refuses_promotion."
                     },
                     "code": {
                       "type": "string",
@@ -21802,6 +21802,10 @@
                     "message": {
                       "type": "string",
                       "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "detainedUntil": {
+                      "type": "string",
+                      "description": "ISO 8601: when customs' hold ends (crew_detained)."
                     },
                     "requiredXp": {
                       "type": "integer",
@@ -21881,7 +21885,7 @@
         "tags": [
           "crew"
         ],
-        "description": "Docked only, at a dock with an infirmary: a colony, research, trading or guild shipyard dock that is a station, or such a moon or planet outpost that is comfortable or thriving (never a mining dock). Pays the infirmary to clear the trauma of a crew member aboard at once and raise their morale to at least the nominal floor; the fee follows the patient's rank and is waived by an active Adept or Master Doctor aboard. Refused with 404 for no such crew member, 409 when the station has no infirmary, the crew member is not aboard or not traumatized, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.",
+        "description": "Docked only, at a dock with an infirmary: a colony, research, trading or guild shipyard dock that is a station, or such a moon or planet outpost that is comfortable or thriving (never a mining dock). Pays the infirmary to clear the trauma of a crew member aboard at once and raise their morale to at least the nominal floor; the fee follows the patient's rank and is waived by an active Adept or Master Doctor aboard. Refused with 404 for no such crew member, 409 when the station has no infirmary, the crew member is not aboard, held by customs (crew_detained) or not traumatized, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.",
         "requestBody": {
           "required": true,
           "content": {
@@ -22265,12 +22269,12 @@
             }
           },
           "409": {
-            "description": "The station has no infirmary, the crew member is not aboard, or they are not suffering from trauma.",
+            "description": "The station has no infirmary, the crew member is not aboard, customs are holding them, or they are not suffering from trauma.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The station has no infirmary, the crew member is not aboard, or they are not suffering from trauma.",
+                  "description": "The station has no infirmary, the crew member is not aboard, customs are holding them, or they are not suffering from trauma.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -22278,7 +22282,7 @@
                     },
                     "error": {
                       "type": "string",
-                      "description": "The refusal code: station_has_no_infirmary, crew_not_active, crew_not_traumatized."
+                      "description": "The refusal code: station_has_no_infirmary, crew_not_active, crew_detained, crew_not_traumatized."
                     },
                     "code": {
                       "type": "string",
@@ -22287,6 +22291,10 @@
                     "message": {
                       "type": "string",
                       "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "detainedUntil": {
+                      "type": "string",
+                      "description": "ISO 8601: when customs' hold ends (crew_detained)."
                     }
                   }
                 }
@@ -27315,7 +27323,7 @@
         "tags": [
           "expeditions"
         ],
-        "description": "Settles an away team claim the engine signed, once. A repeat is refused with the first settlement (409 away_team_claim_replayed).",
+        "description": "Settles an away team claim the engine signed, once. A repeat is refused with the first settlement (409 away_team_claim_replayed). A claim naming a member customs are holding is refused whole (409 away_team_crew_detained, with crew_ids) and can be relayed after the hold ends, unless its completedAtMs is at or before the seizure.",
         "requestBody": {
           "required": true,
           "content": {
@@ -27813,6 +27821,7 @@
                         "away_team_claim_unsettleable",
                         "away_team_crew_not_aboard",
                         "away_team_crew_traumatized",
+                        "away_team_crew_detained",
                         "cargo_hold_full",
                         "credit_overflow"
                       ],

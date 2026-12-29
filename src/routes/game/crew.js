@@ -96,12 +96,12 @@ const activateSchema = crewActionSchema({
 });
 const promoteSchema = crewActionSchema({
   summary: 'Train a crew member into the next rank',
-  description: 'Docked only, at a dock with an academy. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 when the station has no academy, they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only, at a dock with an academy. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 while customs are holding them (crew_detained), when the station has no academy, they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   response: promoteResponses
 });
 const treatTraumaSchema = crewActionSchema({
   summary: 'Treat a crew member\'s expedition trauma',
-  description: 'Docked only, at a dock with an infirmary: a colony, research, trading or guild shipyard dock that is a station, or such a moon or planet outpost that is comfortable or thriving (never a mining dock). Pays the infirmary to clear the trauma of a crew member aboard at once and raise their morale to at least the nominal floor; the fee follows the patient\'s rank and is waived by an active Adept or Master Doctor aboard. Refused with 404 for no such crew member, 409 when the station has no infirmary, the crew member is not aboard or not traumatized, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only, at a dock with an infirmary: a colony, research, trading or guild shipyard dock that is a station, or such a moon or planet outpost that is comfortable or thriving (never a mining dock). Pays the infirmary to clear the trauma of a crew member aboard at once and raise their morale to at least the nominal floor; the fee follows the patient\'s rank and is waived by an active Adept or Master Doctor aboard. Refused with 404 for no such crew member, 409 when the station has no infirmary, the crew member is not aboard, held by customs (crew_detained) or not traumatized, 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   response: treatTraumaResponses
 });
 
@@ -172,7 +172,7 @@ const MESSAGES = {
   class_already_active: 'A crew member of that class is already aboard.',
   insufficient_faction_rep: "Your standing with this station's governing faction is too low to hire them.",
   insufficient_credits: 'Not enough credits for this crew service; requiredCredits is the amount needed.',
-  crew_detained: 'Customs are holding this crew member: they cannot be dismissed or moved until the hold ends.',
+  crew_detained: 'Customs are holding this crew member: they cannot be dismissed, moved, trained or treated until the hold ends.',
   crew_not_engineer: 'Only an Engineer can configure component overdrive.',
   jury_rig_slots_exceeded: 'That Engineer cannot overdrive that many components.',
   COMPONENT_NOT_INSTALLED: 'Overdrive requires an installed component; Tier 0 is unequipped.',
@@ -379,10 +379,11 @@ export default async function crewRoutes(fastify) {
       ...(outcome.docking.applied && { docking: outcome.docking }) });
   });
 
+  // A member customs hold is not aboard: they cannot leave the roster or the ship, be trained or be treated.
   // Engineer removal needs no loadout guard: only effective operation falls back; stored components,
   // credits and hull budget never change. Leaving while the pilot holds a mission is allowed but costs
   // morale (recordCrewLeftMidMission), which also takes the place of the phase-2 wage-dodging lock.
-  function leaveRefusal(member) {
+  function detainedRefusal(member) {
     if (member?.detainedUntil && member.detainedUntil.getTime() > Date.now()) return { code: 'crew_detained', detainedUntil: member.detainedUntil.toISOString() };
     return undefined;
   }
@@ -396,7 +397,7 @@ export default async function crewRoutes(fastify) {
       const ship = await lockActiveShip(tx, request.user);
       const member = await tx.crewMember.findFirst({ where: { id: request.body.crewId, playerId: request.user.sub } });
       if (!member) return { refused: { code: 'crew_not_found' } };
-      const refused = leaveRefusal(member);
+      const refused = detainedRefusal(member);
       if (refused) return { refused };
       const aboard = member.status === CREW_STATUS.ACTIVE && member.spaceshipId === ship.id;
       const onMission = aboard && (await holdsActiveMission(tx, ship.playerId));
@@ -417,7 +418,7 @@ export default async function crewRoutes(fastify) {
       const member = await tx.crewMember.findFirst({ where: { id: request.body.crewId, playerId } });
       if (!member) return { refused: { code: 'crew_not_found' } };
       if (member.status !== CREW_STATUS.ACTIVE || member.spaceshipId !== ship.id) return { refused: { code: 'crew_not_active' } };
-      const refused = leaveRefusal(member);
+      const refused = detainedRefusal(member);
       if (refused) return { refused };
       if ((await standbyCrewOf(tx, playerId)).length >= MAX_STANDBY_CREW) return { refused: { code: 'standby_full', maxStandbyCrew: MAX_STANDBY_CREW } };
       const paid = await changeCredits(tx, playerId, -STANDBY_TRANSFER_FEE_CREDITS, { reason: CREDIT_REASONS.CREW_STANDBY, referenceId: member.id });
@@ -489,7 +490,7 @@ export default async function crewRoutes(fastify) {
 
   // Trains a crew member into the next rank at a station's academy: needs a dock whose receipt signs one, the
   // Seniority XP for the rank and its fee, and a morale that has not fallen to Mutinous. Their wage share steps
-  // up with the rank.
+  // up with the rank. A member customs hold cannot be trained.
   fastify.post('/crew/promote', { schema: promoteSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     if (!stationRoomIds(request.body.dockedReceipt.stationRooms).includes('ACADEMY_LAB')) {
@@ -500,7 +501,7 @@ export default async function crewRoutes(fastify) {
       const ship = await lockActiveShip(tx, request.user);
       const member = await tx.crewMember.findFirst({ where: { id: request.body.crewId, playerId } });
       if (!member) return { refused: { code: 'crew_not_found' } };
-      const refused = promotionRefusal(member);
+      const refused = detainedRefusal(member) ?? promotionRefusal(member);
       if (refused) return { refused };
       const { toRank, feeCredits } = promotionTerms(member, ship.traits);
       // Guarded decrement, so concurrent spends cannot overdraw; the rank change rolls back with it.
@@ -520,6 +521,7 @@ export default async function crewRoutes(fastify) {
 
   // Pays a station infirmary to clear a crew member's expedition trauma at once and bring their morale up to
   // the nominal floor. The fee follows the patient's rank and is waived by an active Adept or Master Doctor.
+  // A patient customs hold cannot be treated.
   fastify.post('/crew/treat-trauma', { schema: treatTraumaSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
     if (!hasInfirmary(request.body.dockedReceipt)) return reply.code(STATUS.station_has_no_infirmary).send(refusal({ code: 'station_has_no_infirmary' }));
@@ -529,6 +531,8 @@ export default async function crewRoutes(fastify) {
       const member = await tx.crewMember.findFirst({ where: { id: request.body.crewId, playerId } });
       if (!member) return { refused: { code: 'crew_not_found' } };
       if (member.status !== CREW_STATUS.ACTIVE || member.spaceshipId !== ship.id) return { refused: { code: 'crew_not_active' } };
+      const refused = detainedRefusal(member);
+      if (refused) return { refused };
       const nowMs = Date.now();
       if (!isTraumatized(member, nowMs)) return { refused: { code: 'crew_not_traumatized' } };
       const feeCredits = treatmentFee(member, ship.crew, nowMs);

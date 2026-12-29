@@ -439,7 +439,8 @@ export const promoteResponses = {
   ...dockedErrors({
     pay: paymentRequired(['insufficient_credits'], requiredCredits),
     404: crewNotFound,
-    409: ownRefusal(['station_has_no_academy', 'already_master', 'insufficient_seniority_xp', 'crew_refuses_promotion'], 'Training needs a dock with an academy and this one has none, or the crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.', {
+    409: ownRefusal(['station_has_no_academy', 'crew_detained', 'already_master', 'insufficient_seniority_xp', 'crew_refuses_promotion'], 'Training needs a dock with an academy and this one has none, customs are holding the crew member, or they are already a Master, have not earned enough Seniority XP, or are Mutinous and refuse training.', {
+      ...detainedUntil,
       requiredXp: { type: 'integer', description: 'insufficient_seniority_xp: the XP the next rank asks.' },
       seniorityXp: { type: 'integer', description: 'insufficient_seniority_xp: the member\'s XP.' },
       morale: { type: 'integer', description: 'crew_refuses_promotion: the member\'s morale.' }
@@ -456,7 +457,7 @@ export const treatTraumaResponses = {
   ...dockedErrors({
     pay: paymentRequired(['insufficient_credits'], requiredCredits),
     404: crewNotFound,
-    409: ownRefusal(['station_has_no_infirmary', 'crew_not_active', 'crew_not_traumatized'], 'The station has no infirmary, the crew member is not aboard, or they are not suffering from trauma.')
+    409: ownRefusal(['station_has_no_infirmary', 'crew_not_active', 'crew_detained', 'crew_not_traumatized'], 'The station has no infirmary, the crew member is not aboard, customs are holding them, or they are not suffering from trauma.', detainedUntil)
   })
 };
 

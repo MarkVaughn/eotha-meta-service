@@ -104,6 +104,7 @@ export const settleResponses = {
     'Already settled (away_team_claim_replayed answers the first settlement), never settleable, or not settleable now.',
     [
       'away_team_claim_replayed', 'away_team_claim_unsettleable', 'away_team_crew_not_aboard', 'away_team_crew_traumatized',
+      'away_team_crew_detained',
       'cargo_hold_full', 'credit_overflow'
     ],
     { ...settlementFields, problem: string, recorded: boolean, recorded_at: string, replayed: boolean, crew_ids: array(string) }
