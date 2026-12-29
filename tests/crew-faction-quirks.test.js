@@ -340,6 +340,17 @@ describe('BY_THE_BOOK on accepting a contract', () => {
     assert.deepEqual(effects[0].quirkEffects, [{ quirk: 'BY_THE_BOOK', effect: 'COVERT_ACCEPTED', moraleLoss: 8 }]);
   });
 
+  test('a member customs hold loses nothing', async () => {
+    const pilot = await newPilot('Book');
+    const aboard = await addCrew(pilot, { crewClass: 'CHEF', quirkId: BY_THE_BOOK, morale: 60 });
+    const held = await addCrew(pilot, { crewClass: 'PILOT', quirkId: BY_THE_BOOK, morale: 60, detainedUntil: new Date(Date.now() + 3_600_000) });
+    const res = await accept(pilot, covertOffer(pilot));
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await row(aboard.id)).morale, 67);
+    assert.equal((await row(held.id)).morale, 75);
+    assert.deepEqual(json(res).crew_morale.map((effect) => effect.crewId), [aboard.id]);
+  });
+
   test('an overt contract costs nothing', async () => {
     const pilot = await newPilot('Book');
     const crew = await addCrew(pilot, { crewClass: 'CHEF', quirkId: BY_THE_BOOK, morale: 60 });
