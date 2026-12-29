@@ -35,7 +35,7 @@ import {
   addSeniorityXp,
   moraleAfterGain,
   moraleAfterLoss,
-  moraleAfterPartisan,
+  moraleAfterChange,
   moraleBand,
   partisanMoraleDelta,
   promotionTerms,
@@ -487,7 +487,7 @@ export async function recordCrewSettlement(tx, ship, payroll, { settlement, payo
     if (isMissionSettlement && aboard.has(member.id) && morale > 0) {
       const partisan = partisanMoraleDelta(member, factionDeltas, { cleanCovert });
       if (partisan !== 0) {
-        morale = moraleAfterPartisan({ ...member, morale }, partisan, ship.traits);
+        morale = moraleAfterChange({ ...member, morale }, partisan, ship.traits);
         effect.partisanMoraleDelta = partisan;
       }
       if (berth.moraleHit > 0 && morale > 0) {

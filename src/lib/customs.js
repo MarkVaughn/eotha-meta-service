@@ -6,7 +6,7 @@ import {
 } from '../config/customs.js';
 import { isFactionId } from '../config/factions.js';
 import { SENTINEL_ENCOUNTER_REPUTATION } from '../config/regulation.js';
-import { abandonPenalty, moraleAfterLoss, moraleAfterPartisan, moraleBand, partisanMoraleDelta } from '../config/crew-morale.js';
+import { abandonPenalty, moraleAfterLoss, moraleAfterChange, moraleBand, partisanMoraleDelta } from '../config/crew-morale.js';
 import { fromStoredOffer } from './active-mission.js';
 import { activeCrewOf } from './crew.js';
 import { isLegacyRow } from './mission-offer.js';
@@ -192,7 +192,7 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs, as
     }
     // The standing the capture cost the pilot with each faction, weighed by what the member feels for them.
     const partisan = partisanMoraleDelta(member, reputationChanges.map(({ faction_id: factionId, delta }) => ({ factionId, delta })));
-    if (partisan !== 0) morale = moraleAfterPartisan({ ...member, morale }, partisan, ship.traits);
+    if (partisan !== 0) morale = moraleAfterChange({ ...member, morale }, partisan, ship.traits);
     if (morale === member.morale) continue;
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     crewMorale.push({

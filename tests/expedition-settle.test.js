@@ -42,17 +42,17 @@ describe('POST /game/expeditions/settle', () => {
     assert.ok(body.token);
 
     const science = await crewRow(team.science);
-    assert.equal(science.morale, 88);
+    assert.equal(science.morale, 89); // 80 + 8, +1 Good-Natured (addCrew's quirk)
     assert.equal(science.seniorityXp, 55);
     assert.equal(science.traumaUntil, null);
     const engineer = await crewRow(team.engineer);
-    assert.equal(engineer.morale, 50);
+    assert.equal(engineer.morale, 51); // 75 - 25, 1 less for Good-Natured
     assert.equal(engineer.seniorityXp, 20);
     assert.equal(engineer.traumaType, 'RADIATION_BURNS');
     const window = engineer.traumaUntil.getTime() - EXPEDITION_TRAUMA_DURATION_MS;
     assert.ok(window >= before && window <= Date.now(), 'traumaUntil is 45 minutes from the settlement');
     assert.equal(EXPEDITION_TRAUMA_DURATION_MS, 45 * MIN);
-    assert.deepEqual(body.crew.map((entry) => entry.morale).sort(), [50, 88]);
+    assert.deepEqual(body.crew.map((entry) => entry.morale).sort(), [51, 89]);
     assert.equal(body.crew.find((entry) => entry.crew_id === team.engineer.id).trauma.type, 'RADIATION_BURNS');
 
     const cargo = await hold(p);
@@ -223,7 +223,7 @@ describe('POST /game/expeditions/settle', () => {
     assert.equal(res.net_credits, 9000);
     assert.equal((await crewRow(resigned)).morale, 0);
     assert.equal((await crewRow(resigned)).seniorityXp, 7);
-    assert.equal((await crewRow(away)).morale, 80);
+    assert.equal((await crewRow(away)).morale, 81);
   });
 
   test('refuses a claim naming crew who are not active crew of the ship, applying nothing', async () => {
@@ -277,6 +277,106 @@ describe('POST /game/expeditions/settle', () => {
     }));
     assert.equal((await crewRow(high)).morale, 100);
     assert.equal((await crewRow(low)).morale, 0);
+  });
+
+  test('the morale change counts as one gain or one loss under the member quirk, and 0 changes nothing', async () => {
+    const p = await newPilot('Quirks');
+    const cases = [
+      // [quirkId, morale before, signed moraleDelta, morale after, morale_band]
+      ['Q01', 83, 1, 85, 'INSPIRED'], // Good-Natured: +1 on the gain
+      ['Q01', 50, -10, 41, 'DISGRUNTLED'], // Good-Natured: 1 less on the loss
+      ['Q02', 60, 8, 68, 'NOMINAL'], // Modest moves no morale
+      ['Q01', 60, 0, 60, 'NOMINAL'],
+      ['Q01', 0, 30, 0, 'RESIGNED']
+    ];
+    const crew = [];
+    for (const [quirkId, morale] of cases) crew.push(await addCrew(p, { crewClass: 'SCIENCE', quirkId, morale }));
+    const res = await settle(p, signedClaim(p, [], {
+      captainXp: 0,
+      crewStates: cases.map(([, , moraleDelta], i) => ({ crewId: crew[i].id, moraleDelta }))
+    }));
+    assert.equal(res.statusCode, 200, res.body);
+    const effects = new Map(json(res).crew.map((entry) => [entry.crew_id, entry]));
+    for (const [i, [, before, , morale, band]] of cases.entries()) {
+      const entry = effects.get(crew[i].id);
+      assert.deepEqual([entry.morale_before, entry.morale, entry.morale_band], [before, morale, band]);
+      assert.equal((await crewRow(crew[i])).morale, morale);
+    }
+  });
+
+  test('Shore Contacts and Warm Berth soften a morale loss, not a gain', async () => {
+    for (const [skills, pilotQuirk, afterLoss] of [
+      [['C2_SHORE_CONTACTS'], null, 45], // 20 x 0.75 = 15
+      [[], 'PQ_WARM_BERTH', 43] // 20 x 0.85 = 17
+    ]) {
+      const p = await newPilot('Softened');
+      await giveSkills(p, skills, pilotQuirk);
+      const hurt = await addCrew(p, { crewClass: 'SCIENCE', quirkId: 'Q02', morale: 60 });
+      const glad = await addCrew(p, { crewClass: 'ENGINEER', quirkId: 'Q02', morale: 60 });
+      const res = await settle(p, signedClaim(p, [], {
+        captainXp: 0,
+        crewStates: [{ crewId: hurt.id, moraleDelta: -20 }, { crewId: glad.id, moraleDelta: 20 }]
+      }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal((await crewRow(hurt)).morale, afterLoss);
+      assert.equal((await crewRow(glad)).morale, 80);
+    }
+  });
+
+  test('seniority XP is scaled by the member quirk and Mentor\'s Eye, and 0 stays 0', async () => {
+    for (const [pilotQuirk, expected] of [
+      [null, { Q03: 115, Q07: 85, Q02: 100 }],
+      ['PQ_MENTOR_EYE', { Q03: 132, Q07: 98, Q02: 115 }] // x1.15 on top of the quirk
+    ]) {
+      const p = await newPilot('Studious');
+      await giveSkills(p, [], pilotQuirk);
+      const crew = {};
+      for (const quirkId of Object.keys(expected)) crew[quirkId] = await addCrew(p, { crewClass: 'SCIENCE', quirkId, seniorityXp: 10 });
+      const idle = await addCrew(p, { crewClass: 'ENGINEER', quirkId: 'Q03', seniorityXp: 10 });
+      const res = await settle(p, signedClaim(p, [], {
+        captainXp: 0,
+        crewStates: [
+          ...Object.values(crew).map((member) => ({ crewId: member.id, seniorityXpEarned: 100 })),
+          { crewId: idle.id, seniorityXpEarned: 0 }
+        ]
+      }));
+      assert.equal(res.statusCode, 200, res.body);
+      const effects = new Map(json(res).crew.map((entry) => [entry.crew_id, entry]));
+      for (const [quirkId, gain] of Object.entries(expected)) {
+        const entry = effects.get(crew[quirkId].id);
+        assert.deepEqual([entry.seniority_xp_earned, entry.seniority_xp], [gain, 10 + gain], quirkId);
+        assert.equal((await crewRow(crew[quirkId])).seniorityXp, 10 + gain, quirkId);
+      }
+      assert.equal(effects.get(idle.id).seniority_xp_earned, 0);
+      assert.equal((await crewRow(idle)).seniorityXp, 10);
+    }
+  });
+
+  test('a Loyalist earns its home bonus on an expedition for a mission of its faction, but no mission morale', async () => {
+    for (const [missionId, homeFactionId, gain] of [
+      ['mission-home', 'alpha', 140],
+      ['mission-home', 'gamma', 100], // the faction the mission works against
+      ['', 'alpha', 100] // no mission
+    ]) {
+      const p = await newPilot('Loyal');
+      await app.prisma.playerMission.create({
+        data: {
+          playerId: p.id,
+          missionId: 'mission-home',
+          originStationId: randomUUID(),
+          offer: { mission_id: 'mission-home', faction_id: 'alpha', opposed_faction_id: 'gamma' }
+        }
+      });
+      const member = await addCrew(p, { crewClass: 'SCIENCE', quirkId: 'Q16', homeFactionId, morale: 60 });
+      const res = await settle(p, signedClaim(p, [], {
+        missionId,
+        captainXp: 0,
+        crewStates: [{ crewId: member.id, seniorityXpEarned: 100 }]
+      }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).crew[0].seniority_xp_earned, gain);
+      assert.equal((await crewRow(member)).morale, 60);
+    }
   });
 
   test('a mission expedition moves the sponsor and the rival through the reputation ledger', async () => {
@@ -417,7 +517,7 @@ describe('POST /game/expeditions/settle', () => {
     // No cargo, so no new lease: the connected engine session is not fenced out.
     assert.equal(await hold(p), null);
     assert.equal(app.jwt.verify(res.token).cargo, undefined);
-    assert.equal((await crewRow(member)).morale, 70);
+    assert.equal((await crewRow(member)).morale, 71);
     assert.equal(await hold(p), null);
   });
 });
@@ -790,7 +890,7 @@ describe('a claim naming crew who have since been permanently removed', () => {
     assert.equal(body.xp_awarded, 250);
     assert.equal(body.recovered_lots, 1);
     assert.deepEqual(body.crew.map((entry) => entry.crew_id), [team.science.id]);
-    assert.equal((await crewRow(team.science)).morale, 88);
+    assert.equal((await crewRow(team.science)).morale, 89);
     const manifest = json(await crewManifest(p)).manifest;
     assert.equal(Buffer.from(manifest.last_claim_nonce, 'base64').toString('hex'), nonceHexOf(claim));
     assert.equal(json(await settle(p, claim)).code, 'away_team_claim_replayed');

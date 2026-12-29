@@ -165,9 +165,10 @@ export function settleUtilization(member, settlement, ctx, { deferred, traits })
 }
 
 /**
- * The seniority XP a utilized member earns from a mission that awarded the Captain `captainXp`: the
- * quirk's multiplier, a LOYALIST's `homeXpMult` on top when `settlement` is for its home faction, and the pilot quirk
- * among the captain's `traits`.
+ * The seniority XP a member earns from a base of `captainXp` (the XP a mission awarded the Captain to a
+ * utilized member, or the engine's `seniorityXpEarned` from an expedition): the quirk's multiplier, a
+ * LOYALIST's `homeXpMult` on top when `settlement` is for its home faction, and the pilot quirk among the
+ * captain's `traits`.
  */
 export const seniorityXpGain = (member, captainXp, settlement = {}, traits = []) =>
   Math.round(captainXp * (QUIRKS[member.quirkId]?.xpMult ?? 1) * (loyalty(member, settlement) === 'HOME' ? QUIRKS[member.quirkId].homeXpMult : 1)
@@ -192,11 +193,11 @@ export function partisanMoraleDelta(member, factionDeltas, { cleanCovert = false
 }
 
 /**
- * `member`'s morale after a partisan shift of `delta` (partisanMoraleDelta): a gain like any other (the
- * quirk's gain bonus counts), a loss like any other (the captain's traits and the quirk scale it). A
- * member who has resigned (0) stays there.
+ * `member`'s morale after a signed change of `delta` (a partisan shift, or an expedition's morale change):
+ * a gain like any other (the quirk's gain bonus counts), a loss like any other (the captain's traits and
+ * the quirk scale it). A change of 0 changes nothing, and a member who has resigned (0) stays there.
  */
-export function moraleAfterPartisan(member, delta, traits = []) {
+export function moraleAfterChange(member, delta, traits = []) {
   if (delta === 0 || member.morale <= 0) return member.morale;
   return delta > 0 ? moraleAfterGain(member, delta) : moraleAfterLoss(member, -delta, traits);
 }
