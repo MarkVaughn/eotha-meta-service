@@ -9,6 +9,8 @@ export const MAX_REWARD_CREDITS = 2_147_483_647; // Player.credits is a 32-bit I
 // completed mission that can still be on a board is named.
 export const COMPLETED_IDS_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const COMPLETED_IDS_MAX = 200;
+// The most offers one POST /game/missions/crew-opinions answers: a mission board's worth.
+export const CREW_OPINIONS_MAX_OFFERS = 32;
 
 // How far ahead of this process's clock the engine may have signed an offer (clock skew).
 // Only the not-in-the-future bound is relaxed; expiry is not.

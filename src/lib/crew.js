@@ -32,8 +32,12 @@ import {
 } from '../config/crew.js';
 import { MAX_REWARD_CREDITS } from '../config/missions.js';
 import {
+  MORALE_REASONS,
   SETTLEMENT,
   addSeniorityXp,
+  changeAmount,
+  covertAcceptLoss,
+  crewOpinion,
   moraleAfterGain,
   moraleAfterLoss,
   moraleAfterChange,
@@ -44,7 +48,8 @@ import {
   abandonPenalty,
   covertAcceptPenalty,
   isUtilized,
-  settleUtilization
+  settleUtilization,
+  utilizationChanges
 } from '../config/crew-morale.js';
 import { isCovert, isLegacyRow } from './mission-offer.js';
 import { missionFaction } from './reputation.js';
@@ -337,9 +342,9 @@ export const missionSettlement = (offer) => ({
 export async function recordCovertAcceptance(tx, shipId, traits, covert) {
   const effects = [];
   for (const member of await activeCrewOf(tx, shipId)) {
-    const loss = covert ? covertAcceptPenalty(member.quirkId) : 0;
-    if (!loss || member.morale <= 0 || member.detained) continue;
-    const morale = moraleAfterLoss(member, loss, traits);
+    const cost = covertAcceptLoss(member, covert, traits);
+    if (!cost || member.morale <= 0) continue;
+    const morale = Math.max(0, member.morale - cost);
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
       crewId: member.id,
@@ -347,10 +352,40 @@ export async function recordCovertAcceptance(tx, shipId, traits, covert) {
       moraleBefore: member.morale,
       morale,
       moraleBand: moraleBand(morale, member.quirkId),
-      quirkEffects: [{ quirk: 'BY_THE_BOOK', effect: 'COVERT_ACCEPTED', moraleLoss: loss }]
+      quirkEffects: [{ quirk: 'BY_THE_BOOK', effect: 'COVERT_ACCEPTED', moraleLoss: covertAcceptPenalty(member.quirkId) }]
     });
   }
   return { crew: await activeCrewOf(tx, shipId), effects };
+}
+
+/**
+ * What each working member aboard `ship` (readActiveShip's result) thinks of the mission `offer`, as
+ * `[{ crew_id, crew_class, opinion, expected_morale_change, reasons: [{ code, morale_change }] }]`: the morale
+ * accepting it and completing it on time, undetected, without a bribe and paid in full would move, before the 0 to
+ * 100 limit. The amounts are the ones recordCovertAcceptance and recordCrewSettlement apply. Berth friction and
+ * cohesion, the same for every mission, are left out. Touches no database.
+ */
+export function missionCrewOpinions(ship, offer) {
+  const aboard = ship.crew.filter((member) => !member.detained);
+  const ctx = utilizationCtx(ship, aboard.length);
+  const settlement = missionSettlement(offer);
+  // The standing such a completion moves is the sponsor's alone; the crew's partisan morale reads only its sign.
+  const factionDeltas = [{ factionId: settlement.sponsorFactionId, delta: settlement.reputationChange }];
+  return aboard.filter((member) => member.morale > 0).map((member) => {
+    const reasons = [];
+    const covertLoss = covertAcceptLoss(member, settlement.covert, ship.traits);
+    if (covertLoss) reasons.push({ reason: MORALE_REASONS.COVERT_WORK, change: -covertLoss });
+    reasons.push(...utilizationChanges(member, settlement, ctx, { deferred: false, traits: ship.traits }).changes);
+    const partisan = changeAmount(member, partisanMoraleDelta(member, factionDeltas, { cleanCovert: settlement.covert }), ship.traits);
+    if (partisan) reasons.push({ reason: MORALE_REASONS.FACTION_STANDING, change: partisan });
+    return {
+      crew_id: member.id,
+      crew_class: member.crewClass,
+      opinion: crewOpinion(reasons),
+      expected_morale_change: reasons.reduce((sum, { change }) => sum + change, 0),
+      reasons: reasons.map(({ reason, change }) => ({ code: reason, morale_change: change }))
+    };
+  });
 }
 
 /**
