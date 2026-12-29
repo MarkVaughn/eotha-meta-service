@@ -331,14 +331,14 @@ export const missionSettlement = (offer) => ({
 /**
  * Inside the transaction that accepts a mission, holding the pilot's lock: when it is `covert`, every
  * working member of the active crew aboard `shipId` with a covertAcceptPenalty (BY_THE_BOOK) loses that
- * much morale. Returns `{ crew, effects }`: the active crew as stored now (for the token the caller
- * reissues) and what happened to each member who lost morale.
+ * much morale, except one customs hold (`detained`). Returns `{ crew, effects }`: the active crew as stored
+ * now (for the token the caller reissues) and what happened to each member who lost morale.
  */
 export async function recordCovertAcceptance(tx, shipId, traits, covert) {
   const effects = [];
   for (const member of await activeCrewOf(tx, shipId)) {
     const loss = covert ? covertAcceptPenalty(member.quirkId) : 0;
-    if (!loss || member.morale <= 0) continue;
+    if (!loss || member.morale <= 0 || member.detained) continue;
     const morale = moraleAfterLoss(member, loss, traits);
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
