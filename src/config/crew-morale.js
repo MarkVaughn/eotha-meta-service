@@ -229,7 +229,7 @@ export const addSeniorityXp = (xp, gain) => Math.min(MAX_SENIORITY_XP, xp + gain
 /** The rank above `rank`, or null for a Master. */
 export const nextRank = (rank) => RANKS[RANKS.indexOf(rank) + 1] ?? null;
 
-/** What promoting `member` into the next rank costs at a station lounge (the quirk moves the fee), or null. */
+/** What promoting `member` into the next rank costs (the quirk moves the fee), or null. */
 export function promotionTerms(member, traits = []) {
   const to = nextRank(member.rank);
   if (!to) return null;
