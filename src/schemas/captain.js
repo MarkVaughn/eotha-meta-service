@@ -262,7 +262,7 @@ export const restResponses = {
         moraleBand: enumOf(MORALE_BANDS),
         moraleGain: integer
       }, { required: ['crewId', 'crewClass', 'moraleBefore', 'morale', 'moraleBand', 'moraleGain'] }),
-      { description: 'What the stay did for each working crew member aboard (a resigned member, at morale 0, is not listed).' }),
+      { description: 'What the stay did for each working crew member aboard (a resigned member, at morale 0, and one customs hold are not listed).' }),
       crew: array({ $ref: 'CaptainCrewMember#' }, { description: 'The crew aboard after the stay.' }),
       docking: {
         ...object({

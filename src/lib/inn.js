@@ -49,7 +49,8 @@ export async function nextStayAtMs(db, ship, receipt) {
  * Inside the transaction that holds the pilot's lock (`ship` is lockActiveShip's result, its dock already recorded
  * with recordCrewDock), after `nextStayAtMs` allowed it: an inn stay's shore leave at `nowMs`, on the terms of the
  * dock's kind (dockLeaveKind, shoreLeaveTerms), as for the free leave a docking gives. Every working member aboard
- * recovers that gain up to the rested cap, on top of any the docking itself just gave; a resigned member (morale 0) is
+ * recovers that gain up to the rested cap, on top of any the docking itself just gave; a member customs hold
+ * (`detained`) is not aboard and gains nothing, and a resigned member (morale 0) is
  * not recovered by a stay, only by explicit shore leave. The stay is recorded at this dock, so the inn's cooldown runs
  * again from now; it is also this dock's last leave, so a docking here within SHORE_LEAVE_COOLDOWN_MS gives no further
  * free leave. The flight fatigue counted since the last leave starts over, or at an outpost with no galley is halved.
@@ -62,7 +63,7 @@ export async function restCrew(tx, ship, receipt, nowMs) {
   const { flightMult } = shoreLeaveTerms(crew, kind);
   const moraleGains = [];
   for (const member of crew) {
-    if (member.morale <= 0) continue;
+    if (member.detained || member.morale <= 0) continue;
     const { gain, cap } = shoreLeaveTerms(crew, kind, member, receipt.controllingFactionId);
     const morale = moraleAfterCappedGain(member, gain, cap);
     if (morale !== member.morale) await tx.crewMember.update({ where: { id: member.id }, data: { morale } });

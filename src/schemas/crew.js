@@ -149,7 +149,7 @@ export const CrewDocking = {
       rescueCredits: { type: 'integer', description: 'The arrears a resigned member was rescued for (twice back pay).' },
       morale: { type: 'integer', description: 'The morale after the dock.' },
       departed: { type: 'boolean', description: 'True when the member resigned and left the roster.' }
-    }, { required: ['crewId', 'moraleBefore', 'fatigueIntervals', 'morale'] }), { description: 'Each member the dock touched, aboard or on standby.' }),
+    }, { required: ['crewId', 'moraleBefore', 'fatigueIntervals', 'morale'] }), { description: 'Each member the dock touched, aboard or on standby; one customs hold is not listed.' }),
     departed: array(string, { description: 'The ids of the members who resigned and left.' })
   }, { required: ['applied'], description: 'What docking did to the crew; the other fields are present when applied is true.' })
 };

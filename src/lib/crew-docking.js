@@ -72,6 +72,9 @@ export async function recordFlakyDeparture(tx, ship, receipt, nowMs, docking) {
 
 /**
  * Under the pilot lock, after receipt verification. New docks consume flight/fatigue/recovery once.
+ * A member customs hold (`detained`) is not aboard: the docking changes nothing for them and lists no effect,
+ * so a stipend already pending waits for the first docking after their release. The ship's counted flight and
+ * cooldowns run on, and only flight counted after the release tires them.
  * The captain caps counted flight at two hours per leg (the raw signed baseline still advances).
  * Implicit docks NEVER delete resigned crew or restore their morale. Only explicit shore leave,
  * with allowDeparture, resolves active AND standby resignations. It may resolve pending zeros at
@@ -86,7 +89,7 @@ export async function recordCrewDock(tx, ship, receipt, {
   if (last != null && at < last) return { ship, docking: { applied: false } };
   const newDock = last == null || at > last;
   const standby = allowDeparture ? (await standbyCrewOf(tx, ship.playerId)).filter((m) => m.morale === 0) : [];
-  if (!newDock && (!allowDeparture || (!ship.crew.some((m) => m.morale === 0) && !standby.length))) {
+  if (!newDock && (!allowDeparture || (!ship.crew.some((m) => m.morale === 0 && !m.detained) && !standby.length))) {
     return { ship, docking: { applied: false } };
   }
   // Flight runs from the last applied undock, when one follows the previous dock (or no dock was recorded), to
@@ -109,6 +112,11 @@ export async function recordCrewDock(tx, ship, receipt, {
 
   for (const original of [...ship.crew, ...standby]) {
     const member = { ...original };
+    // Still on the roster and in their berth, so the rested cap and leave terms below read them as before.
+    if (member.detained) {
+      survivors.push(member);
+      continue;
+    }
     const active = aboard.has(member.id);
     const fatigue = newDock && active
       ? fatigueIntervals(flight, member, receipt.controllingFactionId) - fatigueIntervals(ship.flightMsSinceLeave, member, receipt.controllingFactionId) : 0;
@@ -169,6 +177,7 @@ export async function recordCrewDock(tx, ship, receipt, {
   // The same for every member: the leave clears the counted flight, or halves it at an outpost with no galley.
   const { flightMult } = shoreLeaveTerms(currentCrew, kind);
   for (const member of survivors) {
+    if (member.detained) continue;
     if (rescued.has(member.id)) {
       // Exactly one arrears recovery gain, never an additional station gain at the same dock.
       member.morale = moraleAfterCappedGain(member, MORALE_GAIN_PAY_ARREARS, leaveTerms.get(member.id)?.cap ?? cap);
