@@ -439,6 +439,7 @@ describe('the yard\'s services wait on the berth', () => {
       ['crew promote', 'POST', '/game/crew/promote', { crewId: randomUUID() }],
       ['crew treatment', 'POST', '/game/crew/treat-trauma', { crewId: randomUUID() }],
       ['shore leave', 'POST', '/game/crew/shore-leave', {}],
+      ['shore pay', 'POST', '/game/crew/shore-pay', {}],
       ['back pay with a receipt', 'POST', '/game/crew/pay-arrears', {}],
       ['inn stay', 'POST', '/game/captain/rest', {}],
       ['trait', 'POST', '/game/captain/trait', { traitId: TRAIT_IDS[0] }],

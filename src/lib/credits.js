@@ -41,6 +41,7 @@ export const CREDIT_REASONS = Object.freeze({
   REPAIR: 'REPAIR', // ship id
   CAPTAIN_DISCHARGE: 'CAPTAIN_DISCHARGE', // docked receipt nonce
   INN_STAY: 'INN_STAY', // station id
+  SHORE_PAY: 'SHORE_PAY', // station id
   CREW_HIRE: 'CREW_HIRE', // board candidate id
   CREW_STANDBY: 'CREW_STANDBY', // crew member id
   CREW_PROMOTION: 'CREW_PROMOTION', // crew member id

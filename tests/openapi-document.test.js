@@ -20,7 +20,7 @@ const GROUP_ROUTES = {
   crew: [
     'GET /game/crew', 'POST /game/crew/board', 'POST /game/crew/hire', 'POST /game/crew/dismiss', 'POST /game/crew/standby',
     'POST /game/crew/activate', 'POST /game/crew/jury-rig', 'POST /game/crew/promote', 'POST /game/crew/treat-trauma',
-    'POST /game/crew/shore-leave', 'POST /game/crew/pay-arrears'
+    'POST /game/crew/shore-leave', 'POST /game/crew/shore-pay', 'POST /game/crew/pay-arrears'
   ],
   captain: ['GET /game/captain', 'POST /game/captain/trait', 'POST /game/captain/rest'],
   'captain-retirement': ['GET /game/captain/retired', 'POST /game/captain/retire', 'POST /game/captain/doctrine', 'POST /game/captain/jury-rig'],

@@ -469,6 +469,35 @@ export const shoreLeaveResponses = {
   ...dockedErrors()
 };
 
+export const shorePayResponses = {
+  200: answer({
+    cost_credits: { type: 'integer', description: 'The price: for each member who gained, 5 (Novice), 10 (Adept) or 20 (Master) credits.' },
+    credits: creditsProperty,
+    paid_at_ms: { type: 'integer', description: 'Unix time in milliseconds of the purchase.' },
+    next_shore_pay_at_ms: { type: 'integer', description: 'Unix time in milliseconds before which this dock sells no further shore pay; it also takes a new docking.' },
+    crew_morale: array(object({
+      crewId: string,
+      crewClass: crewClassField,
+      moraleBefore: integer,
+      morale: integer,
+      moraleBand: moraleBandField,
+      moraleGain: integer
+    }, { required: ['crewId', 'crewClass', 'moraleBefore', 'morale', 'moraleBand', 'moraleGain'] }), { description: 'The members who gained, each paid for.' }),
+    crew: array(crewRef, { description: 'The crew aboard after the shore pay.' }),
+    docking: dockingProperty(true)
+  }, ['cost_credits', 'credits', 'paid_at_ms', 'next_shore_pay_at_ms', 'crew_morale', 'crew', 'docking'], 'The crew aboard took shore pay.'),
+  ...dockedErrors({
+    pay: paymentRequired(['insufficient_credits'], {
+      cost_credits: { type: 'integer', description: 'The price for every member who would gain (insufficient_credits).' },
+      credits: { type: 'integer', description: 'The pilot\'s balance (insufficient_credits).' }
+    }),
+    409: ownRefusal(['shore_pay_unavailable', 'shore_pay_cooldown', 'shore_pay_not_needed'],
+      'This dock sells no shore pay, the crew had it here in this docking or too recently, or no member would gain; nothing is charged or changed.', {
+        next_shore_pay_at_ms: { type: 'integer', description: 'shore_pay_cooldown: Unix time in milliseconds the cooldown at this dock ends.' }
+      })
+  })
+};
+
 export const payArrearsResponses = {
   200: answer({
     paid: array(object({
