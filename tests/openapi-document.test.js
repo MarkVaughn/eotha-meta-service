@@ -35,7 +35,7 @@ const GROUP_ROUTES = {
   missions: [
     'GET /game/missions/cooldown', 'GET /game/missions/lockouts', 'POST /game/missions/accept',
     'GET /game/missions/active', 'POST /game/missions/abandon', 'POST /game/missions/disembark',
-    'POST /game/missions/complete', 'POST /game/missions/seizure'
+    'POST /game/missions/complete', 'POST /game/missions/seizure', 'POST /game/missions/crew-opinions'
   ],
   charts: [
     'POST /game/charts/register-planet', 'POST /game/charts/claim-system', 'GET /game/charts/inventory',

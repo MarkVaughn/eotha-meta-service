@@ -6644,6 +6644,418 @@
         }
       }
     },
+    "/game/missions/crew-opinions": {
+      "post": {
+        "summary": "What the crew think of offered missions",
+        "tags": [
+          "missions"
+        ],
+        "description": "For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit; the reasons end at the loss that would make the member resign. Berth friction and cohesion, the same for every mission, are left out. Changes nothing; no docked receipt is needed and no signature is checked.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offers"
+                ],
+                "properties": {
+                  "offers": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mission_id",
+                        "type",
+                        "origin_station_id",
+                        "origin_system_h3",
+                        "offered_at_ms",
+                        "expires_at_ms",
+                        "pilot_id",
+                        "signature"
+                      ],
+                      "properties": {
+                        "mission_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "MISSION_TYPE_PASSAGE",
+                            "MISSION_TYPE_RESEARCH",
+                            "MISSION_TYPE_GATHER",
+                            "MISSION_TYPE_CHARTING",
+                            "MISSION_TYPE_CONVOY_ESCORT",
+                            "MISSION_TYPE_BOUNTY",
+                            "MISSION_TYPE_RESCUE_PASSAGE"
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 512,
+                          "default": ""
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 4096,
+                          "default": ""
+                        },
+                        "origin_station_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "origin_system_h3": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{15}$"
+                        },
+                        "destination_station_id": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "default": ""
+                        },
+                        "destination_system_h3": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "default": ""
+                        },
+                        "destination_node_h3": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "default": ""
+                        },
+                        "destination_lat": {
+                          "type": "number",
+                          "default": 0
+                        },
+                        "destination_lng": {
+                          "type": "number",
+                          "default": 0
+                        },
+                        "distance_hexes": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295,
+                          "default": 0
+                        },
+                        "required_berths": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295,
+                          "default": 0
+                        },
+                        "duration_limit_ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "default": 0
+                        },
+                        "reward_credits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647,
+                          "default": 0
+                        },
+                        "reputation_change": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647,
+                          "default": 0
+                        },
+                        "faction_id": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "default": ""
+                        },
+                        "expires_at_ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "offered_at_ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "pilot_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "signature": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9+/]{86}==$"
+                        },
+                        "resource_type": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "min_grade": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295
+                        },
+                        "quantity_m3": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295
+                        },
+                        "source_body_id": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "source_system_h3": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "source_node_h3": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "source_lat": {
+                          "type": "number"
+                        },
+                        "source_lng": {
+                          "type": "number"
+                        },
+                        "visibility": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "MISSION_VISIBILITY_UNSPECIFIED",
+                                "MISSION_VISIBILITY_OVERT",
+                                "MISSION_VISIBILITY_COVERT"
+                              ]
+                            },
+                            {
+                              "type": "integer",
+                              "enum": [
+                                0,
+                                1,
+                                2
+                              ]
+                            }
+                          ]
+                        },
+                        "archetype": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "MISSION_ARCHETYPE_UNSPECIFIED",
+                                "MISSION_ARCHETYPE_DIPLOMAT_ESCORT",
+                                "MISSION_ARCHETYPE_SABOTEUR_INSERTION",
+                                "MISSION_ARCHETYPE_SYNDICATE_EXTRACTION",
+                                "MISSION_ARCHETYPE_STRATEGIC_RECON",
+                                "MISSION_ARCHETYPE_FORBIDDEN_PLANET_SURVEY",
+                                "MISSION_ARCHETYPE_ARMS_DELIVERY",
+                                "MISSION_ARCHETYPE_ILLEGAL_CARGO_SMUGGLE",
+                                "MISSION_ARCHETYPE_TRAITOR_DEFECTOR_OP"
+                              ]
+                            },
+                            {
+                              "type": "integer",
+                              "enum": [
+                                0,
+                                1,
+                                2,
+                                3,
+                                4,
+                                5,
+                                6,
+                                7,
+                                8
+                              ]
+                            }
+                          ]
+                        },
+                        "opposed_faction_id": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "opposed_reputation_change": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "clandestine_bonus_credits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "carries_contraband_or_operative": {
+                          "type": "boolean"
+                        },
+                        "required_flying_colors_faction_id": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "unlock_voucher_nonce": {
+                          "type": "string",
+                          "pattern": "^([A-Za-z0-9+/]{22}==)?$"
+                        },
+                        "intel_lead_id": {
+                          "type": "string",
+                          "maxLength": 256
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "missions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "mission_id": {
+                            "type": "string"
+                          },
+                          "crew": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "crew_id": {
+                                  "type": "string"
+                                },
+                                "crew_class": {
+                                  "type": "string"
+                                },
+                                "opinion": {
+                                  "type": "string",
+                                  "enum": [
+                                    "LIKES",
+                                    "DISLIKES",
+                                    "MIXED",
+                                    "BORED",
+                                    "NEUTRAL"
+                                  ],
+                                  "description": "LIKES: only gains. DISLIKES: only losses, not only IDLE. MIXED: both a gain and a loss. BORED: only IDLE. NEUTRAL: no reason."
+                                },
+                                "expected_morale_change": {
+                                  "type": "integer",
+                                  "description": "The sum of the reasons, before the 0 to 100 limit."
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "SKILLS_USED",
+                                          "HOME_FACTION",
+                                          "COVERT_WORK",
+                                          "AGAINST_HOME_FACTION",
+                                          "FACTION_STANDING",
+                                          "IDLE"
+                                        ],
+                                        "description": "SKILLS_USED: the mission uses their class. HOME_FACTION: in its place, a Loyalist on a mission for their home faction. COVERT_WORK: what accepting a covert mission costs them. AGAINST_HOME_FACTION: a Loyalist sent against their home faction. FACTION_STANDING: the standing the mission moves, by their loyalties. IDLE: unused past their grace."
+                                      },
+                                      "morale_change": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "code",
+                                      "morale_change"
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "crew_id",
+                                "crew_class",
+                                "opinion",
+                                "expected_morale_change",
+                                "reasons"
+                              ]
+                            },
+                            "description": "The working members aboard."
+                          }
+                        },
+                        "required": [
+                          "mission_id",
+                          "crew"
+                        ]
+                      },
+                      "description": "In the order of the offers."
+                    }
+                  },
+                  "required": [
+                    "missions"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/game/missions/active": {
       "get": {
         "summary": "The missions the pilot holds",

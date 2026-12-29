@@ -1,3 +1,4 @@
+import { CREW_OPINIONS, MORALE_REASONS } from '../config/crew-morale.js';
 import { MISSION_TYPES } from '../lib/mission-offer.js';
 import {
   CARGO_CODES, VALIDATION_CODE, captainAwardFields, crewEffects, dockedCrewFields, gateForbidden, gatePayment, lots, payoutFields, refused, standings, tokenProperty
@@ -138,6 +139,29 @@ export const lockoutsResponses = {
     ))
   }, { required: ['lockouts', 'guild_bans'] }),
   ...standardErrors()
+};
+
+export const crewOpinionsResponses = {
+  200: object({
+    missions: array(object({
+      mission_id: string,
+      crew: array(object({
+        crew_id: string,
+        crew_class: string,
+        opinion: enumOf(Object.values(CREW_OPINIONS), {
+          description: 'LIKES: only gains. DISLIKES: only losses, not only IDLE. MIXED: both a gain and a loss. BORED: only IDLE. NEUTRAL: no reason.'
+        }),
+        expected_morale_change: { type: 'integer', description: 'The sum of the reasons, before the 0 to 100 limit.' },
+        reasons: array(object({
+          code: enumOf(Object.values(MORALE_REASONS), {
+            description: 'SKILLS_USED: the mission uses their class. HOME_FACTION: in its place, a Loyalist on a mission for their home faction. COVERT_WORK: what accepting a covert mission costs them. AGAINST_HOME_FACTION: a Loyalist sent against their home faction. FACTION_STANDING: the standing the mission moves, by their loyalties. IDLE: unused past their grace.'
+          }),
+          morale_change: integer
+        }, { required: ['code', 'morale_change'] }))
+      }, { required: ['crew_id', 'crew_class', 'opinion', 'expected_morale_change', 'reasons'] }), { description: 'The working members aboard.' })
+    }, { required: ['mission_id', 'crew'] }), { description: 'In the order of the offers.' })
+  }, { required: ['missions'] }),
+  ...standardErrors({ validated: true })
 };
 
 export const acceptResponses = {

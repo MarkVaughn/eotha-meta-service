@@ -47,17 +47,27 @@ export function moraleBand(morale, quirkId) {
 
 const clampMorale = (morale) => Math.min(MAX_CREW_MORALE, Math.max(0, morale));
 
-/** `morale` after a gain of `raw`: the member's quirk adds to every gain (GOOD_NATURED +1). */
-export const moraleAfterGain = (member, raw) => clampMorale(member.morale + raw + (QUIRKS[member.quirkId]?.moraleShift ?? 0));
+/** The morale a gain of `raw` is worth to `member`: its quirk adds to every gain (GOOD_NATURED +1). */
+export const gainAmount = (member, raw) => raw + (QUIRKS[member.quirkId]?.moraleShift ?? 0);
 
 /**
- * `morale` after a loss of `raw`: the captain's traits scale it (C2_SHORE_CONTACTS x0.75) and the
+ * The morale a loss of `raw` costs `member`: the captain's traits scale it (C2_SHORE_CONTACTS x0.75) and the
  * quirk takes a point off it (GOOD_NATURED), but a loss is never less than 1.
  */
-export function moraleAfterLoss(member, raw, traits = []) {
-  const loss = Math.max(1, Math.round(raw * traitCrewTerms(traits).moraleDecayMult) - (QUIRKS[member.quirkId]?.moraleShift ?? 0));
-  return clampMorale(member.morale - loss);
-}
+export const lossAmount = (member, raw, traits = []) =>
+  Math.max(1, Math.round(raw * traitCrewTerms(traits).moraleDecayMult) - (QUIRKS[member.quirkId]?.moraleShift ?? 0));
+
+/** A signed change of `delta` as `member` takes it: a gain (gainAmount), a loss (lossAmount, negative) or 0. */
+export const changeAmount = (member, delta, traits = []) => {
+  if (delta === 0) return 0;
+  return delta > 0 ? gainAmount(member, delta) : -lossAmount(member, -delta, traits);
+};
+
+/** `morale` after a gain of `raw` (gainAmount). */
+export const moraleAfterGain = (member, raw) => clampMorale(member.morale + gainAmount(member, raw));
+
+/** `morale` after a loss of `raw` (lossAmount). */
+export const moraleAfterLoss = (member, raw, traits = []) => clampMorale(member.morale - lossAmount(member, raw, traits));
 
 /**
  * `morale` after a gain of `raw` that stops at `cap`: a member already at or above the cap keeps what
@@ -130,6 +140,52 @@ export function loyalty(member, settlement) {
   return settlement.opposedFactionId && settlement.opposedFactionId === member.homeFactionId ? 'OPPOSED' : null;
 }
 
+// Why a mission moves a crew member's morale (POST /game/missions/crew-opinions).
+export const MORALE_REASONS = Object.freeze({
+  SKILLS_USED: 'SKILLS_USED',
+  HOME_FACTION: 'HOME_FACTION',
+  COVERT_WORK: 'COVERT_WORK',
+  AGAINST_HOME_FACTION: 'AGAINST_HOME_FACTION',
+  FACTION_STANDING: 'FACTION_STANDING',
+  IDLE: 'IDLE'
+});
+
+/**
+ * The morale a settlement's use of `member` moves, before the 0 to 100 limit: `{ utilized, unutilizedStreak,
+ * changes, quirkEffects }`, `changes` being `[{ reason, change }]` (MORALE_REASONS) in the order they apply.
+ * settleUtilization applies them and the mission crew opinions report them, so the two cannot differ.
+ */
+export function utilizationChanges(member, settlement, ctx, { deferred, traits }) {
+  const utilized = isUtilized(member.crewClass, settlement, ctx, member.id ?? null);
+  const quirk = QUIRKS[member.quirkId];
+  const side = loyalty(member, settlement);
+  const changes = [];
+  let unutilizedStreak = 0;
+  if (utilized) {
+    // Resignation is recovered only through the back-pay bonus, never a free payout gain.
+    if (!deferred && member.morale !== 0 && side !== 'OPPOSED') {
+      changes.push(side === 'HOME'
+        ? { reason: MORALE_REASONS.HOME_FACTION, change: gainAmount(member, quirk.homeMoraleGain) }
+        : { reason: MORALE_REASONS.SKILLS_USED, change: gainAmount(member, MORALE_GAIN_UTILIZED_PAID) });
+    }
+  } else if (settlement.kind === SETTLEMENT.RESCUE) {
+    unutilizedStreak = member.unutilizedStreak;
+  } else {
+    unutilizedStreak = member.unutilizedStreak + 1;
+    const grace = UNUTILIZED_GRACE_MISSIONS + (quirk?.idleGrace ?? 0);
+    if (unutilizedStreak > grace) {
+      changes.push({ reason: MORALE_REASONS.IDLE, change: -lossAmount(member, quirk?.idleDecay ?? MORALE_DECAY_UNUTILIZED, traits) });
+    }
+  }
+  const quirkEffects = [];
+  if (side === 'OPPOSED') quirkEffects.push({ quirk: 'LOYALIST', effect: 'OPPOSED_FACTION', moraleLoss: quirk.betrayalPenalty });
+  if (side === 'HOME') quirkEffects.push({ quirk: 'LOYALIST', effect: 'HOME_FACTION' });
+  for (const { moraleLoss } of quirkEffects) {
+    if (moraleLoss) changes.push({ reason: MORALE_REASONS.AGAINST_HOME_FACTION, change: -lossAmount(member, moraleLoss, traits) });
+  }
+  return { utilized, unutilizedStreak, changes, quirkEffects };
+}
+
 /**
  * What a settlement does to one active crew member: `{ utilized, morale, unutilizedStreak, quirkEffects? }`.
  * A utilized member resets the idle streak and, paid in full, gains MORALE_GAIN_UTILIZED_PAID (up to 100,
@@ -142,29 +198,8 @@ export function loyalty(member, settlement) {
  * that applied.
  */
 export function settleUtilization(member, settlement, ctx, { deferred, traits }) {
-  const utilized = isUtilized(member.crewClass, settlement, ctx, member.id ?? null);
-  const quirk = QUIRKS[member.quirkId];
-  const side = loyalty(member, settlement);
-  let unutilizedStreak = 0;
-  let morale = member.morale;
-  if (utilized) {
-    // Resignation is recovered only through the back-pay bonus, never a free payout gain.
-    if (!deferred && member.morale !== 0 && side !== 'OPPOSED') {
-      morale = moraleAfterGain(member, side === 'HOME' ? quirk.homeMoraleGain : MORALE_GAIN_UTILIZED_PAID);
-    }
-  } else if (settlement.kind === SETTLEMENT.RESCUE) {
-    unutilizedStreak = member.unutilizedStreak;
-  } else {
-    unutilizedStreak = member.unutilizedStreak + 1;
-    const grace = UNUTILIZED_GRACE_MISSIONS + (quirk?.idleGrace ?? 0);
-    if (unutilizedStreak > grace) morale = moraleAfterLoss(member, quirk?.idleDecay ?? MORALE_DECAY_UNUTILIZED, traits);
-  }
-  const quirkEffects = [];
-  if (side === 'OPPOSED') quirkEffects.push({ quirk: 'LOYALIST', effect: 'OPPOSED_FACTION', moraleLoss: quirk.betrayalPenalty });
-  if (side === 'HOME') quirkEffects.push({ quirk: 'LOYALIST', effect: 'HOME_FACTION' });
-  for (const { moraleLoss } of quirkEffects) {
-    if (moraleLoss) morale = moraleAfterLoss({ ...member, morale }, moraleLoss, traits);
-  }
+  const { utilized, unutilizedStreak, changes, quirkEffects } = utilizationChanges(member, settlement, ctx, { deferred, traits });
+  const morale = changes.reduce((current, { change }) => clampMorale(current + change), member.morale);
   return { utilized, unutilizedStreak, morale, ...(quirkEffects.length > 0 && { quirkEffects }) };
 }
 
@@ -203,11 +238,41 @@ export function partisanMoraleDelta(member, factionDeltas, { cleanCovert = false
  */
 export function moraleAfterChange(member, delta, traits = []) {
   if (delta === 0 || member.morale <= 0) return member.morale;
-  return delta > 0 ? moraleAfterGain(member, delta) : moraleAfterLoss(member, -delta, traits);
+  return clampMorale(member.morale + changeAmount(member, delta, traits));
 }
 
 /** The morale a member of `quirkId` loses on accepting a covert contract, or 0. */
 export const covertAcceptPenalty = (quirkId) => QUIRKS[quirkId]?.covertAcceptPenalty ?? 0;
+
+/**
+ * What accepting a mission costs `member` when it is `covert` (covertAcceptPenalty, as its morale takes it), or 0;
+ * one customs hold (`detained`) loses nothing.
+ */
+export function covertAcceptLoss(member, covert, traits) {
+  const penalty = covert && !member.detained ? covertAcceptPenalty(member.quirkId) : 0;
+  return penalty ? lossAmount(member, penalty, traits) : 0;
+}
+
+// What a crew member thinks of an offered mission, from the reasons it has (see crewOpinion).
+export const CREW_OPINIONS = Object.freeze({
+  LIKES: 'LIKES',
+  DISLIKES: 'DISLIKES',
+  MIXED: 'MIXED',
+  BORED: 'BORED',
+  NEUTRAL: 'NEUTRAL'
+});
+
+/**
+ * The opinion `reasons` (`[{ reason, change }]`) add up to: LIKES with only gains, BORED with only IDLE, DISLIKES
+ * with only losses otherwise, MIXED with both a gain and a loss (IDLE included), NEUTRAL with none.
+ */
+export function crewOpinion(reasons) {
+  if (reasons.length === 0) return CREW_OPINIONS.NEUTRAL;
+  const gains = reasons.filter(({ change }) => change > 0).length;
+  if (gains === reasons.length) return CREW_OPINIONS.LIKES;
+  if (gains > 0) return CREW_OPINIONS.MIXED;
+  return reasons.every(({ reason }) => reason === MORALE_REASONS.IDLE) ? CREW_OPINIONS.BORED : CREW_OPINIONS.DISLIKES;
+}
 
 /**
  * What abandoning a mission sponsored by `sponsorFactionId` costs `member`, as `{ quirk, moraleLoss }`, or

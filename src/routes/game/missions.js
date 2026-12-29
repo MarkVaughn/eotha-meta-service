@@ -3,6 +3,7 @@ import {
   COMPLETED_IDS_MAX,
   COMPLETED_IDS_WINDOW_MS,
   FREE_CANCEL_INTERVAL_MS,
+  CREW_OPINIONS_MAX_OFFERS,
   MAX_OFFER_FUTURE_SKEW_MS,
   MAX_REWARD_CREDITS,
   MISSION_COOLDOWN_MS,
@@ -35,8 +36,8 @@ import { activeGuildBans } from '../../lib/guild-ban.js';
 import { collectBribeShortfall, completionBribeCharge } from '../../lib/customs-bribe.js';
 import { customsSeizureSchema, verifyCustomsSeizure } from '../../lib/customs-seizure.js';
 import {
-  activeCrewOf, clandestineBonusCredits, deductCrewRevenueShare, missionSettlement, payrollCrewOf, recordCovertAcceptance,
-  recordCrewAbandonment, recordCrewSettlement
+  activeCrewOf, clandestineBonusCredits, deductCrewRevenueShare, missionCrewOpinions, missionSettlement, payrollCrewOf,
+  recordCovertAcceptance, recordCrewAbandonment, recordCrewSettlement
 } from '../../lib/crew.js';
 import { doctorCooldownReduction } from '../../config/crew-morale.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
@@ -53,7 +54,7 @@ import {
   withCrewReputationBonus, withCrewRivalHarmCut,
   withQuirkReputationBonus, withSkillRivalHarmCut
 } from '../../lib/reputation.js';
-import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleCustomsSeizure } from '../../lib/penalty-settlement.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { quirkCredits, quirkMult, quirkSum } from '../../config/pilot-quirks.js';
@@ -61,7 +62,8 @@ import { recordOnboardingCharting } from '../../lib/onboarding.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import {
-  cooldownResponses, lockoutsResponses, acceptResponses, activeResponses, abandonResponses, disembarkResponses, completeResponses, seizureResponses
+  cooldownResponses, lockoutsResponses, crewOpinionsResponses, acceptResponses, activeResponses, abandonResponses, disembarkResponses,
+  completeResponses, seizureResponses
 } from '../../schemas/missions.js';
 import { SECURITY } from '../../schemas/shared.js';
 
@@ -152,6 +154,22 @@ const acceptSchema = {
     type: 'object',
     required: ['offer'],
     properties: { offer: offerSchema, dockedReceipt: dockedReceiptSchema }
+  }
+};
+
+// The offers of the open mission board, to say what the crew think of each before one is taken. The answer decides
+// nothing, so no signature is checked.
+const crewOpinionsSchema = {
+  tags: ['missions'],
+  summary: 'What the crew think of offered missions',
+  description: 'For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit; the reasons end at the loss that would make the member resign. Berth friction and cohesion, the same for every mission, are left out. Changes nothing; no docked receipt is needed and no signature is checked.',
+  security: SECURITY,
+  response: crewOpinionsResponses,
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['offers'],
+    properties: { offers: { type: 'array', minItems: 1, maxItems: CREW_OPINIONS_MAX_OFFERS, items: offerSchema } }
   }
 };
 
@@ -533,6 +551,11 @@ export default async function missionsRoutes(fastify) {
       ...(outcome.docking.departed?.length && { departed_crew: outcome.docking.departed }),
       ...(outcome.crewMorale.length > 0 && { crew_morale: outcome.crewMorale }),
       token: await tokenFor(request, outcome.ship, outcome.passengersAboard) };
+  });
+
+  fastify.post('/missions/crew-opinions', { schema: crewOpinionsSchema, config: { docked: 'none' } }, async (request) => {
+    const ship = await readActiveShip(prisma, request.user);
+    return { missions: request.body.offers.map((offer) => ({ mission_id: offer.mission_id, crew: missionCrewOpinions(ship, offer) })) };
   });
 
   // `active` (the oldest mission) and `cancelled_mission` are kept for clients that hold one mission.
