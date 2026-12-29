@@ -21,7 +21,7 @@ const UNKNOWN_WEALTH_STAY_CREDITS = Math.max(...Object.values(INN_STAY_CREDITS))
 /**
  * What a night costs at the dock the docked `receipt` vouches for: the price for its Wealth, or at a moon or planet
  * outpost, whose inn gives outpost rest, half that rounded up. A Chef who makes the outpost count as a station does not
- * change the price. Every dock sells one: rooms are presentation, so the stay is the inn's where the dock has
+ * change the price. Every dock sells one, whatever its rooms: the stay is the inn's where the dock has
  * `INN_QUARTERS` and the ship's cabin on the concourse where it has none.
  */
 export const innStayCredits = (receipt) => {

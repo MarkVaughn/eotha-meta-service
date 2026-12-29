@@ -233,7 +233,7 @@ export default async function factionsRoutes(fastify) {
 
   // Buys a 2 hour mining permit for the system of the station a signed receipt names: a hail receipt (the pilot hailed
   // that station from space, within range) or a docked receipt (the pilot is docked there, and buys it at the
-  // dock's official building or concourse terminal; rooms are presentation and gate nothing here). The engine vouches
+  // dock's official building or concourse terminal; no particular room is required here). The engine vouches
   // for either; the price and term are the same. The price follows the pilot's standing with the faction governing
   // the system, read under the pilot's lock rather than from the token. The refusals are the ones a hail meets,
   // checked from this service's own records: Hostile standing or worse, flying the colors of that faction's rival, or

@@ -439,7 +439,7 @@ export const promoteResponses = {
   ...dockedErrors({
     pay: paymentRequired(['insufficient_credits'], requiredCredits),
     404: crewNotFound,
-    409: ownRefusal(['already_master', 'insufficient_seniority_xp', 'crew_refuses_promotion'], 'The crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.', {
+    409: ownRefusal(['station_has_no_academy', 'already_master', 'insufficient_seniority_xp', 'crew_refuses_promotion'], 'Training needs a dock with an academy and this one has none, or the crew member is already a Master, has not earned enough Seniority XP, or is Mutinous and refuses training.', {
       requiredXp: { type: 'integer', description: 'insufficient_seniority_xp: the XP the next rank asks.' },
       seniorityXp: { type: 'integer', description: 'insufficient_seniority_xp: the member\'s XP.' },
       morale: { type: 'integer', description: 'crew_refuses_promotion: the member\'s morale.' }

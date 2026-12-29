@@ -418,6 +418,14 @@ describe('POST /game/crew/promote', () => {
     assert.deepEqual([body.error, body.requiredCredits], ['insufficient_credits', 800]);
   });
 
+  test('409 station_has_no_academy', async () => {
+    const pilot = await newPilot('AnsPromoteNoAcademy');
+    const member = await addCrew(pilot, { quirkId: NEUTRAL, seniorityXp: 1_500 });
+    const noAcademy = { dockedReceipt: dockedReceipt(pilot, { stationRooms: [1, 4] }) };
+    const body = await expectAnswer(await promote(pilot, member.id, noAcademy), 409, 'POST', '/game/crew/promote');
+    assert.equal(body.error, 'station_has_no_academy');
+  });
+
   test('409 already_master, insufficient_seniority_xp and crew_refuses_promotion', async () => {
     const pilot = await newPilot('AnsPromoteRefused');
     await setCredits(pilot, 5_000);

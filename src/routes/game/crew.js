@@ -96,7 +96,7 @@ const activateSchema = crewActionSchema({
 });
 const promoteSchema = crewActionSchema({
   summary: 'Train a crew member into the next rank',
-  description: 'Docked only. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 when they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
+  description: 'Docked only, at a dock with an academy. Trains a crew member into the next rank for a fee (feeCredits): needs the Seniority XP for it and a morale above Mutinous; their wage share steps up with the rank. Refused with 404 for no such crew member, 409 when the station has no academy, they are already a Master, lack the XP (requiredXp, seniorityXp) or refuse (morale), 402 when the fee is not covered, and the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives.',
   response: promoteResponses
 });
 const treatTraumaSchema = crewActionSchema({
@@ -186,6 +186,7 @@ const MESSAGES = {
   crew_refuses_promotion: 'A Mutinous crew member refuses training until their morale recovers.',
   no_arrears: 'No crew pay is owed.',
   station_has_no_infirmary: 'This station has no medical facilities to treat trauma.',
+  station_has_no_academy: 'Crew training needs a dock with an academy.',
   crew_not_traumatized: 'That crew member is not suffering from trauma.',
   resignation_requires_new_dock: 'Resigned crew require a new signed docking receipt and twice their arrears to stay.',
   shore_pay_unavailable: 'Only a comfortable or thriving dock sells shore pay.',
@@ -215,6 +216,7 @@ const STATUS = {
   crew_refuses_promotion: 409,
   no_arrears: 409,
   station_has_no_infirmary: 409,
+  station_has_no_academy: 409,
   crew_not_traumatized: 409,
   resignation_requires_new_dock: 409,
   shore_pay_unavailable: 409,
@@ -485,10 +487,14 @@ export default async function crewRoutes(fastify) {
     });
   });
 
-  // Trains a crew member into the next rank at a station lounge: needs the Seniority XP for it and its
-  // fee, and a morale that has not fallen to Mutinous. Their wage share steps up with the rank.
+  // Trains a crew member into the next rank at a station's academy: needs a dock whose receipt signs one, the
+  // Seniority XP for the rank and its fee, and a morale that has not fallen to Mutinous. Their wage share steps
+  // up with the rank.
   fastify.post('/crew/promote', { schema: promoteSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
+    if (!stationRoomIds(request.body.dockedReceipt.stationRooms).includes('ACADEMY_LAB')) {
+      return reply.code(STATUS.station_has_no_academy).send(refusal({ code: 'station_has_no_academy' }));
+    }
     const playerId = request.user.sub;
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
