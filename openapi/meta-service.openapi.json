@@ -22347,6 +22347,525 @@
         }
       }
     },
+    "/game/crew/shore-pay": {
+      "post": {
+        "summary": "Pay the crew shore pay",
+        "tags": [
+          "crew"
+        ],
+        "description": "Docked only, at a comfortable or thriving dock (a station or a moon or planet outpost). The receipt's docking is recorded first, then every working crew member aboard below the limit gains 10 morale (Good-Natured adds 1), up to 90. Each member who gains costs credits by rank: Novice 5, Adept 10, Master 20. Sold once per docking, and not within 15 minutes of the last shore pay at that dock. Refused 409 shore_pay_unavailable at any other wealth, unknown included, 409 shore_pay_cooldown with next_shore_pay_at_ms, 409 shore_pay_not_needed when no member would gain, 402 insufficient_credits with cost_credits and credits, and with the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives. Refusals charge and change nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "stationId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "dockedReceipt": {
+                    "type": "object",
+                    "required": [
+                      "pilotId",
+                      "dockedEntityId",
+                      "systemH3",
+                      "dockedAtMs",
+                      "issuedAtMs",
+                      "nonce",
+                      "controllingFactionId",
+                      "outfittingStock",
+                      "stockedQualityMask",
+                      "artisanMaxTier",
+                      "dockClass",
+                      "dockableKind",
+                      "wealth",
+                      "securityLevel",
+                      "stationRooms",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "dockedEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "dockedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ]
+                      },
+                      "outfittingStock": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "componentType",
+                            "maxTier"
+                          ],
+                          "properties": {
+                            "componentType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "maxTier": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            }
+                          }
+                        }
+                      },
+                      "stockedQualityMask": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "artisanMaxTier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockClass": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "wealth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "securityLevel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "stationRooms": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      },
+                      "refinerYieldBp": {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 7500
+                      },
+                      "oreOffers": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "resourceType",
+                            "grade",
+                            "purityBp",
+                            "unitsMilli",
+                            "priceMillicreditsPerM3"
+                          ],
+                          "properties": {
+                            "resourceType": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "grade": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "purityBp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "unitsMilli": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 4294967295
+                            },
+                            "priceMillicreditsPerM3": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The crew aboard took shore pay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cost_credits": {
+                      "type": "integer",
+                      "description": "The price: for each member who gained, 5 (Novice), 10 (Adept) or 20 (Master) credits."
+                    },
+                    "credits": {
+                      "type": "integer",
+                      "description": "The balance after the change."
+                    },
+                    "paid_at_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds of the purchase."
+                    },
+                    "next_shore_pay_at_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds before which this dock sells no further shore pay; it also takes a new docking."
+                    },
+                    "crew_morale": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "crewId": {
+                            "type": "string"
+                          },
+                          "crewClass": {
+                            "type": "string",
+                            "enum": [
+                              "PILOT",
+                              "NAVIGATOR",
+                              "SCIENCE",
+                              "ENGINEER",
+                              "CHEF",
+                              "DOCTOR",
+                              "GUNNER",
+                              "QUARTERMASTER",
+                              "COMMS_OFFICER",
+                              "DIPLOMAT",
+                              "SMUGGLER"
+                            ]
+                          },
+                          "moraleBefore": {
+                            "type": "integer"
+                          },
+                          "morale": {
+                            "type": "integer"
+                          },
+                          "moraleBand": {
+                            "type": "string",
+                            "enum": [
+                              "INSPIRED",
+                              "NOMINAL",
+                              "DISGRUNTLED",
+                              "MUTINOUS",
+                              "RESIGNED"
+                            ]
+                          },
+                          "moraleGain": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "crewId",
+                          "crewClass",
+                          "moraleBefore",
+                          "morale",
+                          "moraleBand",
+                          "moraleGain"
+                        ]
+                      },
+                      "description": "The members who gained, each paid for."
+                    },
+                    "crew": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CrewMember"
+                      },
+                      "description": "The crew aboard after the shore pay."
+                    },
+                    "docking": {
+                      "$ref": "#/components/schemas/CrewDocking"
+                    },
+                    "berth": {
+                      "$ref": "#/components/schemas/CrewBerth"
+                    },
+                    "ship_attributes": {
+                      "$ref": "#/components/schemas/ShipAttributes"
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "The session token re-signed with the ship's new attributes; use it from now on."
+                    }
+                  },
+                  "required": [
+                    "cost_credits",
+                    "credits",
+                    "paid_at_ms",
+                    "next_shore_pay_at_ms",
+                    "crew_morale",
+                    "crew",
+                    "docking",
+                    "berth",
+                    "ship_attributes",
+                    "token"
+                  ],
+                  "description": "The crew aboard took shore pay."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_credits: the balance does not cover the cost; or the guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid; station_id and fee_credits are present).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "insufficient_credits: the balance does not cover the cost; or the guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid; station_id and fee_credits are present).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "The refusal code (insufficient_credits), or a sentence for an unpaid berth fee (code berth_fee_unpaid)."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "berth_fee_unpaid"
+                      ],
+                      "description": "berth_fee_unpaid: the guild shipyard's berth fee is unpaid. Absent on the other refusals, whose code is in error."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "cost_credits": {
+                      "type": "integer",
+                      "description": "The price for every member who would gain (insufficient_credits)."
+                    },
+                    "credits": {
+                      "type": "integer",
+                      "description": "The pilot's balance (insufficient_credits)."
+                    },
+                    "station_id": {
+                      "type": "string"
+                    },
+                    "fee_credits": {
+                      "type": "integer",
+                      "description": "The berth fee to pay."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The docked receipt is missing or expired (docked_receipt_required), not this pilot's or badly signed (docked_receipt_invalid) or for another station than stationId (docked_receipt_wrong_station); or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The docked receipt is missing or expired (docked_receipt_required), not this pilot's or badly signed (docked_receipt_invalid) or for another station than stationId (docked_receipt_wrong_station); or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "The refusal code (docked_receipt_required, docked_receipt_invalid, docked_receipt_wrong_station), or a sentence for a station lockout (code station_locked_out)."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "station_locked_out"
+                      ],
+                      "description": "station_locked_out: a station lockout or a guild ban refused the pilot. Absent on the other refusals, whose code is in error."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string",
+                      "description": "The station entity id, lower case."
+                    },
+                    "guild_id": {
+                      "type": "string",
+                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                    },
+                    "until_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds at which the lockout ends."
+                    },
+                    "remaining_ms": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This dock sells no shore pay, the crew had it here in this docking or too recently, or no member would gain; nothing is charged or changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "This dock sells no shore pay, the crew had it here in this docking or too recently, or no member would gain; nothing is charged or changed.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "The refusal code: shore_pay_unavailable, shore_pay_cooldown, shore_pay_not_needed."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "next_shore_pay_at_ms": {
+                      "type": "integer",
+                      "description": "shore_pay_cooldown: Unix time in milliseconds the cooldown at this dock ends."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/game/crew/pay-arrears": {
       "post": {
         "summary": "Pay crew arrears",
@@ -25282,6 +25801,36 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "shorePay": {
+                              "type": "object",
+                              "properties": {
+                                "credits": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "gain": {
+                                  "type": "integer"
+                                },
+                                "cap": {
+                                  "type": "integer"
+                                },
+                                "wealths": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "credits",
+                                "gain",
+                                "cap",
+                                "wealths"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -25291,7 +25840,8 @@
                             "nominalThreshold",
                             "disgruntledThreshold",
                             "multipliers",
-                            "bands"
+                            "bands",
+                            "shorePay"
                           ],
                           "additionalProperties": false
                         },

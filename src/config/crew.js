@@ -84,6 +84,15 @@ export const SHORE_LEAVE_DECAY_INTERVAL_MS = 900_000;
 export const SHORE_LEAVE_STATION_GAIN = 15;
 export const SHORE_LEAVE_OUTPOST_GAIN = 5;
 export const SHORE_LEAVE_COOLDOWN_MS = 900_000;
+// Shore pay (POST /game/crew/shore-pay, src/lib/shore-pay.js): a paid stipend for the crew aboard, on top of free leave
+// and the inn. SHORE_PAY_CREDITS by rank for each member who gains SHORE_PAY_MORALE_GAIN, up to SHORE_PAY_MORALE_CAP.
+// Sold only at docks of SHORE_PAY_WEALTHS, the contracts' Wealth names without their WEALTH_ prefix, and not within
+// SHORE_PAY_COOLDOWN_MS of the last shore pay at that dock.
+export const SHORE_PAY_CREDITS = Object.freeze({ NOVICE: 5, ADEPT: 10, MASTER: 20 });
+export const SHORE_PAY_MORALE_GAIN = 10;
+export const SHORE_PAY_MORALE_CAP = 90;
+export const SHORE_PAY_WEALTHS = Object.freeze(['COMFORTABLE', 'THRIVING']);
+export const SHORE_PAY_COOLDOWN_MS = SHORE_LEAVE_COOLDOWN_MS;
 export const FLIGHT_STIPEND_AFTER_MS = 3_600_000;
 // Captain ruling: bound offline/dwell-inclusive consecutive-receipt gaps to two hours per leg.
 export const MAX_COUNTED_FLIGHT_LEG_MS = 7_200_000;

@@ -304,6 +304,9 @@ model CrewShoreLeave {
   // The last paid inn stay here (POST /game/captain/rest), which alone starts the inn's cooldown; a docking's free
   // leave does not. Null when the crew has not stayed the night at this dock.
   lastInnStayAtMs BigInt?
+  // The last shore pay here (POST /game/crew/shore-pay), which alone starts its cooldown. Null when none was bought at
+  // this dock. A row the purchase created has lastLeaveAtMs 0: no leave was taken there.
+  lastShorePayAtMs BigInt?
 
   @@id([spaceshipId, stationId])
 }

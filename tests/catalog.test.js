@@ -110,6 +110,7 @@ describe('GET /game/catalog', () => {
       assert.deepEqual(entry.perks, def.perks);
     }
     assert.deepEqual(crew.quirks.map((q) => q.id), QUIRK_IDS);
+    assert.deepEqual(crew.morale.shorePay, { credits: { NOVICE: 5, ADEPT: 10, MASTER: 20 }, gain: 10, cap: 90, wealths: ['COMFORTABLE', 'THRIVING'] });
     assert.deepEqual(crew.quirks, Object.values(QUIRKS));
     assert.equal(crew.quirks.reduce((sum, quirk) => sum + quirk.weight, 0), QUIRK_WEIGHT_TOTAL);
     assert.deepEqual(crew.pilotQuirks, Object.entries(PILOT_QUIRKS).map(([id, quirk]) => ({ id, ...quirk })));

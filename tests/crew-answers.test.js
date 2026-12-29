@@ -570,6 +570,7 @@ const DOCKED_ROUTES = {
   promote: (receipt) => ({ crewId: randomUUID(), dockedReceipt: receipt }),
   'treat-trauma': (receipt) => ({ crewId: randomUUID(), dockedReceipt: receipt }),
   'shore-leave': (receipt) => ({ dockedReceipt: receipt }),
+  'shore-pay': (receipt) => ({ dockedReceipt: receipt }),
   'pay-arrears': (receipt) => ({ dockedReceipt: receipt })
 };
 const routePath = (action) => `/game/crew/${action}`;

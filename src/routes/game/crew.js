@@ -21,13 +21,14 @@ import { standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { crewBoardClock } from '../../lib/crew-board-clock.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
+import { payShore, sellsShorePay, shorePayCredits, shorePayGains, shorePayWait } from '../../lib/shore-pay.js';
 import { hasInfirmary, isTraumatized, treatedMorale, treatmentFee } from '../../lib/infirmary.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import { SECURITY } from '../../schemas/shared.js';
 import {
   activateResponses, boardResponses, dismissResponses, hireResponses, juryRigResponses, listResponses, payArrearsResponses,
-  promoteResponses, shoreLeaveResponses, standbyResponses, treatTraumaResponses
+  promoteResponses, shoreLeaveResponses, shorePayResponses, standbyResponses, treatTraumaResponses
 } from '../../schemas/crew.js';
 
 // `dockedReceipt` is optional in the schema on purpose, like the captain trait route: its absence is
@@ -143,6 +144,22 @@ const shoreLeaveSchema = {
   } }
 };
 
+const shorePaySchema = {
+  tags: ['crew'],
+  summary: 'Pay the crew shore pay',
+  description: 'Docked only, at a comfortable or thriving dock (a station or a moon or planet outpost). The receipt\'s docking is recorded first, then every working crew member aboard below the limit gains 10 morale (Good-Natured adds 1), up to 90. Each member who gains costs credits by rank: Novice 5, Adept 10, Master 20. Sold once per docking, and not within 15 minutes of the last shore pay at that dock. Refused 409 shore_pay_unavailable at any other wealth, unknown included, 409 shore_pay_cooldown with next_shore_pay_at_ms, 409 shore_pay_not_needed when no member would gain, 402 insufficient_credits with cost_credits and credits, and with the docked-receipt, lockout, berth-fee and claim-key refusals every docked service gives. Refusals charge and change nothing.',
+  security: SECURITY,
+  response: shorePayResponses,
+  body: { type: 'object', additionalProperties: false, properties: receiptProperties }
+};
+
+class ShorePayRefused extends Error {
+  constructor(refused) {
+    super(refused.code);
+    this.refused = refused;
+  }
+}
+
 const MESSAGES = {
   docked_receipt_required: 'Crew can only be hired or moved in port, which needs a current docked receipt from the engine.',
   docked_receipt_invalid: 'The docked receipt is not valid for this pilot.',
@@ -170,7 +187,10 @@ const MESSAGES = {
   no_arrears: 'No crew pay is owed.',
   station_has_no_infirmary: 'This station has no medical facilities to treat trauma.',
   crew_not_traumatized: 'That crew member is not suffering from trauma.',
-  resignation_requires_new_dock: 'Resigned crew require a new signed docking receipt and twice their arrears to stay.'
+  resignation_requires_new_dock: 'Resigned crew require a new signed docking receipt and twice their arrears to stay.',
+  shore_pay_unavailable: 'Only a comfortable or thriving dock sells shore pay.',
+  shore_pay_cooldown: 'The crew had shore pay here already: one per docking, and next_shore_pay_at_ms is the earliest a later docking can buy it.',
+  shore_pay_not_needed: 'No working crew member aboard would gain morale from shore pay.'
 };
 const STATUS = {
   candidate_not_found: 404,
@@ -196,7 +216,10 @@ const STATUS = {
   no_arrears: 409,
   station_has_no_infirmary: 409,
   crew_not_traumatized: 409,
-  resignation_requires_new_dock: 409
+  resignation_requires_new_dock: 409,
+  shore_pay_unavailable: 409,
+  shore_pay_cooldown: 409,
+  shore_pay_not_needed: 409
 };
 
 // `{ error: <code>, message, ...details }`, the shape the crew routes answer refusals with.
@@ -526,6 +549,47 @@ export default async function crewRoutes(fastify) {
     return respondWithShip(request, outcome.ship, outcome.ship.crew, {
       docking: outcome.docking, credits: outcome.credits,
       crew: outcome.ship.crew.map((m) => crewMemberView(m, outcome.ship.traits))
+    });
+  });
+
+  // Shore pay (src/lib/shore-pay.js): every working member aboard it lifts, all of them at once, each at their rank's price.
+  // The receipt's docking is recorded first, so the free leave it gives counts before anyone is paid; a refusal rolls
+  // that back with everything else.
+  fastify.post('/crew/shore-pay', { schema: shorePaySchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
+    if (!(await dockedStation(request, reply))) return reply;
+    const { dockedReceipt } = request.body;
+    if (!sellsShorePay(dockedReceipt)) return reply.code(STATUS.shore_pay_unavailable).send(refusal({ code: 'shore_pay_unavailable' }));
+    const playerId = request.user.sub;
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      const nowMs = Date.now();
+      const locked = await lockActiveShip(tx, request.user);
+      const { credits: heldCredits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
+      const { ship, docking } = await recordCrewDock(tx, locked, dockedReceipt);
+      const wait = await shorePayWait(tx, ship, dockedReceipt, nowMs);
+      if (wait) throw new ShorePayRefused({ code: 'shore_pay_cooldown', next_shore_pay_at_ms: wait.nextShorePayAtMs });
+      const gains = shorePayGains(ship.crew);
+      if (gains.length === 0) throw new ShorePayRefused({ code: 'shore_pay_not_needed' });
+      const costCredits = shorePayCredits(gains);
+      const paid = await changeCredits(tx, playerId, -costCredits, { reason: CREDIT_REASONS.SHORE_PAY, referenceId: dockedReceipt.dockedEntityId });
+      if (paid === null) throw new ShorePayRefused({ code: 'insufficient_credits', cost_credits: costCredits, credits: heldCredits });
+      const result = await payShore(tx, ship, dockedReceipt, gains, nowMs);
+      return { ...result, docking, credits: paid, nowMs, costCredits };
+    }).catch((error) => {
+      if (error instanceof ShorePayRefused) return { refused: error.refused };
+      throw error;
+    });
+    if (outcome.refused) return reply.code(STATUS[outcome.refused.code]).send(refusal(outcome.refused));
+
+    const { ship } = outcome;
+    return respondWithShip(request, ship, ship.crew, {
+      cost_credits: outcome.costCredits,
+      credits: outcome.credits,
+      paid_at_ms: outcome.nowMs,
+      next_shore_pay_at_ms: outcome.nextShorePayAtMs,
+      crew_morale: outcome.moraleGains,
+      crew: ship.crew.map((member) => crewMemberView(member, ship.traits)),
+      docking: outcome.docking
     });
   });
 
