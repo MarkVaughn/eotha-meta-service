@@ -8,6 +8,9 @@ const optionalString = (schema) => z.preprocess((value) => (value === '' ? undef
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   PORT: z.coerce.number().default(3000),
+  // The release this server runs (20261229, say), set by the deployment. GET /health answers it as `version`; unset,
+  // the field is left out.
+  RELEASE_TAG: optionalString(z.string()),
   // Directory holding the shared Ed25519 keypair (private.pem, public.pem).
   KEYS_DIR: z.string().default('keys'),
   HOST: z.string().default('0.0.0.0'),

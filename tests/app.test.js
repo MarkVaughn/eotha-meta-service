@@ -1,5 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +15,7 @@ import securityPlugin from '../src/plugins/security.js';
 import attestationPlugin from '../src/plugins/attestation.js';
 import identityPlugin from '../src/plugins/identity.js';
 import authRoutes from '../src/routes/auth/index.js';
+import env from '../src/config/env.js';
 
 const decodeHeader = (token) => JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString());
 
@@ -40,6 +42,27 @@ describe('Eotha Meta Service Endpoints', () => {
     const body = json(res);
     assert.equal(body.status, 'healthy');
     assert.equal(body.service, 'eotha-meta-service');
+  });
+
+  test('GET /health answers the release tag as version, and leaves it out when there is none', async () => {
+    const releaseTag = env.RELEASE_TAG;
+    const healthy = { status: 'healthy', service: 'eotha-meta-service' };
+    try {
+      env.RELEASE_TAG = '20261229';
+      assert.deepEqual(json(await app.inject({ method: 'GET', url: '/health' })), { ...healthy, version: '20261229' });
+      env.RELEASE_TAG = undefined;
+      assert.deepEqual(json(await app.inject({ method: 'GET', url: '/health' })), healthy);
+    } finally {
+      env.RELEASE_TAG = releaseTag;
+    }
+  });
+
+  test('RELEASE_TAG is read from the environment, and an empty one counts as unset', () => {
+    const read = (value) => spawnSync(process.execPath,
+      ['--input-type=module', '-e', "const { default: env } = await import('./src/config/env.js'); console.log(JSON.stringify([env.RELEASE_TAG ?? null]))"],
+      { env: { ...process.env, RELEASE_TAG: value }, encoding: 'utf8' });
+    assert.equal(read('20261229').stdout.trim(), '["20261229"]');
+    assert.equal(read('').stdout.trim(), '[null]');
   });
 });
 

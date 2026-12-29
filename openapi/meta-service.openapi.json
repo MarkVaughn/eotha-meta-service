@@ -33786,6 +33786,7 @@
     },
     "/health": {
       "get": {
+        "description": "Reports that the process is reachable, without signing in. `version` is the release the server runs (RELEASE_TAG), left out when the deployment sets none.",
         "responses": {
           "200": {
             "description": "Default Response"
