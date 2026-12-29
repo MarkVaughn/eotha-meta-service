@@ -9,6 +9,7 @@ import {
   EXPEDITION_MAX_LABEL_LENGTH,
   EXPEDITION_TRAUMA_DURATION_MS
 } from '../../config/expedition.js';
+import { DETENTION_MS } from '../../config/customs.js';
 import { MAX_REWARD_CREDITS } from '../../config/missions.js';
 import { H3_PATTERN } from '../../config/patterns.js';
 import { awardCaptainXp } from '../../lib/captain.js';
@@ -85,7 +86,7 @@ const awayTeamClaimSchema = {
 const settleSchema = {
   tags: ['expeditions'],
   summary: 'Settle an expedition',
-  description: 'Settles an away team claim the engine signed, once. A repeat is refused with the first settlement (409 away_team_claim_replayed).',
+  description: 'Settles an away team claim the engine signed, once. A repeat is refused with the first settlement (409 away_team_claim_replayed). A claim naming a member customs are holding is refused whole (409 away_team_crew_detained, with crew_ids) and can be relayed after the hold ends, unless its completedAtMs is at or before the seizure.',
   security: SECURITY,
   response: settleResponses,
   body: { type: 'object', required: ['claim'], additionalProperties: false, properties: { claim: awayTeamClaimSchema } }
@@ -152,9 +153,9 @@ const crewManifestSchema = {
  *   - An authentic claim that can never be settled (a signed field out of bounds, or a site this pilot already has a
  *     settled expedition at) is recorded too, with nothing applied (`ExpeditionRefusal`), so a pilot is never stuck
  *     behind a result this service will not settle.
- *   - A refusal that is transient or that the client can induce (a claim dated ahead of this clock, crew not aboard or
- *     still traumatized, a full hold, a balance at the cap) records nothing and consumes nothing: the claim's crew
- *     effects are never skipped that way, and the claim can be relayed again.
+ *   - A refusal that is transient or that the client can induce (a claim dated ahead of this clock, crew not aboard,
+ *     still traumatized or held by customs, a full hold, a balance at the cap) records nothing and consumes nothing:
+ *     the claim's crew effects are never skipped that way, and the claim can be relayed again.
  *   - The exception is a member permanently removed from the pilot's roster (`DepartedCrew`): a claim naming one is
  *     settled and recorded for the members who remain, and what it holds for that member is discarded.
  */
@@ -261,7 +262,8 @@ export default async function expeditionRoutes(fastify) {
 
         // The engine knows who is aboard and fit only from a crew manifest, which a client may not send yet and which
         // is a snapshot from before the landing, so the away team is checked here: every member the claim names must
-        // be active crew of this ship and not still incapacitated by an earlier trauma, or have been permanently
+        // be active crew of this ship, not still incapacitated by an earlier trauma and not held by customs (unless
+        // the expedition ended no later than the seizure, when they were still aboard for it), or have been permanently
         // removed from this pilot's roster. A removed member cannot come back, so the claim settles for the others
         // and what it holds for that member is discarded. Any other mismatch refuses the claim whole and records
         // nothing: the roster can change back, and standing a hurt member down does not shed what the claim does to them.
@@ -281,6 +283,17 @@ export default async function expeditionRoutes(fastify) {
         if (traumatized.length > 0) {
           return {
             refusal: { error: 'The away team names crew who are still recovering from trauma.', code: 'away_team_crew_traumatized', crew_ids: traumatized }
+          };
+        }
+
+        // detainedUntil is the seizure plus DETENTION_MS.
+        const detained = team.filter((state) => {
+          const untilMs = aboard.get(state.crewId).detainedUntil?.getTime();
+          return untilMs > nowMs && completedAt.getTime() > untilMs - DETENTION_MS;
+        }).map((state) => state.crewId);
+        if (detained.length > 0) {
+          return {
+            refusal: { error: 'The away team names crew who are held by customs.', code: 'away_team_crew_detained', crew_ids: detained }
           };
         }
 
