@@ -41,7 +41,7 @@ describe('the reasons and opinions', () => {
   test('a used member likes it, one idle past the grace is bored, one within it is neutral', async () => {
     const pilot = await newPilot('Opinion');
     const used = await crewMember(pilot, 'PILOT');
-    const past = await crewMember(pilot, 'QUARTERMASTER', { unutilizedStreak: 2 });
+    const past = await crewMember(pilot, 'GUNNER', { unutilizedStreak: 2 });
     const within = await crewMember(pilot, 'COMMS_OFFICER', { unutilizedStreak: 1 });
     const [mission] = await opinions(pilot, [passage(pilot)]);
     assert.deepEqual(read(mission, used), ['LIKES', 4, [['SKILLS_USED', 4]]]);
@@ -75,7 +75,7 @@ describe('the reasons and opinions', () => {
   test('the standing a mission moves counts by the member\'s loyalty, halved for a covert one', async () => {
     const pilot = await newPilot('Opinion');
     const devoted = await crewMember(pilot, 'SCIENCE', { loyaltyAlpha: 100 });
-    const hostile = await crewMember(pilot, 'QUARTERMASTER', { loyaltyAlpha: 0, unutilizedStreak: 2 });
+    const hostile = await crewMember(pilot, 'GUNNER', { loyaltyAlpha: 0, unutilizedStreak: 2 });
     const gain = passage(pilot, { faction_id: 'alpha', reputation_change: 20 });
     const loss = passage(pilot, { faction_id: 'alpha', reputation_change: -5 });
     const hidden = covert(pilot, { faction_id: 'alpha', opposed_faction_id: 'beta' });
@@ -110,7 +110,7 @@ describe('a loss that makes a member resign', () => {
 
   test('idling to 0 lists no later standing gain', async () => {
     const pilot = await newPilot('Resigns');
-    const hostile = await crewMember(pilot, 'QUARTERMASTER', { loyaltyAlpha: 0, unutilizedStreak: 2, morale: 4 });
+    const hostile = await crewMember(pilot, 'GUNNER', { loyaltyAlpha: 0, unutilizedStreak: 2, morale: 4 });
     const loss = passage(pilot, { faction_id: 'alpha', reputation_change: -5 });
     assert.deepEqual(await thinks(pilot, loss, hostile), ['BORED', -6, [['IDLE', -6]]]);
   });
