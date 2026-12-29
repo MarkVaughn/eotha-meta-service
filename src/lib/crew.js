@@ -362,7 +362,8 @@ export async function recordCovertAcceptance(tx, shipId, traits, covert) {
  * What each working member aboard `ship` (readActiveShip's result) thinks of the mission `offer`, as
  * `[{ crew_id, crew_class, opinion, expected_morale_change, reasons: [{ code, morale_change }] }]`: the morale
  * accepting it and completing it on time, undetected, without a bribe and paid in full would move, before the 0 to
- * 100 limit. The amounts are the ones recordCovertAcceptance and recordCrewSettlement apply. Berth friction and
+ * 100 limit, ending at the loss that would make them resign. The amounts are the ones recordCovertAcceptance and
+ * recordCrewSettlement apply. Berth friction and
  * cohesion, the same for every mission, are left out. Touches no database.
  */
 export function missionCrewOpinions(ship, offer) {
@@ -378,12 +379,18 @@ export function missionCrewOpinions(ship, offer) {
     reasons.push(...utilizationChanges(member, settlement, ctx, { deferred: false, traits: ship.traits }).changes);
     const partisan = changeAmount(member, partisanMoraleDelta(member, factionDeltas, { cleanCovert: settlement.covert }), ship.traits);
     if (partisan) reasons.push({ reason: MORALE_REASONS.FACTION_STANDING, change: partisan });
+    let morale = member.morale;
+    const applied = reasons.filter(({ change }) => {
+      if (morale <= 0) return false;
+      morale += change;
+      return true;
+    });
     return {
       crew_id: member.id,
       crew_class: member.crewClass,
-      opinion: crewOpinion(reasons),
-      expected_morale_change: reasons.reduce((sum, { change }) => sum + change, 0),
-      reasons: reasons.map(({ reason, change }) => ({ code: reason, morale_change: change }))
+      opinion: crewOpinion(applied),
+      expected_morale_change: applied.reduce((sum, { change }) => sum + change, 0),
+      reasons: applied.map(({ reason, change }) => ({ code: reason, morale_change: change }))
     };
   });
 }

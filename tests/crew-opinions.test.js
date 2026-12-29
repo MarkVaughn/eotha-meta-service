@@ -59,7 +59,7 @@ describe('the reasons and opinions', () => {
   test('losses alone are disliked, IDLE among them or not', async () => {
     const pilot = await newPilot('Opinion');
     const fresh = await crewMember(pilot, 'QUARTERMASTER', { quirkId: BY_THE_BOOK });
-    const idle = await crewMember(pilot, 'ENGINEER', { quirkId: BY_THE_BOOK, unutilizedStreak: 2 });
+    const idle = await crewMember(pilot, 'GUNNER', { quirkId: BY_THE_BOOK, unutilizedStreak: 2 });
     const [mission] = await opinions(pilot, [covert(pilot)]);
     assert.deepEqual(read(mission, fresh), ['DISLIKES', -8, [['COVERT_WORK', -8]]]);
     assert.deepEqual(read(mission, idle), ['DISLIKES', -14, [['COVERT_WORK', -8], ['IDLE', -6]]]);
@@ -97,7 +97,22 @@ describe('the reasons and opinions', () => {
     assert.deepEqual(read(overt, cheerful), ['LIKES', 5, [['SKILLS_USED', 5]]]);
     // 6 idle and 8 covert, each x0.75.
     assert.deepEqual(read(overt, low), ['BORED', -5, [['IDLE', -5]]]);
-    assert.deepEqual(read(hidden, low), ['MIXED', -2, [['COVERT_WORK', -6], ['SKILLS_USED', 4]]]);
+    assert.deepEqual(read(hidden, low), ['DISLIKES', -6, [['COVERT_WORK', -6]]]);
+  });
+});
+
+describe('a loss that makes a member resign', () => {
+  test('a covert acceptance that takes them to 0 lists no later gain', async () => {
+    const pilot = await newPilot('Resigns');
+    const comms = await crewMember(pilot, 'COMMS_OFFICER', { quirkId: BY_THE_BOOK, morale: 5 });
+    assert.deepEqual(await thinks(pilot, covert(pilot), comms), ['DISLIKES', -8, [['COVERT_WORK', -8]]]);
+  });
+
+  test('idling to 0 lists no later standing gain', async () => {
+    const pilot = await newPilot('Resigns');
+    const hostile = await crewMember(pilot, 'QUARTERMASTER', { loyaltyAlpha: 0, unutilizedStreak: 2, morale: 4 });
+    const loss = passage(pilot, { faction_id: 'alpha', reputation_change: -5 });
+    assert.deepEqual(await thinks(pilot, loss, hostile), ['BORED', -6, [['IDLE', -6]]]);
   });
 });
 

@@ -162,7 +162,7 @@ const acceptSchema = {
 const crewOpinionsSchema = {
   tags: ['missions'],
   summary: 'What the crew think of offered missions',
-  description: 'For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit. Berth friction and cohesion, the same for every mission, are left out. Changes nothing; no docked receipt is needed and no signature is checked.',
+  description: 'For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit; the reasons end at the loss that would make the member resign. Berth friction and cohesion, the same for every mission, are left out. Changes nothing; no docked receipt is needed and no signature is checked.',
   security: SECURITY,
   response: crewOpinionsResponses,
   body: {
