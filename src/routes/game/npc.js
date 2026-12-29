@@ -9,7 +9,7 @@ import { NPC_SETTLEMENT, NPC_SETTLEMENT_KIND, NPC_TRADE_SIDE } from '../../confi
 import { RESCUE_CAPTAIN_XP, RESCUE_STANDING_GAIN } from '../../config/rescue.js';
 import { awardCaptainXp } from '../../lib/captain.js';
 import { CARGO_REFUSALS, CARGO_WRITE, applyCargoWrite, currentLease, toStoredLots } from '../../lib/cargo.js';
-import { deductCrewRevenueShare, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
+import { deductCrewRevenueShare, payrollCrewOf, recordCrewSettlement, recordRescueGratitude } from '../../lib/crew.js';
 import {
   ransomReceiptSchema,
   rescueRewardSchema,
@@ -50,7 +50,7 @@ const tradeSchema = {
 const rescueSchema = {
   tags: ['npc'],
   summary: 'Claim a rescue reward',
-  description: 'Settles the reward for repairing a stranded merchant: credits, captain XP and standing, once per rescue.',
+  description: 'Settles the reward for repairing a stranded merchant: credits, captain XP, standing and crew morale, once per rescue.',
   security: SECURITY,
   response: rescueResponses,
   body: { type: 'object', required: ['rescueReward'], properties: { rescueReward: rescueRewardSchema } }
@@ -333,9 +333,10 @@ export default async function npcRoutes(fastify) {
       : settleSale(request, reply, record);
   });
 
-  // A repaired merchant's reward: its credits, less the crew's share, and the captain XP and standing derived from the
-  // merchant's hull tier and colors, all once per nonce and once per rescue. A gift of trade goods pays no credits here:
-  // the forced cargo manifest has already stored it, and it is sold at a station like any other lot.
+  // A repaired merchant's reward: its credits, less the crew's share, the captain XP and standing derived from the
+  // merchant's hull tier and colors, and the crew's morale, all once per nonce and once per rescue. A gift of trade
+  // goods pays no credits here: the forced cargo manifest has already stored it, and it is sold at a station like any
+  // other lot.
   fastify.post('/npc/rescue', { schema: rescueSchema, config: { docked: 'none' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
     const reward = request.body.rescueReward;
@@ -371,7 +372,7 @@ export default async function npcRoutes(fastify) {
       if (grossCredits > MAX_REWARD_CREDITS) return { refused: OVERFLOW };
 
       let split = { grossCredits: 0, crewShareCredits: 0, netCredits: 0, crewPayouts: [] };
-      let crewSettled = null;
+      let settledEffects = [];
       if (grossCredits > 0) {
         const payroll = await payrollCrewOf(tx, playerId, ship);
         split = deductCrewRevenueShare(payroll, ship.traits, grossCredits);
@@ -381,9 +382,12 @@ export default async function npcRoutes(fastify) {
         });
         // Nothing is written yet, so the reward stays creditable once the balance allows.
         if (credited === null) return { refused: OVERFLOW };
-        crewSettled = await recordCrewSettlement(tx, ship, payroll, { settlement: { kind: SETTLEMENT.RESCUE }, payout: split });
+        const crewSettled = await recordCrewSettlement(tx, ship, payroll, { settlement: { kind: SETTLEMENT.RESCUE }, payout: split });
+        settledEffects = crewSettled.effects;
         ship = { ...ship, crew: crewSettled.crew };
       }
+      const gratitude = await recordRescueGratitude(tx, ship, settledEffects);
+      ship = { ...ship, crew: gratitude.crew };
 
       const captain = await awardCaptainXp(tx, ship.captain, RESCUE_CAPTAIN_XP[reward.merchantHullTier], { traits: ship.traits });
 
@@ -406,7 +410,7 @@ export default async function npcRoutes(fastify) {
         }
       });
       // The token carries the standings and the crew, so it is reissued when either moved.
-      const moraleMoved = Boolean(crewSettled?.effects.length);
+      const moraleMoved = gratitude.effects.length > 0;
       if (reputation?.delta) ship = { ...ship, factions: await factionsClaim(tx, playerId) };
       return {
         body: {
@@ -420,7 +424,7 @@ export default async function npcRoutes(fastify) {
           captainLevel: captain.currentLevel,
           traitPointsAvailable: captain.traitPointsAvailable,
           reputation,
-          ...(moraleMoved && { crew_morale: crewSettled.effects }),
+          ...(moraleMoved && { crew_morale: gratitude.effects }),
           replayed: false
         },
         ship: moraleMoved || reputation?.delta ? ship : null

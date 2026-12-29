@@ -59,10 +59,13 @@ export const MORALE_MULT = Object.freeze({ INSPIRED: 1.15, NOMINAL: 1.0, DISGRUN
 // What moves morale. A paid, utilized mission lifts it by MORALE_GAIN_UTILIZED_PAID; a crew member left
 // unutilized for more than UNUTILIZED_GRACE_MISSIONS missions running loses MORALE_DECAY_UNUTILIZED per
 // mission; a deferred payout costs MORALE_DECAY_DEFERRED_PAY and paying the arrears gives back
-// MORALE_GAIN_PAY_ARREARS (up to the rested cap).
+// MORALE_GAIN_PAY_ARREARS (up to the rested cap). A rescue reward lifts the whole working crew aboard by
+// MORALE_GAIN_RESCUE and never counts as a mission left unutilized.
 export const RESTED_MORALE_CAP = 80;
 export const MASTER_CHEF_RESTED_MORALE_CAP = 90;
 export const MORALE_GAIN_UTILIZED_PAID = 4;
+// What every working crew member aboard gains when the pilot's rescue of a stranded merchant is settled.
+export const MORALE_GAIN_RESCUE = 2;
 export const PERFECTIONIST_FAIL_PENALTY = 8;
 export const LOYALIST_BETRAYAL_PENALTY = 12;
 // The morale a LOYALIST loses when the mission abandoned was sponsored by its home faction.

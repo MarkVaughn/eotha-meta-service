@@ -14641,7 +14641,7 @@
         "tags": [
           "npc"
         ],
-        "description": "Settles the reward for repairing a stranded merchant: credits, captain XP and standing, once per rescue.",
+        "description": "Settles the reward for repairing a stranded merchant: credits, captain XP, standing and crew morale, once per rescue.",
         "requestBody": {
           "required": true,
           "content": {

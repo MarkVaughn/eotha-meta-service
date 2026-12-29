@@ -328,6 +328,74 @@ describe('POST /game/npc/rescue', () => {
   });
 });
 
+describe('A rescue lifts the crew\'s morale', () => {
+  // Q08 (Nervous Tell) moves no morale; Q01 (Good-Natured) adds 1 to every gain.
+  const hire = (pilot, crewClass, overrides = {}) =>
+    addCrew(pilot, { crewClass, quirkId: 'Q08', morale: 60, wageShareBp: 100, ...overrides });
+  const row = (member) => app.prisma.crewMember.findUnique({ where: { id: member.id } });
+  const moraleAndStreak = async (member) => {
+    const { morale, unutilizedStreak } = await row(member);
+    return [morale, unutilizedStreak];
+  };
+  const effectOf = (body, member) => body.crew_morale.find((effect) => effect.crewId === member.id);
+
+  test('paid in credits: everyone gains 2, the Engineer 4 more, and nobody idle is counted or loses', async () => {
+    const pilot = await newPilot();
+    // Not utilized by a rescue, and past the grace: any other settlement would cost them 6.
+    const science = await hire(pilot, 'SCIENCE', { unutilizedStreak: 2 });
+    const quartermaster = await hire(pilot, 'QUARTERMASTER', { unutilizedStreak: 5, quirkId: 'Q01' });
+    const engineer = await hire(pilot, 'ENGINEER', { unutilizedStreak: 1 });
+    const body = ok(await rescue(pilot, rewardFor(pilot)));
+
+    assert.deepEqual(await moraleAndStreak(science), [62, 2]);
+    assert.deepEqual(await moraleAndStreak(quartermaster), [63, 5]);
+    assert.deepEqual(await moraleAndStreak(engineer), [66, 0]);
+    assert.equal(body.crew_morale.length, 3);
+    assert.deepEqual(
+      [effectOf(body, engineer).moraleBefore, effectOf(body, engineer).morale, effectOf(body, engineer).utilized],
+      [60, 66, true]
+    );
+    assert.deepEqual([effectOf(body, science).moraleBefore, effectOf(body, science).morale], [60, 62]);
+    assert.equal(typeof body.token, 'string');
+  });
+
+  test('a gift: everyone gains 2, the Engineer included, with a token; a repeat gives nothing', async () => {
+    const pilot = await newPilot();
+    const science = await hire(pilot, 'SCIENCE', { unutilizedStreak: 2 });
+    const engineer = await hire(pilot, 'ENGINEER', { unutilizedStreak: 1, quirkId: 'Q01' });
+    const full = await hire(pilot, 'PILOT', { morale: 99 });
+    const reward = giftFor(pilot);
+    const body = ok(await rescue(pilot, reward));
+
+    assert.deepEqual(await moraleAndStreak(science), [62, 2]);
+    assert.deepEqual(await moraleAndStreak(engineer), [63, 1]);
+    assert.equal((await row(full)).morale, 100);
+    assert.deepEqual([effectOf(body, engineer).moraleBefore, effectOf(body, engineer).morale], [60, 63]);
+    assert.equal(typeof body.token, 'string');
+
+    const again = ok(await rescue(pilot, reward));
+    assert.equal(again.replayed, true);
+    assert.equal('crew_morale' in again, false);
+    assert.equal('token' in again, false);
+    assert.equal((await row(science)).morale, 62);
+  });
+
+  test('resigned, detained and standby members gain nothing', async () => {
+    for (const rewardOf of [rewardFor, giftFor]) {
+      const pilot = await newPilot();
+      const resigned = await hire(pilot, 'SCIENCE', { morale: 0, unutilizedStreak: 3 });
+      const detained = await hire(pilot, 'PILOT', { unutilizedStreak: 3, detainedUntil: new Date(Date.now() + 600_000) });
+      const standby = await hire(pilot, 'CHEF', { unutilizedStreak: 3, status: 'STANDBY', spaceshipId: null });
+      const body = ok(await rescue(pilot, rewardOf(pilot)));
+
+      assert.deepEqual(await moraleAndStreak(resigned), [0, 3]);
+      assert.deepEqual(await moraleAndStreak(detained), [60, 3]);
+      assert.deepEqual(await moraleAndStreak(standby), [60, 3]);
+      assert.equal('crew_morale' in body, false);
+    }
+  });
+});
+
 describe('Trade goods', () => {
   test('are a commodity priced from commodities.json, and not a liquid', () => {
     assert.equal(basePriceOf('TRADE_GOODS'), 150);

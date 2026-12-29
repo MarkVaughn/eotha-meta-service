@@ -11,6 +11,7 @@ import {
   MAX_STANDBY_CREW,
   MAX_TOTAL_WAGE_BP,
   MORALE_DECAY_DEFERRED_PAY,
+  MORALE_GAIN_RESCUE,
   NOMINAL_MORALE_THRESHOLD,
   QUIRKS,
   RANKS,
@@ -444,11 +445,36 @@ export async function recordCombatDuty(tx, ship, settlement, crewXp) {
 }
 
 /**
+ * Inside the transaction first settling a rescue reward, paid in credits or a gift, holding the pilot's lock: every
+ * working crew member aboard `ship` (morale above zero, not held by customs) gains MORALE_GAIN_RESCUE morale.
+ * `settled` is what recordCrewSettlement did for a reward paid in credits (`ship.crew` as it left them): a member
+ * in it keeps its entry, with the morale after both. Returns `{ crew, effects }` as recordCrewSettlement does.
+ */
+export async function recordRescueGratitude(tx, ship, settled = []) {
+  const effects = new Map(settled.map((effect) => [effect.crewId, effect]));
+  for (const member of ship.crew) {
+    if (member.detained || member.morale <= 0) continue;
+    const morale = moraleAfterGain(member, MORALE_GAIN_RESCUE);
+    if (morale === member.morale) continue;
+    await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
+    effects.set(member.id, {
+      crewId: member.id,
+      crewClass: member.crewClass,
+      moraleBefore: member.morale,
+      ...effects.get(member.id),
+      morale,
+      moraleBand: moraleBand(morale, member.quirkId)
+    });
+  }
+  return { crew: await activeCrewOf(tx, ship.id), effects: [...effects.values()] };
+}
+
+/**
  * Inside the settlement transaction, holding the pilot's lock: records what `settlement` (a mission,
  * ore sale, chart sale or paid fight) does to the crew. Each active member of `ship.crew` is checked against its
  * class's utilization predicate: a utilized one resets its idle streak, gains morale if the pay was
  * not deferred and, when a mission awarded the Captain `captainXp`, the same seniority XP; an idle one
- * counts a missed settlement and loses morale past its grace. When the pay was `deferred`, every
+ * counts a missed settlement and loses morale past its grace (never on a rescue). When the pay was `deferred`, every
  * member of `payroll` goes into arrears for its cut (`payout.crewPayouts`) and loses
  * MORALE_DECAY_DEFERRED_PAY morale. A mission settlement also applies the faction quirks (see
  * settleUtilization and seniorityXpGain), the partisan shift of the standing changes it made
