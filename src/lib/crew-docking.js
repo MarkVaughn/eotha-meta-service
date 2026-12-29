@@ -48,14 +48,14 @@ export function flakyDeparture(member, stationId, nowMs) {
   return digest.readUInt32BE(0) / 0x1_0000_0000 < FLAKY_UNDOCK_LEAVE_CHANCE;
 }
 
-// Only working crew roll, once per signed undock (src/lib/departure.js: `receipt.dockedEntityId` is the station
-// cast off from and `nowMs` the receipt's `undockedAtMs`). Resigned members await explicit shore leave. The approved
+// Only working crew aboard roll, once per signed undock (src/lib/departure.js: `receipt.dockedEntityId` is the station
+// cast off from and `nowMs` the receipt's `undockedAtMs`). Resigned members await explicit shore leave; held (`detained`) ones are not aboard. The approved
 // roll is unchanged. `docking`, when the same transaction also docked the ship, lets a departing member's
 // just-charged flight stipend be refunded.
 export async function recordFlakyDeparture(tx, ship, receipt, nowMs, docking) {
   const departed = [];
   for (const m of ship.crew) {
-    if (m.morale <= 0 || !flakyDeparture(m, receipt.dockedEntityId, nowMs)) continue;
+    if (m.morale <= 0 || m.detained || !flakyDeparture(m, receipt.dockedEntityId, nowMs)) continue;
     departed.push(m);
   }
   if (departed.length) {

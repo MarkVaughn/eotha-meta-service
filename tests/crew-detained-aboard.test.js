@@ -1,9 +1,10 @@
-// Crew held by customs are not aboard: dockings, the inn, an abandoned mission and a mid-mission departure leave
-// them as they are until the hold ends.
+// Crew held by customs are not aboard: dockings, the inn, an abandoned mission, a mid-mission departure and the
+// FLAKY undock roll leave them as they are until the hold ends.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, undockReceipt } from './helpers.js';
+import { flakyDeparture } from '../src/lib/crew-docking.js';
 import { DockClass } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 
 before(async () => { await app.ready(); });
@@ -97,6 +98,27 @@ describe('a docking while customs hold a member', () => {
     assert.deepEqual(ids(body.docking.effects), [aboard.id]);
     assert.deepEqual(ids(body.crew_morale), [aboard.id]);
     assert.deepEqual([(await row(aboard)).morale, (await row(held)).morale], [70, 40]);
+  });
+});
+
+describe('an undock while customs hold a member', () => {
+  test('rolls FLAKY only for the member aboard', async () => {
+    const pilot = await newPilot('Held');
+    const station = randomUUID();
+    const undockedAtMs = Date.now() - 1000;
+    const leaver = () => {
+      let id;
+      do { id = randomUUID(); } while (!flakyDeparture({ id, quirkId: 'Q12', morale: 70 }, station, undockedAtMs));
+      return addCrew(pilot, { id, quirkId: 'Q12', morale: 70 });
+    };
+    const aboard = await leaver();
+    const held = await leaver();
+    await hold(held, 70);
+    const res = await call(pilot, 'POST', '/game/ship/undock', { undockReceipt: undockReceipt(pilot, { stationEntityId: station, undockedAtMs }) });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual(json(res).departed_crew, [aboard.id]);
+    assert.equal(await row(aboard), null);
+    assert.equal((await row(held)).morale, 70);
   });
 });
 
