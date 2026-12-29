@@ -119,8 +119,10 @@ await fastify.register(rtseInternalRoutes, { prefix: '/internal/v1/rtse' });
 await fastify.register(rtseShipStateRoutes, { prefix: '/internal/v1/rtse' });
 
 // Health check endpoint
-fastify.get('/health', async () => {
-  return { status: 'healthy', service: 'eotha-meta-service' };
+fastify.get('/health', {
+  schema: { description: 'Reports that the process is reachable, without signing in. `version` is the release the server runs (RELEASE_TAG), left out when the deployment sets none.' }
+}, async () => {
+  return { status: 'healthy', service: 'eotha-meta-service', ...(env.RELEASE_TAG && { version: env.RELEASE_TAG }) };
 });
 
 // Health means the process is reachable; readiness means it can safely settle signed penalties.

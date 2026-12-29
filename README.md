@@ -375,7 +375,7 @@ The request and answer shapes of the routes are described in `openapi/meta-servi
 
 ### Authentication & Meta
 - `GET /health`
-  - Health check endpoint returning `{ status: "healthy", service: "eotha-meta-service" }`.
+  - Health check endpoint returning `{ status: "healthy", service: "eotha-meta-service" }`, without signing in. With `RELEASE_TAG` set (by the deployment, to the release it runs), the answer also has `version`, such as `"version": "20261229"`, so a client developer can tell which release is live (`GET /api/health` behind a proxy that serves this service under `/api`). Unset or empty, as in local development, `version` is left out; it never affects the start or `GET /ready`.
 - `GET /auth/dev-login`
   - Development only (`NODE_ENV=development`). Grants the one-time `DEV_STARTING_CREDITS` to a dev pilot (see above). Query parameters: `callsign` (default `DevPilot`), `latitude`, `longitude`, `h3` (default `8828308281fffff`).
   - Creates or reuses the pilot (and harbor) in the database; returns a signed Ed25519 JWT token, the WebSocket gateway URL (`gateway_ws_url`, see [Gateway address](#gateway-address)), and the pilot profile.
