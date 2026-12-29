@@ -80,7 +80,8 @@ export const SETTLEMENT = Object.freeze({
   CARGO_SALE: 'CARGO_SALE',
   CHART_SALE: 'CHART_SALE',
   COMBAT: 'COMBAT',
-  // A repaired merchant's credits (POST /game/npc/rescue): the Engineer helped patch it up.
+  // A repaired merchant's credits (POST /game/npc/rescue): the Engineer helped patch it up. It is never an idle
+  // settlement for anyone.
   RESCUE: 'RESCUE'
 });
 
@@ -105,7 +106,7 @@ const UTILIZED_BY = Object.freeze({
   DOCTOR: (s) => berths(s) >= 1 || (isMission(s) && s.covert),
   GUNNER: (s, ctx) => (missionTypeIs(s, 'MISSION_TYPE_GATHER') || missionTypeIs(s, 'MISSION_TYPE_CONVOY_ESCORT')
     || missionTypeIs(s, 'MISSION_TYPE_BOUNTY') || s.kind === SETTLEMENT.CARGO_SALE || isCombat(s)) && ctx.weaponsTier >= 1,
-  QUARTERMASTER: (s) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE,
+  QUARTERMASTER: (s) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || berths(s) >= 1,
   COMMS_OFFICER: (s) => isMission(s) && s.covert,
   DIPLOMAT: (s) => missionTypeIs(s, 'MISSION_TYPE_PASSAGE') || (isMission(s) && s.reputationChange !== 0),
   SMUGGLER: (s) => isMission(s) && (s.covert || s.factionId === 'gamma')
@@ -134,7 +135,8 @@ export function loyalty(member, settlement) {
  * A utilized member resets the idle streak and, paid in full, gains MORALE_GAIN_UTILIZED_PAID (up to 100,
  * not the rested cap; a LOYALIST on a mission for its home faction gains its `homeMoraleGain` instead,
  * and none on one against it). One that was not used adds to the streak and, past the quirk's grace (LAZY
- * one more, AMBITIOUS one fewer), loses MORALE_DECAY_UNUTILIZED (AMBITIOUS 9) per settlement. `deferred`
+ * one more, AMBITIOUS one fewer), loses MORALE_DECAY_UNUTILIZED (AMBITIOUS 9) per settlement; a rescue
+ * leaves the streak and morale of those it did not use as they were. `deferred`
  * means the pay was deferred, so a utilized member gains nothing. Whether used or not, a LOYALIST loses
  * its `betrayalPenalty` on a mission against its home faction; `quirkEffects` (only when there are any) names those
  * that applied.
@@ -150,6 +152,8 @@ export function settleUtilization(member, settlement, ctx, { deferred, traits })
     if (!deferred && member.morale !== 0 && side !== 'OPPOSED') {
       morale = moraleAfterGain(member, side === 'HOME' ? quirk.homeMoraleGain : MORALE_GAIN_UTILIZED_PAID);
     }
+  } else if (settlement.kind === SETTLEMENT.RESCUE) {
+    unutilizedStreak = member.unutilizedStreak;
   } else {
     unutilizedStreak = member.unutilizedStreak + 1;
     const grace = UNUTILIZED_GRACE_MISSIONS + (quirk?.idleGrace ?? 0);

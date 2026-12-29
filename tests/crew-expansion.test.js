@@ -176,7 +176,8 @@ describe('utilization', () => {
     kind: SETTLEMENT.MISSION, type: 'MISSION_TYPE_RESEARCH', distanceHexes: 1, requiredBerths: 0, covert: false, reputationChange: 0, factionId: 'alpha', ...over
   });
 
-  test('Quartermaster: gather missions and ore sales', () => {
+  test('Quartermaster: gather missions, ore sales and missions that carry passengers', () => {
+    assert.equal(used('QUARTERMASTER', mission({ type: 'MISSION_TYPE_PASSAGE', requiredBerths: 1 })), true);
     assert.equal(used('QUARTERMASTER', { kind: SETTLEMENT.CARGO_SALE }), true);
     assert.equal(used('QUARTERMASTER', mission({ type: 'MISSION_TYPE_GATHER' })), true);
     assert.equal(used('QUARTERMASTER', mission({ type: 'MISSION_TYPE_PASSAGE', reputationChange: 5 })), false);

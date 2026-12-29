@@ -115,6 +115,14 @@ describe('utilization and morale (pure)', () => {
     assert.equal(used('CHEF', research), false);
     assert.equal(used('DOCTOR', passage), true);
     assert.equal(used('DOCTOR', research), false);
+    assert.equal(used('QUARTERMASTER', passage), true);
+    assert.equal(used('QUARTERMASTER', research), false);
+  });
+
+  test('a rescue never counts an idle settlement', () => {
+    const science = member({ crewClass: 'SCIENCE', unutilizedStreak: 5 });
+    const out = settleUtilization(science, { kind: SETTLEMENT.RESCUE }, ctx, { deferred: false, traits: [] });
+    assert.deepEqual(out, { utilized: false, unutilizedStreak: 5, morale: 75 });
   });
 
   test('paid arrears and shore leave stop at the rested cap, and a Master Chef raises it to 90', () => {
