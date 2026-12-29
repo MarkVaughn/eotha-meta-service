@@ -192,11 +192,11 @@ export function partisanMoraleDelta(member, factionDeltas, { cleanCovert = false
 }
 
 /**
- * `member`'s morale after a partisan shift of `delta` (partisanMoraleDelta): a gain like any other (the
- * quirk's gain bonus counts), a loss like any other (the captain's traits and the quirk scale it). A
- * member who has resigned (0) stays there.
+ * `member`'s morale after a signed change of `delta` (a partisan shift, or an expedition's morale change):
+ * a gain like any other (the quirk's gain bonus counts), a loss like any other (the captain's traits and
+ * the quirk scale it). A change of 0 changes nothing, and a member who has resigned (0) stays there.
  */
-export function moraleAfterPartisan(member, delta, traits = []) {
+export function moraleAfterChange(member, delta, traits = []) {
   if (delta === 0 || member.morale <= 0) return member.morale;
   return delta > 0 ? moraleAfterGain(member, delta) : moraleAfterLoss(member, -delta, traits);
 }

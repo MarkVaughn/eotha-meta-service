@@ -342,7 +342,7 @@ describe('POST /game/expeditions/crew-manifest', () => {
     const manifest = await manifestOf(p);
     // The engineer was traumatized by the claim and is no longer fit to land; the scientist carries its new state.
     assert.deepEqual(manifest.crew.map((m) => m.crew_id), [team.science.id]);
-    assert.equal(manifest.crew[0].morale, 88);
+    assert.equal(manifest.crew[0].morale, 89);
     assert.equal(manifest.crew[0].seniority_xp, 55);
   });
 

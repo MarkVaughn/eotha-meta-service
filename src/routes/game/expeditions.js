@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { CARGO_MAX_LOTS } from '../../config/cargo.js';
-import { MAX_CREW_MORALE } from '../../config/crew.js';
-import { addSeniorityXp, moraleBand } from '../../config/crew-morale.js';
+import { SETTLEMENT, addSeniorityXp, moraleAfterChange, moraleBand, seniorityXpGain } from '../../config/crew-morale.js';
 import {
   CREW_MANIFEST_CLOCK_SKEW_MS,
   EXPEDITION_MAX_CREW,
@@ -96,8 +95,6 @@ const OVERFLOW = Symbol('credit-overflow');
 
 // The `problem` of a claim for a site the pilot has a settled expedition at.
 const SITE_ALREADY_LANDED = 'siteNodeH3 names a site this pilot has already landed';
-
-const clampMorale = (morale) => Math.min(MAX_CREW_MORALE, Math.max(0, morale));
 
 // The sponsor and rival of an expedition: those of the mission it was flown for, as the pilot still holds it. A
 // free-roam discovery (no mission), or a mission already completed or abandoned, names no faction: the claim carries
@@ -310,15 +307,17 @@ export default async function expeditionRoutes(fastify) {
           ? await awardCaptainXp(tx, ship.captain, claim.captainXp, { traits: ship.traits })
           : { xpGained: 0, currentLevel: ship.captain.level };
 
-        // Each deployed member's morale and seniority move by what the engine signed; a member who suffered trauma is
-        // incapacitated for EXPEDITION_TRAUMA_DURATION_MS.
+        // Each deployed member's morale and seniority move by what the engine signed, under the shared rules (quirk and
+        // captain traits); a member who suffered trauma is incapacitated for EXPEDITION_TRAUMA_DURATION_MS. A Loyalist
+        // earns its home bonus when the expedition's mission is for its home faction.
+        const factions = await expeditionFactions(tx, playerId, claim.missionId ?? '');
+        const mission = { kind: SETTLEMENT.MISSION, sponsorFactionId: factions?.sponsorId ?? null };
         const traumaUntil = new Date(nowMs + EXPEDITION_TRAUMA_DURATION_MS);
         const crewEffects = [];
         for (const state of team) {
           const member = aboard.get(state.crewId);
-          // A resigned member (morale 0) is not lifted out of it by an expedition.
-          const morale = member.morale > 0 ? clampMorale(member.morale + state.moraleDelta) : 0;
-          const seniorityXp = addSeniorityXp(member.seniorityXp, state.seniorityXpEarned);
+          const morale = moraleAfterChange(member, state.moraleDelta, ship.traits);
+          const seniorityXp = addSeniorityXp(member.seniorityXp, seniorityXpGain(member, state.seniorityXpEarned, mission, ship.traits));
           const data = { morale, seniorityXp };
           if (state.sufferedTrauma) {
             Object.assign(data, { traumaUntil, traumaType: state.traumaType });
@@ -338,7 +337,6 @@ export default async function expeditionRoutes(fastify) {
         }
 
         // The sponsor's and the rival's standing move together, as a mission completion moves them.
-        const factions = await expeditionFactions(tx, playerId, claim.missionId ?? '');
         // C4_FACTION_ENVOY raises an overt mission's gain and softens the rival's loss, as at a completion.
         const sponsorDelta = factions?.covert
           ? claim.sponsorReputationDelta : withSkillReputationBonus(claim.sponsorReputationDelta, ship.traits);
