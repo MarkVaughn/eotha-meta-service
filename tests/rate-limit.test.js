@@ -24,6 +24,8 @@ async function limitedServer(options = {}) {
   const server = Fastify({ trustProxy: TRUSTED });
   servers.push(server);
   await server.register(rateLimitPlugin, { addressLimit: 3, pilotLimit: 2, signInLimits: { 'POST /auth/guest': 1 }, ...options });
+  // These tokens name pilots that exist in no database: a read looks its pilot up, so this stands in for one.
+  server.decorate('prisma', { player: { findUnique: async () => ({ authorityRevision: 0 }) } });
   await server.register(securityPlugin, { keysDir });
   const ok = async () => ({ ok: true });
   for (const url of ['/health', '/ready', '/internal/v1/rtse/ping', '/open']) server.get(url, ok);

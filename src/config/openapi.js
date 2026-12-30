@@ -7,7 +7,7 @@ const { version } = JSON.parse(readFileSync(new URL('../../package.json', import
 
 /** The route groups, one per tag. The routes no client calls (/health, /ready and the JWKS) are listed without a tag. */
 export const OPENAPI_TAGS = Object.freeze([
-  { name: 'auth', description: 'Sign in, session refresh and logout.' },
+  { name: 'auth', description: 'Sign in, session refresh, logout and player reset.' },
   { name: 'ship', description: 'The pilot\'s ship: loadout, upgrades and repairs.' },
   { name: 'crew', description: 'Crew aboard, the hiring board, standby and the infirmary.' },
   { name: 'captain', description: 'The captain: progression, traits and rest.' },

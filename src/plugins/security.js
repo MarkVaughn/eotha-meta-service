@@ -180,12 +180,9 @@ async function securityPlugin(fastify, opts) {
   // Decorator to protect specific meta endpoints. A verified pilot with too many requests already in flight is
   // answered 429 here, before any database work. A signature cannot be withdrawn, so a write also asks whether the
   // login a token names (`sid`) still exists: logout and refresh-token reuse end it, and with it the token's writes.
+  // Every request, reads included, is refused once its pilot is deleted (a player reset). A write whose login exists
+  // has proved that already, since a login goes with its pilot; the rest look the pilot up.
   const refuseStaleTokens = opts.refuseStaleTokens ?? env.REFUSE_STALE_TOKENS;
-  // A penalty raises the pilot's authority revision; a token signed before it names the older one.
-  const behindRevision = async ({ sub, authority_revision: revision = 0 }) => {
-    const player = await fastify.prisma.player.findUnique({ where: { id: sub }, select: { authorityRevision: true } });
-    return Number(player?.authorityRevision ?? 0) > revision;
-  };
   fastify.decorate('authenticate', async (request, reply) => {
     if (!await fastify.verifyPilotToken(request)) {
       reply.code(401).send({ error: 'Unauthorized credentials' });
@@ -197,13 +194,18 @@ async function securityPlugin(fastify, opts) {
         .send({ error: 'Too many requests in flight. Wait for one to finish.', code: 'too_many_requests_in_flight' });
     }
     request.releasePilotSlot = release;
-    if (READ_METHODS.has(request.method)) return;
-    const { sub, sid } = request.user;
+    const write = !READ_METHODS.has(request.method);
+    const { sub, sid, authority_revision: revision = 0 } = request.user;
+    const revoked = () => reply.code(401).send({ error: 'Unauthorized credentials', code: 'session_revoked' });
     // Dev-login tokens name no login, as tokens signed before `sid` existed did not.
-    if (sid !== undefined && !await fastify.prisma.authSession.count({ where: { id: sid, userId: sub } })) {
-      return reply.code(401).send({ error: 'Unauthorized credentials', code: 'session_revoked' });
-    }
-    if (refuseStaleTokens && await behindRevision(request.user)) {
+    const namesLogin = write && sid !== undefined;
+    if (namesLogin && !await fastify.prisma.authSession.count({ where: { id: sid, userId: sub } })) return revoked();
+    // A penalty raises the pilot's authority revision; a token signed before it names the older one.
+    const checkRevision = write && refuseStaleTokens;
+    if (namesLogin && !checkRevision) return;
+    const player = await fastify.prisma.player.findUnique({ where: { id: sub }, select: { authorityRevision: true } });
+    if (!player) return revoked();
+    if (checkRevision && Number(player.authorityRevision) > revision) {
       return reply.code(401).send({ error: 'Unauthorized credentials', code: 'token_stale' });
     }
   });

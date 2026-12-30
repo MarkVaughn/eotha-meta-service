@@ -274,9 +274,9 @@ describe('customs bribe claims', () => {
       assert.equal(await credits(pilot), 600);
     });
 
-    test('a missing pilot is retryable; a bad proof or envelope is rejected and charges nothing', async () => {
+    test('a missing pilot, a bad proof or a bad envelope is rejected and charges nothing', async () => {
       const ghost = await deliver(customsBribe({ id: randomUUID() }));
-      assert.equal(ghost.status, PenaltyAckStatus.PENALTY_ACK_STATUS_RETRYABLE);
+      assert.equal(ghost.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
 
       const pilot = await newPilot();
       await setCredits(pilot, 1000);

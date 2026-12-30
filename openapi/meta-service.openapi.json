@@ -3442,6 +3442,95 @@
         }
       }
     },
+    "/auth/player/reset": {
+      "post": {
+        "summary": "Reset the player",
+        "tags": [
+          "auth"
+        ],
+        "description": "Destroys the signed-in pilot's account and everything it owns, on every device; there is no undo. Takes no body: only the token's own pilot can be reset. Afterwards its access and refresh tokens are refused with 401, and the next sign-in with the same account, email or device creates a new pilot.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "maxProperties": 0
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reset": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "reset"
+                  ],
+                  "description": "The account is gone."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/link/email": {
       "post": {
         "summary": "Link an email and password to the guest (development only)",
@@ -33822,7 +33911,7 @@
   "tags": [
     {
       "name": "auth",
-      "description": "Sign in, session refresh and logout."
+      "description": "Sign in, session refresh, logout and player reset."
     },
     {
       "name": "ship",

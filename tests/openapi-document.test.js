@@ -14,6 +14,7 @@ after(closeApp);
 const GROUP_ROUTES = {
   auth: [
     'POST /auth/login', 'POST /auth/guest', 'POST /auth/refresh', 'POST /auth/logout', 'POST /auth/attestation/challenge',
+    'POST /auth/player/reset',
     'POST /auth/attestation/app-attest/keys'
   ],
   ship: ['GET /ship/loadout', 'POST /ship/dev/passengers', 'POST /ship/upgrade', 'POST /ship/repair'],
@@ -108,7 +109,8 @@ describe('the OpenAPI document', () => {
     for (const [group, keys] of Object.entries(GROUP_ROUTES)) {
       for (const key of keys) {
         const security = byKey.get(key).security;
-        const expectsToken = group !== 'auth';
+        // Player reset is the one auth route that acts on a signed-in pilot.
+        const expectsToken = group !== 'auth' || key === 'POST /auth/player/reset';
         assert.equal(Boolean(security?.some((requirement) => 'bearerAuth' in requirement)), expectsToken, key);
       }
     }

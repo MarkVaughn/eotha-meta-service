@@ -2,7 +2,7 @@ import { CUSTOMS_FLAG_MS, MINING_VIOLATION_REPUTATION } from '../config/regulati
 import { applyCustomsSeizure } from './customs.js';
 import { buildEnforcementProjection } from './enforcement-projection.js';
 import { LEDGER_REASONS, adjustReputation } from './reputation.js';
-import { lockActiveShip } from './ship.js';
+import { lockActiveShip, lockPilot } from './ship.js';
 import { EnforcementProjection } from './contracts/penalty.js';
 import { SETTLEMENT_TRANSACTION } from '../config/database.js';
 
@@ -18,6 +18,8 @@ export const retryOnUniqueViolation = async (run) => {
 
 // Inside `tx`: lockActiveShip for `playerId`, or null for a pilot that does not exist.
 export async function lockedShipForPlayer(tx, playerId) {
+  // Before the read, so a player reset cannot delete the pilot between it and the ship's lock.
+  await lockPilot(tx, playerId);
   const player = await tx.player.findUnique({ where: { id: playerId }, select: { callsign: true } });
   if (!player) return null;
   return lockActiveShip(tx, { sub: playerId, callsign: player.callsign });
