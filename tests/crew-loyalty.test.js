@@ -522,7 +522,7 @@ describe('partisan morale on a settled mission and a seizure (TEST-6.3)', () => 
     assert.deepEqual(lost, ['alpha']); // the sponsor and the governing faction are one, so one loss
     const effect = body.crew_morale.find((e) => e.crewId === fan.id);
     assert.equal(effect.partisanMoraleDelta, -9);
-    assert.equal(effect.moraleLoss, 8); // the tier's own loss
+    assert.equal(effect.moraleLoss, 8 + 9); // what was lost: the tier's loss and the partisan one
     assert.equal(await moraleOf(fan), 80 - 8 - 9);
     assert.equal(await moraleOf(bystander), 80 - 8);
   });
