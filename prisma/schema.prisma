@@ -1219,6 +1219,7 @@ model PilotShipState {
   dockedStationId String? // station_entity_id as a lowercase hyphenated UUID
   dockedSystemH3  String?
   dockedAtMs      BigInt? // engine Unix ms the docking completed
+  jumpReturnsAtMs BigInt[] @default([]) // engine Unix ms each used hyper jump comes back, ascending, at most 2
 }
 
 // A pilot's story and starter missions (src/lib/onboarding.js). One row per pilot, created when the pilot is named; players

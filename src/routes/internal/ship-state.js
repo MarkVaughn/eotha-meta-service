@@ -2,7 +2,7 @@ import { UUID_PATTERN } from '../../config/patterns.js';
 import { SessionAdmission, ShipStateReportAck, ShipStateReportStatus } from '../../lib/contracts/ship-state.js';
 import { buildEnforcementProjection } from '../../lib/enforcement-projection.js';
 import { enginesOfflineWindow } from '../../lib/combat-orders.js';
-import { applyShipStateReport, decodeShipStateReport } from '../../lib/ship-state.js';
+import { applyShipStateReport, decodeShipStateReport, jumpReturnsOf } from '../../lib/ship-state.js';
 import env from '../../config/env.js';
 
 const PROTOBUF_CONTENT_TYPE = 'application/x-protobuf';
@@ -38,6 +38,9 @@ export default async function rtseShipStateRoutes(fastify) {
     try {
       const outcome = await applyShipStateReport(prisma, report, { claimKey: fastify.claimKey?.key });
       if (outcome === 'rejected') request.log.warn({ pilotId: report.pilotId }, 'Ship state report rejected.');
+      if (outcome === 'applied' && !jumpReturnsOf(report.state.jumpReturnsAtMs)) {
+        request.log.warn({ pilotId: report.pilotId }, 'Ship state report jump list ignored.');
+      }
       return sendAck(reply, report, outcome);
     } catch (err) {
       request.log.error(err, 'Ship state report failed before commit.');

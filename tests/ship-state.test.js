@@ -81,12 +81,16 @@ describe('ship state contract vectors', () => {
       headingDeg: state.position.headingDeg,
       dockedStationId: state.docked.stationEntityId.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-'),
       dockedSystemH3: state.docked.systemH3,
-      dockedAtMs: BigInt(state.docked.dockedAtMs)
+      dockedAtMs: BigInt(state.docked.dockedAtMs),
+      jumpReturnsAtMs: []
     };
     const encoded = encodeResumeState(row, { pilotId: fixture.pilot_id, issuerKeyId: fixture.resume_issuer.issuer_key_id });
-    assert.equal(encoded.toString('hex'), vector.resume_state_hex);
+    // ts-proto writes an empty jump_returns_at_ms as a zero-length field, which the vectors leave out (the contract
+    // allows this one difference), so both sides are compared as ts-proto writes them.
+    const contract = ShipResumeState.encode(ShipResumeState.decode(hex(vector.resume_state_hex))).finish();
+    assert.equal(encoded.toString('hex'), Buffer.from(contract).toString('hex'));
     // The vectors' resume key is seed 9.
-    assert.equal(signResumeState(encoded, seedKey(9)).toString('hex'), vector.resume_signature_hex);
+    assert.equal(signResumeState(hex(vector.resume_state_hex), seedKey(9)).toString('hex'), vector.resume_signature_hex);
   });
 
   test("a report's undock receipt verifies under the claim key", () => {
@@ -151,6 +155,52 @@ describe('POST /internal/v1/rtse/ship-state and session admission', () => {
     assert.equal(state.docked, undefined);
     assert.deepEqual(state.position, { ...moved, speedMps: 0 });
     assert.equal(state.stateOrder, '2001');
+  });
+
+  const jumpsOf = async (pilot) => (await admissionOf(pilot.id)).resume.state.jumpReturnsAtMs;
+  const hoursFromNow = (hours) => String(Date.now() + hours * 3_600_000);
+
+  test('keeps used jumps with the state, returns those still to come back, and a newer report replaces them', async () => {
+    const pilot = await newPilot('Jumper');
+    const returns = [hoursFromNow(1), hoursFromNow(12)];
+    assert.equal((await report({ pilotId: pilot.id, state: shipState(1, { jumpReturnsAtMs: returns }) })).status, APPLIED);
+    assert.deepEqual(await jumpsOf(pilot), returns);
+
+    assert.equal((await report({ pilotId: pilot.id, state: shipState(2, { jumpReturnsAtMs: [hoursFromNow(-1), returns[1]] }) })).status, APPLIED);
+    assert.deepEqual(await jumpsOf(pilot), [returns[1]]);
+
+    assert.equal((await report({ pilotId: pilot.id, state: shipState(3) })).status, APPLIED);
+    assert.deepEqual(await jumpsOf(pilot), []);
+  });
+
+  test('ignores a jump list the contract does not allow and applies the rest of the report', async () => {
+    const pilot = await newPilot('Garbled');
+    const returns = [hoursFromNow(2)];
+    assert.equal((await report({ pilotId: pilot.id, state: shipState(1, { jumpReturnsAtMs: returns }) })).status, APPLIED);
+
+    const bad = {
+      'three entries': [hoursFromNow(1), hoursFromNow(2), hoursFromNow(3)],
+      descending: [hoursFromNow(3), hoursFromNow(1)],
+      'out of range': [String(2n ** 63n)]
+    };
+    let order = 1;
+    for (const [name, jumpReturnsAtMs] of Object.entries(bad)) {
+      order += 1;
+      assert.equal((await report({ pilotId: pilot.id, state: shipState(order, { jumpReturnsAtMs }) })).status, APPLIED, name);
+      const { state } = (await admissionOf(pilot.id)).resume;
+      assert.deepEqual([state.stateOrder, state.jumpReturnsAtMs], [String(order), returns], name);
+    }
+
+    const fresh = await newPilot('GarbledFirst');
+    assert.equal((await report({ pilotId: fresh.id, state: shipState(1, { jumpReturnsAtMs: bad.descending }) })).status, APPLIED);
+    assert.deepEqual(await jumpsOf(fresh), []);
+  });
+
+  test('a reset pilot loses the used jumps with the stored state', async () => {
+    const pilot = await newPilot('Wiped');
+    assert.equal((await report({ pilotId: pilot.id, state: shipState(1, { jumpReturnsAtMs: [hoursFromNow(12)] }) })).status, APPLIED);
+    assert.equal((await call(pilot, 'POST', '/auth/player/reset')).statusCode, 200);
+    assert.equal(await app.prisma.pilotShipState.count({ where: { playerId: pilot.id } }), 0);
   });
 
   test('rejects a report that can never be accepted and commits nothing', async () => {
