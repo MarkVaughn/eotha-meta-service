@@ -2,12 +2,11 @@
 // hand in (expiresAtMs) is closed by no timer but by the next request that reads or changes the pilot's missions, as an
 // abandon away from its origin, less the cooldown and the crew's morale, and dated when it expired. A claim completed
 // in time reopens it (reopenExpiredMission).
-import { FLYING_COLORS_MIN_REP } from '../config/factions.js';
 import { expiresAtMs } from '../config/missions.js';
 import { abandonOutcome } from './abandon-terms.js';
 import { isLegacyRow } from './mission-offer.js';
 import { lockPilot } from './pilot-lock.js';
-import { LEDGER_REASONS, adjustReputation, standingsOf } from './reputation.js';
+import { LEDGER_REASONS, adjustReputation } from './reputation.js';
 
 /** The `AbandonedMission.reason` of a mission closed because it expired. */
 export const EXPIRED_REASON = 'expired';
@@ -25,8 +24,6 @@ const expiryOf = (row) => expiresAtMs(row.acceptedAt.getTime(), row.offer.durati
 const isExpired = (row, nowMs) => !isLegacyRow(row) && nowMs > expiryOf(row);
 
 const activeShip = (tx, playerId) => tx.spaceship.findFirst({ where: { playerId, active: true }, orderBy: { createdAt: 'asc' } });
-const colorsOf = async (tx, playerId) =>
-  (await tx.player.findUnique({ where: { id: playerId }, select: { activeColorsFactionId: true } })).activeColorsFactionId;
 
 /**
  * Inside `tx`, holding the pilot's lock: drops the held mission `row` on the terms `outcome` (abandonOutcome's). The row
@@ -39,13 +36,6 @@ export async function abandonHeldMission(tx, { playerId, ship, row, outcome, rea
   const { hostage, factionId, reputationLoss } = outcome;
   const expired = reason === EXPIRED_REASON;
   await tx.playerMission.delete({ where: { id: row.id } });
-  const colors = expired ? await colorsOf(tx, playerId) : null;
-  if (factionId) {
-    await adjustReputation(tx, playerId, factionId, reputationLoss, {
-      reason: LEDGER_REASONS.MISSION_ABANDONED,
-      missionId: row.missionId
-    });
-  }
   await tx.abandonedMission.create({
     data: {
       playerId,
@@ -68,12 +58,11 @@ export async function abandonHeldMission(tx, { playerId, ship, row, outcome, rea
       })
     }
   });
-  // Every expired row keeps the colors an expiry stopped flying, so whichever is reopened can fly them again.
-  if (expired && !(await colorsOf(tx, playerId))) {
-    const lost = colors ?? (await tx.abandonedMission.findFirst({
-      where: { playerId, reason: EXPIRED_REASON, colorsFactionId: { not: null } }
-    }))?.colorsFactionId;
-    if (lost) await tx.abandonedMission.updateMany({ where: { playerId, reason: EXPIRED_REASON }, data: { colorsFactionId: lost } });
+  if (factionId) {
+    await adjustReputation(tx, playerId, factionId, reputationLoss, {
+      reason: LEDGER_REASONS.MISSION_ABANDONED,
+      missionId: row.missionId
+    });
   }
   const passengersAboard = hostage ? ship.passengersAboard : unboarded(ship, offer.required_berths);
   await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
@@ -131,9 +120,6 @@ export async function reopenExpiredMission(tx, playerId, missionId) {
   const charge = await tx.reputationLedger.findFirst({ where: { playerId, missionId, reason: LEDGER_REASONS.MISSION_ABANDONED } });
   if (charge) {
     await adjustReputation(tx, playerId, row.factionId, -charge.factionDelta, { reason: LEDGER_REASONS.MISSION_ABANDONED, missionId });
-  }
-  if (row.colorsFactionId && (await standingsOf(tx, playerId))[row.colorsFactionId] >= FLYING_COLORS_MIN_REP) {
-    await tx.player.updateMany({ where: { id: playerId, activeColorsFactionId: null }, data: { activeColorsFactionId: row.colorsFactionId } });
   }
   // A hostage party never left.
   if (row.hostageBerths === 0) {

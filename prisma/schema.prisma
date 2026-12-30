@@ -405,8 +405,8 @@ model CompletedMission {
 // origin system and destination are what the drop-off place is judged against; they are set only for a
 // hostage state. A mission the server closed because it was too late to hand in has `reason` expired (a later
 // disembark or capture replaces it, as any reason); `expiryUnread` is true until GET /game/missions/active has told the
-// client of it. Such a row is dated when the mission expired, and keeps `offer`, `acceptedAt` and `colorsFactionId`
-// (the colors an expiry stopped flying, on every expired row) so that a claim completed in time can reopen it, deleting the row. The columns are additions only (existing rows have no hostages and nothing unread).
+// client of it. Such a row is dated when the mission expired, and keeps `offer` and `acceptedAt`
+// so that a claim completed in time can reopen it, deleting the row. The columns are additions only (existing rows have no hostages and nothing unread).
 model AbandonedMission {
   id              String   @id @default(uuid()) @db.Uuid
   playerId        String   @db.Uuid
@@ -428,7 +428,6 @@ model AbandonedMission {
   reason          String
   expiryUnread    Boolean  @default(false)
   acceptedAt      DateTime?
-  colorsFactionId String?
 
   @@unique([playerId, missionId])
   @@index([playerId, abandonedAt])

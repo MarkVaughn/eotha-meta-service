@@ -27,7 +27,8 @@ import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { recordOnboardingExpedition } from '../../lib/onboarding.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
-import { closeExpiredMissions } from '../../lib/mission-abandon.js';
+import { expiresAtMs } from '../../config/missions.js';
+import { closeExpiredMissions, reopenableMission } from '../../lib/mission-abandon.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import { crewManifestResponses, settleResponses } from '../../schemas/expeditions.js';
 import { SECURITY } from '../../schemas/shared.js';
@@ -98,17 +99,22 @@ const OVERFLOW = Symbol('credit-overflow');
 // The `problem` of a claim for a site the pilot has a settled expedition at.
 const SITE_ALREADY_LANDED = 'siteNodeH3 names a site this pilot has already landed';
 
-// The sponsor and rival of an expedition: those of the mission it was flown for, as the pilot still holds it. A
-// free-roam discovery (no mission), or a mission already completed or abandoned, names no faction: the claim carries
+// The sponsor and rival of an expedition: those of the mission it was flown for, as the pilot still holds it, or as it
+// was closed as expired after the expedition finished. A free-roam discovery (no mission), or a mission already
+// completed or abandoned, names no faction: the claim carries
 // reputation deltas but not whose, so there is nothing to apply them to. Null then. A mission tied to no faction has a
 // null sponsor (missionFaction), whose delta moves no standing; with no rival either, it names no faction: null.
-async function expeditionFactions(tx, playerId, missionId) {
+async function expeditionFactions(tx, playerId, missionId, completedAtMs) {
   if (!missionId) return null;
-  const held = await tx.playerMission.findUnique({ where: { playerId_missionId: { playerId, missionId } } });
-  if (!held) return null;
-  const sponsorId = missionFaction(held.offer);
-  const rivalId = held.offer.opposed_faction_id || null;
-  return sponsorId || rivalId ? { sponsorId, rivalId, covert: isCovert(held.offer) } : null;
+  let mission = await tx.playerMission.findUnique({ where: { playerId_missionId: { playerId, missionId } } });
+  if (!mission) {
+    const closed = await reopenableMission(tx, playerId, missionId);
+    if (closed && completedAtMs <= expiresAtMs(closed.acceptedAt.getTime(), closed.offer.duration_limit_ms)) mission = closed;
+  }
+  if (!mission) return null;
+  const sponsorId = missionFaction(mission.offer);
+  const rivalId = mission.offer.opposed_faction_id || null;
+  return sponsorId || rivalId ? { sponsorId, rivalId, covert: isCovert(mission.offer) } : null;
 }
 
 // What a claim that is recorded as refused for good is answered with, the first time and on every repeat.
@@ -241,7 +247,7 @@ export default async function expeditionRoutes(fastify) {
       return reply.code(409).send(refusalOf(refused.refusal, refused.replayed));
     }
 
-    // An expired mission is closed first: an expedition flown for it then names no faction, as after an abandon.
+    // An expired mission is closed first: it then counts only for an expedition finished before it expired.
     await closeExpiredMissions(prisma, playerId);
 
     let outcome;
@@ -327,7 +333,7 @@ export default async function expeditionRoutes(fastify) {
         // Each deployed member's morale and seniority move by what the engine signed, under the shared rules (quirk and
         // captain traits); a member who suffered trauma is incapacitated for EXPEDITION_TRAUMA_DURATION_MS. A Loyalist
         // earns its home bonus when the expedition's mission is for its home faction.
-        const factions = await expeditionFactions(tx, playerId, claim.missionId ?? '');
+        const factions = await expeditionFactions(tx, playerId, claim.missionId ?? '', Number(claim.completedAtMs));
         const mission = { kind: SETTLEMENT.MISSION, sponsorFactionId: factions?.sponsorId ?? null };
         const traumaUntil = new Date(nowMs + EXPEDITION_TRAUMA_DURATION_MS);
         const crewEffects = [];

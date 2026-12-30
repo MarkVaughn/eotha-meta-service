@@ -7,6 +7,7 @@ import { randomBytes, randomUUID, sign } from 'node:crypto';
 import {
   PASSWORD, addCrew, app, attestationHeaders, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, signedOffer
 } from './helpers.js';
+import { anchorClaim, anchorTeam, settle } from './expedition-helpers.js';
 import { ABANDON_TERMS } from '../src/config/missions.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalCustomsSeizurePayload } from '../src/lib/customs-seizure.js';
@@ -294,45 +295,28 @@ describe('a mission past its last hand-in', () => {
     });
   }
 
-  for (const [name, lostSince, flown] of [['flies the colors again', 0, 'alpha'], ['leaves the colors down when the standing has fallen since', 10, null]]) {
-    test(`a late claim ${name}`, async () => {
+  for (const [name, completedAfterMs, sponsor, rival] of [
+    ['finished in time still counts for the sponsor and rival', MIN, 15, -10],
+    ['finished after the expiry counts for neither', CUTOFF + 1, 0, 0]
+  ]) {
+    test(`an expedition ${name}`, async () => {
       const pilot = await newPilot('Late');
-      const offer = research(pilot);
-      const active = await hold(pilot, offer);
-      // Flying colors takes a standing of 500; the expiry's charge of 8 drops it below.
-      await app.prisma.playerReputation.create({ data: { playerId: pilot.id, factionId: 'alpha', standing: 505 } });
-      await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: 'alpha' } });
-      await age(pilot, active);
+      const team = await anchorTeam(pilot);
+      const offer = research(pilot, {
+        visibility: 'MISSION_VISIBILITY_COVERT', archetype: 'MISSION_ARCHETYPE_SABOTEUR_INSERTION',
+        reputation_change: 25, opposed_faction_id: 'beta', opposed_reputation_change: -15, clandestine_bonus_credits: 625
+      });
+      const active = await expiredHeld(pilot, offer);
       await read(pilot);
-      const colors = async () => (await app.prisma.player.findUnique({ where: { id: pilot.id } })).activeColorsFactionId;
-      assert.equal(await colors(), null);
-      await app.prisma.playerReputation.updateMany({ where: { playerId: pilot.id, factionId: 'alpha' }, data: { standing: 497 - lostSince } });
-      const res = await complete(pilot, { ...active, accepted_at_ms: (await rows(pilot))[0].acceptedAt.getTime() });
+      const res = await settle(pilot, anchorClaim(pilot, team, {
+        missionId: offer.mission_id, completedAtMs: active.accepted_at_ms + completedAfterMs,
+        sponsorReputationDelta: 15, rivalReputationDelta: -10
+      }));
       assert.equal(res.statusCode, 200, res.body);
-      assert.equal(await colors(), flown);
-    });
-  }
-
-  for (const apart of [false, true]) {
-    test(`late claims for two missions closed ${apart ? 'one after the other' : 'together'} fly the colors again`, async () => {
-      const pilot = await newPilot('Late');
-      const held = [];
-      for (let i = 0; i < 2; i += 1) held.push(await hold(pilot, research(pilot, { reputation_change: 0 })));
-      // Each expiry charges 8: 505 falls to 489, and only both refunds bring it back to the 500 colors take.
-      await app.prisma.playerReputation.create({ data: { playerId: pilot.id, factionId: 'alpha', standing: 505 } });
-      await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: 'alpha' } });
-      const first = await age(pilot, held[0], 2 * MIN);
-      if (apart) await read(pilot);
-      const second = await age(pilot, held[1], MIN);
-      await read(pilot);
-      const colors = async () => (await app.prisma.player.findUnique({ where: { id: pilot.id } })).activeColorsFactionId;
-      assert.equal(await standing(pilot), 489);
-      assert.equal(await colors(), null);
-      for (const [active, flown] of [[first, null], [second, 'alpha']]) {
-        const res = await complete(pilot, active);
-        assert.equal(res.statusCode, 200, res.body);
-        assert.equal(await colors(), flown);
-      }
+      // On top of the expiry's own charge.
+      assert.equal(await standing(pilot), ABANDON_TERMS.MISSION_TYPE_RESEARCH.reputation + sponsor);
+      assert.equal(json(res).reputation?.standings.beta ?? 0, rival);
+      assert.equal((await rows(pilot))[0].reason, 'expired');
     });
   }
 
