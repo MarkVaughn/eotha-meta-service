@@ -98,11 +98,9 @@ export const MAX_LATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const lateCutoffMs = (deadlineMs, durationLimitMs) =>
   deadlineMs + Math.min(LATE_WINDOW_MULTIPLIER * durationLimitMs, MAX_LATE_WINDOW_MS);
 
-// A held mission closes by itself, as expired (src/lib/mission-abandon.js), once its cutoff is more than this far past.
-// The wait lets a claim the engine signed just before the cutoff still arrive.
-export const EXPIRED_CLOSE_GRACE_MS = 10 * 60 * 1000;
-export const isPastClose = (acceptedAtMs, durationLimitMs, nowMs) =>
-  nowMs > lateCutoffMs(acceptedAtMs + durationLimitMs, durationLimitMs) + EXPIRED_CLOSE_GRACE_MS;
+// A held mission closes by itself, as expired (src/lib/mission-abandon.js), once this is past. A claim completed by
+// then still pays, however late it arrives: it reopens the mission.
+export const expiresAtMs = (acceptedAtMs, durationLimitMs) => lateCutoffMs(acceptedAtMs + durationLimitMs, durationLimitMs);
 
 // What abandoning a mission costs, by type: the reputation applied to the sponsoring faction and the
 // cooldown it starts at the mission's origin, so accepting and abandoning cannot churn a dock's

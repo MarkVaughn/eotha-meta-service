@@ -7155,7 +7155,7 @@
         "tags": [
           "missions"
         ],
-        "description": "The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed. A mission more than 10 minutes past its last hand-in is closed as expired, by this or any other request that reads the missions held, and listed once by this read, which then answers a `token`: use it from now on.",
+        "description": "The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed. A mission past its last hand-in is closed as expired, by this or any other request that reads the missions held, and listed once by this read, which then answers a `token`: use it from now on.",
         "security": [
           {
             "bearerAuth": []
@@ -8590,7 +8590,7 @@
         "tags": [
           "missions"
         ],
-        "description": "Settles a completion claim the engine signed: pay less the crew's share, captain XP, standing and, for a gather mission, the delivered cargo.",
+        "description": "Settles a completion claim the engine signed: pay less the crew's share, captain XP, standing and, for a gather mission, the delivered cargo. A claim completed in time also settles a mission since closed as expired, unless its hostages were dropped or customs seized it.",
         "requestBody": {
           "required": true,
           "content": {

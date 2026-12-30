@@ -72,8 +72,7 @@ export async function lockActiveShip(tx, user) {
 }
 
 // lockActiveShip's result for a request that only reads it: no pilot lock and no transaction, so it never holds a
-// pool connection while it waits behind the pilot's writes (except to close an expired mission the crew read came
-// across, after which the ship is read again). Each query sees what was last committed, so a write landing
+// pool connection while it waits behind the pilot's writes. Each query sees what was last committed, so a write landing
 // midway can show in part; never decide a write from this. A pilot still missing the ship, its call sign tail, its
 // harvester or the captain gets them through lockActiveShip, under the lock, so they are created only once.
 export async function readActiveShip(prisma, user) {
@@ -81,10 +80,7 @@ export async function readActiveShip(prisma, user) {
   const ship = await findActiveShip(prisma, playerId);
   const captain = ship?.registrationTail && hasHarvester(ship) ? await prisma.captain.findUnique({ where: { playerId } }) : null;
   if (!captain) return prisma.$transaction((tx) => lockActiveShip(tx, user));
-  const context = await withPilotContext(prisma, playerId, ship, captain);
-  if (!context.crew.some((member) => member.heldExpired)) return context;
-  await closeExpiredMissions(prisma, playerId);
-  return readActiveShip(prisma, user);
+  return withPilotContext(prisma, playerId, ship, captain);
 }
 
 // `traits` are the effect ids in force and `crew` the active crew (lockActiveShip's `ship.traits` and

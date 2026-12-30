@@ -1,10 +1,13 @@
 // A held mission too late to hand in closes by itself (src/lib/mission-abandon.js): at the next request that reads or
-// changes the pilot's missions, as an abandon away from the origin, less the cooldown and the crew's morale.
+// changes the pilot's missions, as an abandon away from the origin, less the cooldown and the crew's morale. A claim
+// completed in time still pays after that.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, signedOffer } from './helpers.js';
-import { ABANDON_TERMS, EXPIRED_CLOSE_GRACE_MS, isPastClose, lateCutoffMs } from '../src/config/missions.js';
+import {
+  PASSWORD, addCrew, app, attestationHeaders, call, closeApp, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, signedOffer
+} from './helpers.js';
+import { ABANDON_TERMS } from '../src/config/missions.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalCustomsSeizurePayload } from '../src/lib/customs-seizure.js';
 
@@ -42,7 +45,7 @@ async function hold(pilot, offer) {
   return json(res).active;
 }
 // Moves a held mission's acceptance into the past, so that its cutoff was `pastCutoffMs` ago.
-async function age(pilot, active, pastCutoffMs = EXPIRED_CLOSE_GRACE_MS + MIN) {
+async function age(pilot, active, pastCutoffMs = MIN) {
   const acceptedAt = new Date(Date.now() - CUTOFF - pastCutoffMs);
   await app.prisma.playerMission.updateMany({ where: { playerId: pilot.id, missionId: active.mission_id }, data: { acceptedAt } });
   return { ...active, accepted_at_ms: acceptedAt.getTime(), deadline_ms: acceptedAt.getTime() + LIMIT };
@@ -54,21 +57,33 @@ const read = async (pilot) => {
   return json(res);
 };
 const abandon = (pilot, missionId) => call(pilot, 'POST', '/game/missions/abandon', { missionId });
-function claimFor(pilot, active) {
+function claimFor(pilot, active, completedAfterMs = MIN) {
   const claim = {
     missionId: active.mission_id,
     playerShipId: pilot.id,
     destinationStationId: active.offer.destination_station_id,
     acceptedAtMs: active.accepted_at_ms,
-    completedAtMs: active.accepted_at_ms + MIN,
-    durationTakenMs: MIN,
+    completedAtMs: active.accepted_at_ms + completedAfterMs,
+    durationTakenMs: completedAfterMs,
     rewardCredits: active.offer.reward_credits,
     reputationChange: active.offer.reputation_change
   };
   claim.signature = sign(null, canonicalClaimPayload(claim), rtseKey).toString('base64');
   return claim;
 }
-const complete = (pilot, active) => call(pilot, 'POST', '/game/missions/complete', { claim: claimFor(pilot, active) });
+const send = (pilot, claim) => call(pilot, 'POST', '/game/missions/complete', { claim });
+const complete = (pilot, active, completedAfterMs) => send(pilot, claimFor(pilot, active, completedAfterMs));
+const logIn = async (pilot) => {
+  const res = await app.inject({
+    method: 'POST', url: '/auth/login', headers: attestationHeaders,
+    payload: { email: pilot.email, password: PASSWORD, deviceId: 'login-test-device-id' }
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  return json(res);
+};
+const leaseOf = async (pilot) => json(await call(pilot, 'POST', '/game/cargo/lease')).cargo;
+const standing = async (pilot) =>
+  (await app.prisma.playerReputation.findUnique({ where: { playerId_factionId: { playerId: pilot.id, factionId: 'alpha' } } }))?.standing ?? 0;
 const rows = (pilot) => app.prisma.abandonedMission.findMany({ where: { playerId: pilot.id } });
 const ledger = (pilot) => app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: 'MISSION_ABANDONED' } });
 const tokenOf = (token) => app.jwt.verify(token);
@@ -82,23 +97,14 @@ async function armedPilot() {
   return pilot;
 }
 
-test('a mission closes only once its cutoff is more than 10 minutes past', () => {
-  assert.equal(EXPIRED_CLOSE_GRACE_MS, 10 * MIN);
-  const due = lateCutoffMs(1_000_000 + LIMIT, LIMIT) + EXPIRED_CLOSE_GRACE_MS;
-  assert.equal(isPastClose(1_000_000, LIMIT, due), false);
-  assert.equal(isPastClose(1_000_000, LIMIT, due + 1), true);
-});
-
 describe('a mission past its last hand-in', () => {
-  test('nothing changes within the 10 minutes, and a claim signed before the cutoff still pays', async () => {
+  test('nothing changes before the cutoff', async () => {
     const pilot = await newPilot('Late');
-    const active = await age(pilot, await hold(pilot, research(pilot)), EXPIRED_CLOSE_GRACE_MS - MIN);
+    const active = await age(pilot, await hold(pilot, research(pilot)), -MIN);
     const body = await read(pilot);
     assert.deepEqual(body.missions.map((m) => m.mission_id), [active.mission_id]);
     assert.equal(body.cancelled_missions, undefined);
     assert.equal(body.token, undefined);
-    const res = await complete(pilot, active);
-    assert.equal(res.statusCode, 200, res.body);
     assert.deepEqual(await rows(pilot), []);
   });
 
@@ -145,22 +151,24 @@ describe('a mission past its last hand-in', () => {
     });
   }
 
-  test("a passage's party stays aboard as hostages, their clock started at the close", async () => {
+  test("a passage's party stays aboard as hostages, their clock started when the mission expired", async () => {
     const pilot = await newPilot('Late');
     const offer = passage(pilot);
-    await expiredHeld(pilot, offer);
-    const before = Date.now();
+    // Closed three hours after the cutoff: 180 minutes at a point for each 2, over the cap of 60.
+    const active = await age(pilot, await hold(pilot, offer), 180 * MIN);
     const body = await read(pilot);
     const { hostage } = body.cancelled_missions[0];
     assert.equal(hostage.mission_id, offer.mission_id);
     assert.equal(hostage.required_berths, 2);
-    assert.equal(hostage.accrued_penalty, 0);
-    assert.ok(hostage.hostage_started_at_ms >= before);
+    assert.equal(hostage.accrued_penalty, 60);
+    assert.equal(hostage.hostage_started_at_ms, active.accepted_at_ms + CUTOFF);
     assert.deepEqual(body.hostages.map((h) => h.mission_id), [offer.mission_id]);
     const res = await call(pilot, 'POST', '/game/missions/disembark', { missionId: offer.mission_id, dockedReceipt: dockedReceipt(pilot) });
     assert.equal(res.statusCode, 200, res.body);
-    assert.equal(json(res).time_penalty, 0);
+    assert.equal(json(res).time_penalty, 60);
     assert.equal(await aboard(pilot), 0);
+    // Once they are dropped, the mission can no longer be handed in.
+    assert.equal((await complete(pilot, active)).statusCode, 404);
   });
 
   test('costs no crew morale and uses up no free cancel', async () => {
@@ -207,11 +215,12 @@ describe('a mission past its last hand-in', () => {
     assert.equal((await accept(gather, OFFERS.MISSION_TYPE_GATHER(gather))).statusCode, 200);
   });
 
-  test('a claim or an abandon for it is answered mission_expired', async () => {
+  test('a claim completed after the cutoff, or an abandon for it, is answered mission_expired', async () => {
     const pilot = await newPilot('Late');
     const active = await expiredHeld(pilot, research(pilot));
     // The claim closes it, and a repeat finds it closed.
-    for (const res of [await complete(pilot, active), await complete(pilot, active), await abandon(pilot, active.mission_id)]) {
+    const tooLate = () => complete(pilot, active, CUTOFF + 1);
+    for (const res of [await tooLate(), await tooLate(), await abandon(pilot, active.mission_id)]) {
       assert.deepEqual([res.statusCode, json(res).code], [400, 'mission_expired'], res.body);
     }
     assert.equal((await rows(pilot)).length, 1);
@@ -234,17 +243,70 @@ describe('a mission past its last hand-in', () => {
     assert.deepEqual((await read(pilot)).missions.map((m) => m.mission_id), [kept.mission_id]);
   });
 
-  test('another route that reads the missions closes it too, and its token carries what that leaves', async () => {
+  for (const [name, type, berths] of [['sponsored gather', 'MISSION_TYPE_GATHER', 0], ['passage with its party aboard', 'MISSION_TYPE_PASSAGE', 2]]) {
+    test(`a claim a day late pays a ${name} as if it had never closed`, async () => {
+      const pilot = await newPilot('Late');
+      const offer = OFFERS[type](pilot);
+      const active = await age(pilot, await hold(pilot, offer), 24 * 60 * MIN);
+      await logIn(pilot);
+      assert.equal((await rows(pilot))[0]?.reason, 'expired');
+      const cargo = await leaseOf(pilot);
+      const claim = claimFor(pilot, active);
+      if (type === 'MISSION_TYPE_GATHER') {
+        Object.assign(claim, { leaseId: cargo.lease_id, sessionId: randomUUID(), cargoSeq: 1, remaining: [] });
+        claim.signature = sign(null, canonicalClaimPayload(claim, true), rtseKey).toString('base64');
+      }
+
+      const res = await send(pilot, claim);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(json(res).payout, offer.reward_credits);
+      assert.equal(json(res).reputation_change, offer.reputation_change);
+      assert.equal(await standing(pilot), offer.reputation_change);
+      assert.equal((await ledger(pilot)).reduce((sum, entry) => sum + entry.factionDelta, 0), 0);
+      assert.equal(await aboard(pilot), 0);
+      assert.equal(tokenOf(json(res).token).ship_attributes.passengers_aboard, 0);
+      assert.deepEqual(await rows(pilot), []);
+      const body = await read(pilot);
+      assert.deepEqual([body.missions, body.cancelled_missions, body.hostages], [[], undefined, undefined]);
+    });
+
+    test(`a late claim for a ${name} pays once, sent twice or two at once`, async () => {
+      for (const atOnce of [false, true]) {
+        const pilot = await newPilot('Late');
+        const offer = OFFERS[type](pilot);
+        const active = await age(pilot, await hold(pilot, offer), 24 * 60 * MIN);
+        await logIn(pilot);
+        const cargo = await leaseOf(pilot);
+        assert.equal(await aboard(pilot), berths);
+        const claim = claimFor(pilot, active);
+        if (type === 'MISSION_TYPE_GATHER') {
+          Object.assign(claim, { leaseId: cargo.lease_id, sessionId: randomUUID(), cargoSeq: 1, remaining: [] });
+          claim.signature = sign(null, canonicalClaimPayload(claim, true), rtseKey).toString('base64');
+        }
+        const answers = atOnce
+          ? await Promise.all([send(pilot, claim), send(pilot, claim)])
+          : [await send(pilot, claim), await send(pilot, claim)];
+        assert.equal(answers.filter((res) => res.statusCode === 200).length, 1, answers.map((res) => res.body).join('\n'));
+        assert.equal(await app.prisma.completedMission.count({ where: { playerId: pilot.id } }), 1);
+        assert.equal(await standing(pilot), offer.reputation_change);
+        assert.equal(await aboard(pilot), 0);
+      }
+    });
+  }
+
+  test('a late claim that is refused leaves the mission closed', async () => {
     const pilot = await newPilot('Late');
-    await addCrew(pilot, { crewClass: 'PILOT', quirkId: LOYALIST, homeFactionId: 'beta' });
-    const offer = research(pilot);
-    await expiredHeld(pilot, offer);
-    const res = await call(pilot, 'POST', '/game/missions/crew-opinions', { offers: [research(pilot)] });
-    assert.equal(res.statusCode, 200, res.body);
-    assert.equal((await rows(pilot))[0]?.reason, 'expired');
-    const body = await read(pilot);
-    assert.deepEqual(body.cancelled_missions.map((m) => m.mission_id), [offer.mission_id]);
-    assert.equal(tokenOf(body.token).factions.alpha, ABANDON_TERMS.MISSION_TYPE_RESEARCH.reputation);
+    const offer = OFFERS.MISSION_TYPE_GATHER(pilot);
+    const active = await expiredHeld(pilot, offer);
+    await read(pilot);
+    const claim = claimFor(pilot, active);
+    Object.assign(claim, { leaseId: randomUUID(), sessionId: randomUUID(), cargoSeq: 1, remaining: [] });
+    claim.signature = sign(null, canonicalClaimPayload(claim, true), rtseKey).toString('base64');
+    const res = await send(pilot, claim);
+    assert.equal(res.statusCode, 409, res.body);
+    assert.equal((await rows(pilot))[0].reason, 'expired');
+    assert.equal(await standing(pilot), ABANDON_TERMS.MISSION_TYPE_GATHER.reputation);
+    assert.equal(await app.prisma.playerMission.count({ where: { playerId: pilot.id } }), 0);
   });
 
   test('a covert contraband mission is still charged by a customs capture that arrives later', async () => {
