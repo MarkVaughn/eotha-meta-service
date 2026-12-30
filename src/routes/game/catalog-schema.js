@@ -22,8 +22,8 @@ const object = (properties, optional = []) => ({
 // An object keyed by id or by name.
 const mapOf = (items) => ({ type: 'object', additionalProperties: items });
 
-// `{ mult }` multiplies a ship attribute and `{ add }` adds to it.
-const shipEffects = mapOf(object({ mult: num, add: num }, ['mult', 'add']));
+// `{ mult }` multiplies a ship attribute, `{ add }` adds to it and `{ set }` turns a flag on.
+const shipEffects = mapOf(object({ mult: num, add: num, set: bool }, ['mult', 'add', 'set']));
 const crewTerms = object({ crewSlots: int, wageMult: num, signingMult: num, startMorale: num, moraleDecayMult: num },
   ['crewSlots', 'wageMult', 'signingMult', 'startMorale', 'moraleDecayMult']);
 

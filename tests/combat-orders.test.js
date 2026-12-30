@@ -198,10 +198,22 @@ describe('aggregates', () => {
       sentinel_response_mult_milli: 1000,
       first_strike_bonus_bp: 0,
       enemy_stance_leak_bp: 0,
+      evasive_damage_cut_bp: 0,
+      opening_damage_bonus_bp: 0,
       engine_restore_mult_milli: 1000,
       engine_restore_no_eng_mult_milli: 1000,
       quality_wear_mult_milli: { HULL: 1000, ENGINES: 1000, ENERGY: 1000, RADAR: 1000, SENSORS: 1000, CARGO: 1000 }
     });
+  });
+
+  test('Break Turn and Firing Solution each sign their number, with no crew needed', () => {
+    const signed = (traits) => {
+      const { evasive_damage_cut_bp: cut, opening_damage_bonus_bp: bonus } = aggregatesOf([], { traits });
+      return [cut, bonus];
+    };
+    assert.deepEqual(signed(['H7_BREAK_TURN']), [1500, 0]);
+    assert.deepEqual(signed(['S7_FIRING_SOLUTION']), [0, 1500]);
+    assert.deepEqual(signed(['H7_BREAK_TURN', 'S7_FIRING_SOLUTION']), [1500, 1500]);
   });
 
   test('two orders a beat from Hull Tier 3', () => {

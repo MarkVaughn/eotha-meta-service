@@ -102,7 +102,7 @@ describe('GET /game/captain', () => {
   });
 
   test('a maximum-level captain with a pilot quirk, traits and no next level', async () => {
-    const pilot = await pilotWith(LV10, { traits: ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT'] });
+    const pilot = await pilotWith(LV10, { traits: ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN'] });
     const quirkId = Object.keys(PILOT_QUIRKS)[0];
     await app.prisma.captain.update({ where: { playerId: pilot.id }, data: { quirkId } });
     const res = await call(pilot, 'GET', CAPTAIN);
@@ -110,7 +110,7 @@ describe('GET /game/captain', () => {
     const { captain } = await expectConforms(res, 'GET', CAPTAIN);
     assert.equal(captain.xpForNextLevel, null);
     assert.equal(captain.pilotQuirk.id, quirkId);
-    assert.deepEqual(captain.unlockedTraits, ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT']);
+    assert.deepEqual(captain.unlockedTraits, ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN']);
   });
 });
 
@@ -232,7 +232,7 @@ describe('POST /game/captain/retire and GET /game/captain/retired', () => {
   });
 
   test('an honors retirement with a doctrine, and the Hall that lists it', async () => {
-    const pilot = await pilotWith(LV8, { traits: ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT'] });
+    const pilot = await pilotWith(LV8, { traits: ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN'] });
     const res = await retire(pilot, { retirementTier: 'HONORS', legacyDoctrineId: 'LEGACY_XP_BOOST' });
     assert.equal(res.statusCode, 200, res.body);
     const body = await expectConforms(res, 'POST', RETIRE);

@@ -447,6 +447,18 @@
           "speed_bonus_threshold": {
             "type": "number",
             "description": "The speed bonus threshold, as a fraction. Present only with a captain skill that sets it."
+          },
+          "inspection_shield_m3": {
+            "type": "number",
+            "description": "Covert cargo, in m3, that a routine customs scan does not find. Present only with a captain skill that sets it."
+          },
+          "inspection_shield_passengers": {
+            "type": "integer",
+            "description": "Covert passengers that a routine customs scan does not find. Present only with a captain skill that sets it."
+          },
+          "distress_memory": {
+            "type": "boolean",
+            "description": "Distress calls stay listed until they end. Present only with a captain skill that sets it."
           }
         },
         "required": [
@@ -15699,14 +15711,14 @@
                     "type": "string",
                     "enum": [
                       "H1_TRIM_THRUSTERS",
-                      "H2_HARBOR_PILOT",
+                      "H7_BREAK_TURN",
                       "H3_BULKHEAD_PACKING",
                       "H4_MODULAR_CABINS",
                       "H5_DEAD_RECKONING",
                       "H6_FLEET_CAPTAIN",
                       "S1_LONG_BASELINE",
                       "S2_PULSE_CYCLING",
-                      "S3_RESONANCE_EAR",
+                      "S7_FIRING_SOLUTION",
                       "S4_DEEP_SURVEYOR",
                       "S5_PROSPECTOR_EYE",
                       "S6_ASTROGATOR_PRIME",
@@ -26147,6 +26159,9 @@
                                     },
                                     "add": {
                                       "type": "number"
+                                    },
+                                    "set": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [],
@@ -26219,6 +26234,9 @@
                                     },
                                     "add": {
                                       "type": "number"
+                                    },
+                                    "set": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [],
@@ -26749,6 +26767,9 @@
                                     },
                                     "add": {
                                       "type": "number"
+                                    },
+                                    "set": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [],

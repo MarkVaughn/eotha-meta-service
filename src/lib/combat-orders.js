@@ -247,6 +247,8 @@ function combatAggregates(crew, components, traits, nowMs) {
     first_strike_bonus_bp: Math.round(classShare(able, 'SMUGGLER', SMUGGLER_FIRST_STRIKE_BP)),
     enemy_stance_leak_bp: withCaptain(crew, traits).some((member) => !member.detained && quirkKey(member) === 'NERVOUS_TELL')
       ? NERVOUS_TELL_STANCE_LEAK_BP : 0,
+    evasive_damage_cut_bp: quirkSum(traits, 'evasiveDamageCutBp'),
+    opening_damage_bonus_bp: quirkSum(traits, 'openingDamageBonusBp'),
     ...(engineer && { engineer_crew_id: engineer.id }),
     engine_restore_mult_milli: restore.withEngineer,
     engine_restore_no_eng_mult_milli: restore.withoutEngineer,
