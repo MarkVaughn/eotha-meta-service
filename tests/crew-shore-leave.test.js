@@ -181,7 +181,7 @@ describe('POST /game/crew/shore-leave', () => {
     // The payout occurred before this arrival, not after the signed docking timestamp.
     const res = json(await shore(f.pilot, makeReceipt(f.pilot, f.station, Date.now())));
     assert.equal(res.docking.effects[0].stipendCredits, undefined);
-    assert.equal(res.credits, 1475);
+    assert.equal(res.credits, 1380);
     assert.equal((await shipOf(f.pilot)).crewPayoutSinceDock, false);
     assert.equal((await sellPaidFlight()).statusCode, 409);
     assert.equal((await shipOf(f.pilot)).crewPayoutSinceDock, false);

@@ -313,9 +313,9 @@ describe('cartography', () => {
     const res = await sell(pilot, { planetId: 'planet-1' });
     assert.equal(res.statusCode, 200, res.body);
     const body = json(res);
-    assert.deepEqual([body.rewardCredits, body.grossCredits, body.crewShareCredits, body.netCredits], [500, 500, 25, 475]);
-    assert.equal(body.newBalance, 475);
-    assert.equal(await credits(pilot), 475);
+    assert.deepEqual([body.rewardCredits, body.grossCredits, body.crewShareCredits, body.netCredits], [400, 400, 20, 380]);
+    assert.equal(body.newBalance, 380);
+    assert.equal(await credits(pilot), 380);
   });
 
   test('crew on standby still take their share of a chart sale', async () => {
@@ -323,8 +323,8 @@ describe('cartography', () => {
     await register(pilot, planetKey(pilot));
     await addCrew(pilot, { crewClass: 'CHEF', status: 'STANDBY', spaceshipId: null });
     const body = json(await sell(pilot, { planetId: 'planet-1' }));
-    assert.deepEqual([body.grossCredits, body.crewShareCredits, body.netCredits], [500, 25, 475]);
-    assert.equal(await credits(pilot), 475);
+    assert.deepEqual([body.grossCredits, body.crewShareCredits, body.netCredits], [400, 20, 380]);
+    assert.equal(await credits(pilot), 380);
   });
 
   test('sells charts once for credits', async () => {
@@ -335,10 +335,10 @@ describe('cartography', () => {
     let res = await sell(pilot, { planetId: 'planet-1' });
     assert.equal(res.statusCode, 200);
     const unmoved = { docking: { applied: false }, sold: true, crewShareCredits: 0, crewPayouts: [] };
-    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 500, newBalance: 500, grossCredits: 500, netCredits: 500 });
+    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 400, newBalance: 400, grossCredits: 400, netCredits: 400 });
 
     res = await sell(pilot, { systemH3: SYSTEM });
-    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 900, newBalance: 1400, grossCredits: 900, netCredits: 900 });
+    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 900, newBalance: 1300, grossCredits: 900, netCredits: 900 });
 
     // No double payout, no unknown charts, exactly one target.
     res = await sell(pilot, { planetId: 'planet-1' });
@@ -348,7 +348,7 @@ describe('cartography', () => {
     res = await sell(pilot, { planetId: 'planet-1', systemH3: SYSTEM });
     assert.equal(res.statusCode, 400);
 
-    assert.equal(await credits(pilot), 1400);
+    assert.equal(await credits(pilot), 1300);
     const inv = json(await call(pilot, 'GET', '/game/charts/inventory'));
     assert.equal(inv.planetCharts[0].sold, true);
   });
@@ -414,7 +414,7 @@ describe('cartography', () => {
     // The receipt alone names the station, and the sale consumes its dock.
     const res = await attempt({ dockedReceipt: dockedReceipt(pilot) });
     assert.equal(res.statusCode, 200, res.body);
-    assert.equal(json(res).newBalance, 500);
+    assert.equal(json(res).newBalance, 400);
     assert.equal(json(res).docking.applied, true);
   });
 });

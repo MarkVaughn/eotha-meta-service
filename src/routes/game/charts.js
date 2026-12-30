@@ -21,7 +21,7 @@ import {
 } from '../../schemas/charts.js';
 import { SECURITY } from '../../schemas/shared.js';
 
-const PLANET_CHART_PAYOUT = 500;
+const PLANET_CHART_PAYOUT = 400;
 // Flat, whatever the planet count: each planet's own chart is paid for separately.
 const SYSTEM_CHART_PAYOUT = 900;
 
