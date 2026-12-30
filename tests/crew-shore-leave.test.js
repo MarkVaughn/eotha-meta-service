@@ -182,6 +182,27 @@ describe('POST /game/crew/shore-leave', () => {
     // Without the upgrade, five intervals empty 22 morale and the rescue lifts it to 15: a loss of 7.
     assert.deepEqual([effect.morale, effect.moraleLossWithoutShoreContacts], [17, 7]);
   });
+  test('Shore Contacts figures match a no-upgrade leave when credits cover only one of two rescues', async () => {
+    for (const [morales, arrears, balance] of [[[22, 22], 200, 500], [[22, 20], 100, 400]]) {
+      const losses = [];
+      for (const upgraded of [true, false]) {
+        const f = await flight({ minutes: 120, balance });
+        const second = await addCrew(f.pilot, { crewClass: 'PILOT', rank: 'NOVICE', quirkId: NEUTRAL });
+        const ids = [f.crew.id, second.id];
+        for (const [i, id] of ids.entries()) {
+          await app.prisma.crewMember.update({ where: { id }, data: { morale: morales[i], unpaidArrearsCredits: arrears } });
+        }
+        if (upgraded) await giveSkills(f.pilot, ['C2_SHORE_CONTACTS']);
+        const { effects } = json(await shore(f.pilot, f.receipt, { payResignedArrears: true })).docking;
+        losses.push(ids.map((id) => {
+          const effect = effects.find((e) => e.crewId === id);
+          return (upgraded ? effect.moraleLossWithoutShoreContacts : undefined) ?? effect.moraleBefore - effect.morale;
+        }));
+      }
+      // The oracle is the same leave taken without the upgrade.
+      assert.deepEqual(losses[0], losses[1]);
+    }
+  });
   test('a prior chart payout suppresses the long-flight stipend, and replaying the chart cannot mark the next flight paid', async () => {
     const f = await flight();
     await app.prisma.planetChart.create({ data: {

@@ -120,6 +120,10 @@ export async function recordCrewDock(tx, ship, receipt, {
   const rescued = new Set();
   // Kept aboard, but only the requested rescue would have kept them without Shore Contacts.
   const bareRescued = new Set();
+  // Rescued here, but without Shore Contacts earlier rescues would have left too few credits.
+  const bareStranded = new Set();
+  // Rescue credits a leave without Shore Contacts would have spent beyond what this one has.
+  let bareSpent = 0;
   const aboard = new Set(ship.crew.map((m) => m.id));
   const survivors = [];
   // Each member's morale as it would be without Shore Contacts.
@@ -174,6 +178,10 @@ export async function recordCrewDock(tx, ship, receipt, {
             if (stipend) Object.assign(effect, { stipendCredits: stipend, stipendPaid });
             member.unpaidArrearsCredits = 0;
             rescued.add(member.id);
+            if (player.credits - bareSpent < cost) {
+              bareStranded.add(member.id);
+              bareSpent -= cost;
+            }
           }
         }
         if (!saved) {
@@ -187,7 +195,10 @@ export async function recordCrewDock(tx, ship, receipt, {
     if (payResignedArrears && allowDeparture && member.morale > 0 && bare.get(member.id) === 0) {
       const player = await tx.player.findUnique({ where: { id: ship.playerId }, select: { credits: true } });
       const cost = 2 * member.unpaidArrearsCredits;
-      if (cost <= MAX_ARREARS_CREDITS && player.credits >= cost) bareRescued.add(member.id);
+      if (cost <= MAX_ARREARS_CREDITS && player.credits - bareSpent >= cost) {
+        bareRescued.add(member.id);
+        bareSpent += cost;
+      }
     }
     survivors.push(member);
     effects.push(effect);
@@ -207,7 +218,7 @@ export async function recordCrewDock(tx, ship, receipt, {
       // Exactly one arrears recovery gain, never an additional station gain at the same dock.
       const arrearsCap = leaveTerms.get(member.id)?.cap ?? cap;
       const without = bare.get(member.id);
-      if (without !== undefined) bare.set(member.id, moraleAfterCappedGain({ ...member, morale: without }, MORALE_GAIN_PAY_ARREARS, arrearsCap));
+      if (without !== undefined && !bareStranded.has(member.id)) bare.set(member.id, moraleAfterCappedGain({ ...member, morale: without }, MORALE_GAIN_PAY_ARREARS, arrearsCap));
       member.morale = moraleAfterCappedGain(member, MORALE_GAIN_PAY_ARREARS, arrearsCap);
     } else if (recovery && aboard.has(member.id) && member.morale > 0) {
       const terms = leaveTerms.get(member.id);
