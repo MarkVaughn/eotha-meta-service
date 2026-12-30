@@ -118,6 +118,8 @@ export async function recordCrewDock(tx, ship, receipt, {
   const effects = [];
   const departed = [];
   const rescued = new Set();
+  // Kept aboard, but only the requested rescue would have kept them without Shore Contacts.
+  const bareRescued = new Set();
   const aboard = new Set(ship.crew.map((m) => m.id));
   const survivors = [];
   // Each member's morale as it would be without Shore Contacts.
@@ -182,6 +184,11 @@ export async function recordCrewDock(tx, ship, receipt, {
         }
       }
     }
+    if (payResignedArrears && allowDeparture && member.morale > 0 && bare.get(member.id) === 0) {
+      const player = await tx.player.findUnique({ where: { id: ship.playerId }, select: { credits: true } });
+      const cost = 2 * member.unpaidArrearsCredits;
+      if (cost <= MAX_ARREARS_CREDITS && player.credits >= cost) bareRescued.add(member.id);
+    }
     survivors.push(member);
     effects.push(effect);
   }
@@ -213,6 +220,10 @@ export async function recordCrewDock(tx, ship, receipt, {
     } });
     const effect = effects.find((e) => e.crewId === member.id);
     effect.morale = member.morale;
+    if (bareRescued.has(member.id)) {
+      const arrearsCap = leaveTerms.get(member.id)?.cap ?? cap;
+      bare.set(member.id, moraleAfterCappedGain({ ...member, morale: 0 }, MORALE_GAIN_PAY_ARREARS, arrearsCap));
+    }
     Object.assign(effect, shoreContactsNote(effect.moraleBefore, member.morale, bare.get(member.id) ?? member.morale));
   }
   let data = {};

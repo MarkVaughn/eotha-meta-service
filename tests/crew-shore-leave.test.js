@@ -175,6 +175,13 @@ describe('POST /game/crew/shore-leave', () => {
     // Five fatigue intervals empty 20 morale with or without the upgrade, and the rescue lifts both to 15.
     assert.deepEqual([effect.fatigueIntervals, effect.morale, effect.moraleLossWithoutShoreContacts], [5, 15, undefined]);
   });
+  test('a member whom only the rescue would have kept without Shore Contacts reports the loss after that rescue', async () => {
+    const f = await flight({ minutes: 120, morale: 22 });
+    await giveSkills(f.pilot, ['C2_SHORE_CONTACTS']);
+    const [effect] = json(await shore(f.pilot, f.receipt, { payResignedArrears: true })).docking.effects;
+    // Without the upgrade, five intervals empty 22 morale and the rescue lifts it to 15: a loss of 7.
+    assert.deepEqual([effect.morale, effect.moraleLossWithoutShoreContacts], [17, 7]);
+  });
   test('a prior chart payout suppresses the long-flight stipend, and replaying the chart cannot mark the next flight paid', async () => {
     const f = await flight();
     await app.prisma.planetChart.create({ data: {
