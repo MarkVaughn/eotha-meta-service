@@ -26,12 +26,6 @@ export const SIGN_IN_LIMITS = Object.freeze({
   'POST /auth/attestation/app-attest/keys': 20
 });
 
-// Signed-in routes limited more tightly than the rest, each on its own: by pilot, or by client address without a valid
-// pilot token.
-export const PILOT_ROUTE_LIMITS = Object.freeze({
-  'POST /auth/player/reset': 5
-});
-
 // Never limited: health probes, and the engine's control plane, which presents the workload credential and must not
 // lose penalty deliveries to a busy minute.
 export const EXEMPT_ROUTES = Object.freeze(['/health', '/ready']);

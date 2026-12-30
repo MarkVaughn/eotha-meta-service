@@ -8,13 +8,3 @@ export function deletePilot(prisma, playerId) {
     await tx.player.deleteMany({ where: { id: playerId } });
   });
 }
-
-// Whether a request that failed did so because its pilot was deleted under it. Never throws: when the database cannot
-// say, the failure stands as it was.
-export async function pilotIsGone(prisma, playerId) {
-  try {
-    return await prisma.player.count({ where: { id: playerId } }) === 0;
-  } catch {
-    return false;
-  }
-}

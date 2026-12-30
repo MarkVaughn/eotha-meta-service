@@ -161,7 +161,6 @@ export default async function authRoutes(fastify, opts) {
       return reply.code(401).send({ error: 'Invalid user credentials.' });
     }
     fastify.loginThrottle?.succeed(email, request.ip);
-    request.pilotId = player.id;
 
     if (upgradedHash) {
       // Guarded on the old hash so a concurrent password change is never overwritten.
@@ -204,7 +203,6 @@ export default async function authRoutes(fastify, opts) {
   fastify.post('/guest', { schema: guestSchema, preHandler: fastify.requireAttestation('guest') }, async (request, reply) => {
     const deviceHash = createHash('sha256').update(request.body.deviceId).digest('hex');
     const { player, created, session } = await resolveGuest(deviceHash);
-    request.pilotId = player.id;
     if (!player.isAnonymous) return reply.code(409).send({ error: 'device_account_linked' });
 
     const login = session
@@ -218,7 +216,6 @@ export default async function authRoutes(fastify, opts) {
   fastify.post('/refresh', { schema: refreshSchema }, async (request, reply) => {
     try {
       const login = await fastify.refreshTokens.rotate(request.body.refreshToken);
-      request.pilotId = login.playerId;
       const player = await prisma.player.findUnique({ where: { id: login.playerId }, include: { harbor: true } });
       if (!player) return reply.code(401).send({ error: 'invalid_refresh_token' });
       return issueSession(player, login);
@@ -326,7 +323,6 @@ export default async function authRoutes(fastify, opts) {
         await applyDevSeed(tx, pilot, now);
         return pilot;
       });
-      request.pilotId = player.id;
 
       const { token, components, shipAttributes } = await signSession(player, { ttlSeconds: DEV_TOKEN_TTL_SECONDS });
 

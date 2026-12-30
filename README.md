@@ -265,7 +265,6 @@ The service limits requests itself, whatever the proxy in front of it does (`src
 | `POST /auth/attestation/app-attest/keys` | client address | 20 |
 | `POST /auth/login`, `/auth/register`, `/auth/link/email` | client address | 20 each |
 | `POST /auth/refresh`, `/auth/logout` | client address | 120 each |
-| `POST /auth/player/reset` | pilot (client address without a valid token) | 5 |
 | every other route, with a valid pilot token | pilot | 600 together |
 | every other route, without one | client address | 1800 together |
 

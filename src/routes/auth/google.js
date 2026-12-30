@@ -63,7 +63,6 @@ export function registerGoogleRoutes(fastify, { issueSession, clientMeta }) {
     }
     const player = await prisma.player.findUnique({ where: { id: redeemed.playerId }, include: { harbor: true } });
     if (!player) return reply.code(401).send({ error: 'invalid_code' });
-    request.pilotId = player.id;
     const login = await fastify.refreshTokens.start(player.id, clientMeta(request));
     reply.header('cache-control', 'no-store');
     const { latitude, longitude } = request.body;
