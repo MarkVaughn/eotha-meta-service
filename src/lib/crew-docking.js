@@ -6,7 +6,7 @@ import {
   SHORE_LEAVE_GRACE_MS, SHORE_LEAVE_OUTPOST_GAIN, SHORE_LEAVE_STATION_GAIN, effectiveMorale, inHomeSpace
 } from '../config/crew.js';
 import { moraleAfterCappedGain, moraleAfterLoss, restedMoraleCap } from '../config/crew-morale.js';
-import { activeCrewOf, removeCrew, standbyCrewOf } from './crew.js';
+import { activeCrewOf, recordCrewSettlement, removeCrew, standbyCrewOf } from './crew.js';
 import { CREDIT_REASONS, changeCredits } from './credits.js';
 import { stationServices } from './outfitting-station.js';
 
@@ -18,6 +18,10 @@ export const fatigueIntervals = (ms, member = {}, controllingFactionId = '') => 
   const flightMs = quirk?.awayFatigueMult && !inHomeSpace(member, controllingFactionId) ? ms * quirk.awayFatigueMult : ms;
   return Math.floor(Math.max(0, flightMs - SHORE_LEAVE_GRACE_MS * (quirk?.enduranceMult ?? 1)) / SHORE_LEAVE_DECAY_INTERVAL_MS);
 };
+
+// The stop a sale without a receipt is filed under: the later of the last recorded docking and undock, else 0.
+const crewStopMs = (ship) => [ship.lastCrewDockedAtMs, ship.lastCrewUndockedAtMs]
+  .reduce((latest, at) => (at != null && at > latest ? at : latest), 0n);
 
 /** The kind of dock shore leave is taken at, from the `dockClass` the docked `receipt` signs; unknown is a station. */
 export const dockLeaveKind = (receipt) => (stationServices.isOutpost(receipt) ? 'OUTPOST' : 'STATION');
@@ -80,17 +84,24 @@ export async function recordFlakyDeparture(tx, ship, receipt, nowMs, docking) {
  * with allowDeparture, resolves active AND standby resignations. It may resolve pending zeros at
  * the already consumed current dock without replaying flight/recovery. Old docks remain no-ops.
  * A pending stipend is not charged until the member stays, making rescue independent of route order.
+ * The answer says when a new docking here next gives free leave (`nextLeaveAtMs`, absent with no leave on record),
+ * applied or not.
  */
 export async function recordCrewDock(tx, ship, receipt, {
   payResignedArrears = false, allowDeparture = false, payoutSettled = false
 } = {}) {
   const at = BigInt(receipt.dockedAtMs);
   const last = ship.lastCrewDockedAtMs;
-  if (last != null && at < last) return { ship, docking: { applied: false } };
+  const where = { spaceshipId_stationId: { spaceshipId: ship.id, stationId: receipt.dockedEntityId } };
+  const previous = await tx.crewShoreLeave.findUnique({ where });
+  // A row shore pay created holds lastLeaveAtMs 0: no leave was taken there.
+  const nextLeave = (lastLeaveAtMs) => (lastLeaveAtMs ? { nextLeaveAtMs: Number(lastLeaveAtMs) + SHORE_LEAVE_COOLDOWN_MS } : {});
+  const unapplied = () => ({ ship, docking: { applied: false, ...nextLeave(previous?.lastLeaveAtMs) } });
+  if (last != null && at < last) return unapplied();
   const newDock = last == null || at > last;
   const standby = allowDeparture ? (await standbyCrewOf(tx, ship.playerId)).filter((m) => m.morale === 0) : [];
   if (!newDock && (!allowDeparture || (!ship.crew.some((m) => m.morale === 0 && !m.detained) && !standby.length))) {
-    return { ship, docking: { applied: false } };
+    return unapplied();
   }
   // Flight runs from the last applied undock, when one follows the previous dock (or no dock was recorded), to
   // this dock; otherwise the dock-to-dock gap approximates it, dwell time included.
@@ -168,8 +179,6 @@ export async function recordCrewDock(tx, ship, receipt, {
 
   const currentCrew = survivors.filter((m) => aboard.has(m.id));
   const cap = restedMoraleCap(currentCrew);
-  const where = { spaceshipId_stationId: { spaceshipId: ship.id, stationId: receipt.dockedEntityId } };
-  const previous = newDock ? await tx.crewShoreLeave.findUnique({ where }) : null;
   const recovery = newDock && (!previous || at - previous.lastLeaveAtMs >= BigInt(SHORE_LEAVE_COOLDOWN_MS));
   // Freeze overrides before recovery; a recovering Chef cannot raise later members' caps by order.
   const kind = dockLeaveKind(receipt);
@@ -197,8 +206,33 @@ export async function recordCrewDock(tx, ship, receipt, {
     data = { lastCrewDockedAtMs: at, crewPayoutSinceDock: false, flightMsSinceLeave: recovery ? Math.floor(flight * flightMult) : flight,
       ...(recovery && { lastLeaveStationId: receipt.dockedEntityId, lastLeaveAt: new Date(receipt.dockedAtMs) }) };
     await tx.spaceship.update({ where: { id: ship.id }, data });
+    // Ore sold at this stop before anything recorded its docking is part of this docking's job.
+    const stop = crewStopMs(ship);
+    if (stop !== last && stop <= at) {
+      await tx.crewMember.updateMany({ where: { playerId: ship.playerId, saleDockedAtMs: stop }, data: { saleDockedAtMs: at } });
+    }
   }
   return { ship: { ...ship, ...data, crew: await activeCrewOf(tx, ship.id) }, docking: {
-    applied: true, flightMs: elapsed, receiptGapMs: gap, recovery, effects, departed
+    applied: true, flightMs: elapsed, receiptGapMs: gap, recovery, ...nextLeave(recovery ? at : previous?.lastLeaveAtMs), effects, departed
   } };
+}
+
+/**
+ * Inside the transaction selling a chart or ore, holding the pilot's lock: records the docking of `dockedReceipt`,
+ * when the sale carries one, and then what the sale does to the crew (recordCrewSettlement). The docking comes
+ * first so that its leave is the same whichever sale of the docking records it. A sale without a receipt belongs to
+ * the stop the ship is at (crewStopMs), and joins that stop's docking when it is recorded later. `payroll` is who the sale's cut was split over, each settled as stored after the
+ * docking. Returns `{ ship, docking, settled }`; `docking` is absent without a receipt.
+ */
+export async function recordCrewSale(tx, ship, payroll, { dockedReceipt, settlement, payout, deferred }) {
+  const dock = dockedReceipt ? await recordCrewDock(tx, ship, dockedReceipt, { payoutSettled: true }) : { ship };
+  let members = payroll;
+  if (dock.docking?.applied) {
+    const rows = await tx.crewMember.findMany({ where: { id: { in: payroll.map((member) => member.id) } } });
+    const stored = new Map(rows.map((row) => [row.id, row]));
+    members = payroll.map((member) => ({ ...member, ...stored.get(member.id) }));
+  }
+  const saleDockedAtMs = dockedReceipt ? BigInt(dockedReceipt.dockedAtMs) : crewStopMs(ship);
+  const settled = await recordCrewSettlement(tx, dock.ship, members, { settlement, payout, deferred, saleDockedAtMs });
+  return { ship: { ...dock.ship, crew: settled.crew }, docking: dock.docking, settled };
 }

@@ -131,14 +131,20 @@ export const CrewBerth = {
   })
 };
 
+/** When the dock next gives free leave, on every docking answer. */
+export const leaveFields = {
+  nextLeaveAtMs: { type: 'integer', description: 'The earliest Unix time in milliseconds at which a new docking at this dock gives free shore leave again: the last leave there plus the cooldown. Absent when no leave is on record there.' },
+};
+
 /** What recordCrewDock did (src/lib/crew-docking.js). */
 export const CrewDocking = {
   $id: 'CrewDocking',
   ...object({
-    applied: { type: 'boolean', description: 'False when the receipt was no new dock: nothing else is present then.' },
+    applied: { type: 'boolean', description: 'False when the receipt was no new dock: only nextLeaveAtMs may be present then.' },
     flightMs: { type: 'integer', description: 'The flight time counted for the leg, at most two hours.' },
     receiptGapMs: { type: 'integer', description: 'The time since the leg began.' },
     recovery: { type: 'boolean', description: 'Whether the dock gave the crew shore-leave recovery.' },
+    ...leaveFields,
     effects: array(object({
       crewId: string,
       moraleBefore: integer,
@@ -151,7 +157,7 @@ export const CrewDocking = {
       departed: { type: 'boolean', description: 'True when the member resigned and left the roster.' }
     }, { required: ['crewId', 'moraleBefore', 'fatigueIntervals', 'morale'] }), { description: 'Each member the dock touched, aboard or on standby; one customs hold is not listed.' }),
     departed: array(string, { description: 'The ids of the members who resigned and left.' })
-  }, { required: ['applied'], description: 'What docking did to the crew; the other fields are present when applied is true.' })
+  }, { required: ['applied'], description: 'What docking did to the crew; nextLeaveAtMs may be present either way, the other fields when applied is true.' })
 };
 
 const CrewMoraleEffect = {

@@ -1,4 +1,5 @@
 import { TRAIT_IDS, traitUnlockRefusal } from '../../config/captain.js';
+import { SHORE_LEAVE_COOLDOWN_MS } from '../../config/crew.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { captainTraits, captainView } from '../../lib/captain.js';
@@ -168,7 +169,8 @@ export default async function captainRoutes(fastify) {
       if (paid === null) throw new StayRefused({ code: 'insufficient_credits', cost_credits: costCredits, credits: heldCredits });
       const rested = await restCrew(tx, ship, dockedReceipt, nowMs);
       const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-      return { ...rested, docking, credits, nowMs, costCredits };
+      // The stay is now this dock's last leave, which the docking recorded before it could not say.
+      return { ...rested, docking: { ...docking, nextLeaveAtMs: nowMs + SHORE_LEAVE_COOLDOWN_MS }, credits, nowMs, costCredits };
     }).catch((error) => {
       if (error instanceof StayRefused) return { refused: error.refused };
       throw error;

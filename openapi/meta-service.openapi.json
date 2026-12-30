@@ -1010,11 +1010,11 @@
       },
       "CrewDocking": {
         "type": "object",
-        "description": "What docking did to the crew; the other fields are present when applied is true.",
+        "description": "What docking did to the crew; nextLeaveAtMs may be present either way, the other fields when applied is true.",
         "properties": {
           "applied": {
             "type": "boolean",
-            "description": "False when the receipt was no new dock: nothing else is present then."
+            "description": "False when the receipt was no new dock: only nextLeaveAtMs may be present then."
           },
           "flightMs": {
             "type": "integer",
@@ -1027,6 +1027,10 @@
           "recovery": {
             "type": "boolean",
             "description": "Whether the dock gave the crew shore-leave recovery."
+          },
+          "nextLeaveAtMs": {
+            "type": "integer",
+            "description": "The earliest Unix time in milliseconds at which a new docking at this dock gives free shore leave again: the last leave there plus the cooldown. Absent when no leave is on record there."
           },
           "effects": {
             "type": "array",
@@ -10476,7 +10480,7 @@
         "tags": [
           "charts"
         ],
-        "description": "Sells a planet or system chart while docked, once. The crew aboard take their share of the reward first.",
+        "description": "Sells a planet or system chart while docked, once. The crew aboard take their share of the reward first. The chart and cargo sales of one docking are one job for the crew's morale and idle streak.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11334,7 +11338,7 @@
         "tags": [
           "cargo"
         ],
-        "description": "Credits a sale record the engine signed, once per nonce, less the crew's share, and stores what remains in the hold. A repeat answers the first sale with the current balance.",
+        "description": "Credits a sale record the engine signed, once per nonce, less the crew's share, and stores what remains in the hold. A repeat answers the first sale with the current balance. The chart and cargo sales of one docking are one job for the crew's morale and idle streak.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16354,6 +16358,10 @@
                           "type": "boolean",
                           "description": "Whether the docking itself gave the crew shore leave."
                         },
+                        "nextLeaveAtMs": {
+                          "type": "integer",
+                          "description": "The earliest Unix time in milliseconds at which a new docking at this dock gives free shore leave again: the last leave there plus the cooldown. Absent when no leave is on record there."
+                        },
                         "effects": {
                           "type": "array",
                           "items": {
@@ -16414,7 +16422,7 @@
                       "required": [
                         "applied"
                       ],
-                      "description": "How the receipt's docking was recorded before the stay; only applied is present when it was not recorded."
+                      "description": "How the receipt's docking was recorded before the stay; when it was not recorded, only applied and nextLeaveAtMs are present. nextLeaveAtMs counts the stay itself."
                     },
                     "ship_attributes": {
                       "$ref": "#/components/schemas/ShipAttributes"

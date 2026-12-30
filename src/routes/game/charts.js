@@ -8,11 +8,11 @@ import {
   verifySystemChartSignature
 } from '../../lib/chart-claim.js';
 import { SETTLEMENT } from '../../config/crew-morale.js';
-import { deductCrewRevenueShare, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
+import { deductCrewRevenueShare, payrollCrewOf } from '../../lib/crew.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
-import { recordCrewDock } from '../../lib/crew-docking.js';
+import { recordCrewSale } from '../../lib/crew-docking.js';
 import { quirkCredits } from '../../config/pilot-quirks.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 import { addSharedSchemas } from '../../schemas/index.js';
@@ -105,7 +105,7 @@ const querySchema = {
 const sellSchema = {
   tags: ['charts'],
   summary: 'Sell a chart',
-  description: 'Sells a planet or system chart while docked, once. The crew aboard take their share of the reward first.',
+  description: 'Sells a planet or system chart while docked, once. The crew aboard take their share of the reward first. The chart and cargo sales of one docking are one job for the crew\'s morale and idle streak.',
   security: SECURITY,
   response: sellResponses,
   body: {
@@ -347,11 +347,10 @@ export default async function chartsRoutes(fastify) {
       const newBalance = await changeCredits(tx, playerId, payout.netCredits, {
         reason: CREDIT_REASONS.CHART_SALE, referenceId: existing.id
       });
-      const settled = await recordCrewSettlement(tx, ship, payroll, {
-        settlement: { kind: SETTLEMENT.CHART_SALE, chart: isPlanet ? 'PLANET' : 'SYSTEM' }, payout, deferred: deferCrewPay
+      const crewSale = await recordCrewSale(tx, ship, payroll, {
+        dockedReceipt, settlement: { kind: SETTLEMENT.CHART_SALE, chart: isPlanet ? 'PLANET' : 'SYSTEM' }, payout, deferred: deferCrewPay
       });
-      const dock = await recordCrewDock(tx, { ...ship, crew: settled.crew }, dockedReceipt, { payoutSettled: true });
-      return { rewardCredits, payout, newBalance, settled, ship: dock.ship, docking: dock.docking };
+      return { rewardCredits, payout, newBalance, ...crewSale };
     });
     if (sale === null) return reply.code(409).send({ error: 'Chart has already been sold.' });
     // Morale moved: the token carries the crew as it now stands.

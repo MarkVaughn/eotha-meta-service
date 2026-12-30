@@ -203,6 +203,13 @@ model CrewMember {
   seniorityXp          Int        @default(0)
   wageShareBp          Int        @default(500)
   unutilizedStreak     Int        @default(0)
+  // The chart and cargo sales of one docking are one job for morale and the idle streak (settleSaleJob): the signed
+  // docking (or, for a sale without a receipt, undock) time the last one counted for this member, whether any of its sales used them, whether it has given the
+  // gain for that, and the morale it took for idling, given back if a later sale uses them. Additive.
+  saleDockedAtMs       BigInt?
+  saleUsed             Boolean    @default(false)
+  saleGained           Boolean    @default(false)
+  saleIdleLoss         Int        @default(0)
   unpaidArrearsCredits Int        @default(0)
   // Held by customs until then (a tier 4 armed boarding, 30 minutes): the member stays on the roster but
   // its class effects, capabilities and perks are off. Null when never detained; additive.

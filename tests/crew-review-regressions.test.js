@@ -2,6 +2,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
 import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer, spentDockReceipt, undockReceipt, pinCrewBoard } from './helpers.js';
+import { SHORE_LEAVE_COOLDOWN_MS } from '../src/config/crew.js';
 import { generateCrewBoard } from '../src/lib/crew-generator.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { canonicalSaleRecordPayload } from '../src/lib/cargo.js';
@@ -69,7 +70,8 @@ describe('AGY H1/M2: implicit docks never silently delete resigned crew', () => 
     assert.deepEqual(explicit.docking.departed, [f.crew.id]);
     assert.equal(await row(f.crew.id), null);
     assert.equal(await credits(f.pilot), 1000); // no stipend charged to a departing member
-    assert.deepEqual(json(await shore(f.pilot, proof)).docking, { applied: false });
+    assert.deepEqual(json(await shore(f.pilot, proof)).docking,
+      { applied: false, nextLeaveAtMs: proof.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS });
   });
   test('rescue costs and the single +15 gain are identical whether shore leave or mission acceptance consumed the dock first', async () => {
     for (const implicitFirst of [false, true]) {
