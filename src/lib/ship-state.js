@@ -10,6 +10,7 @@ import { undockReceiptNonceKey, verifyUndockReceipt } from './undock-receipt.js'
 export const SHIP_RESUME_DOMAIN = Buffer.from('EOTHA_SHIP_RESUME_V1', 'ascii'); // 20 bytes
 
 const MAX_INT64 = 2n ** 63n - 1n;
+const MAX_JUMP_RETURNS = 2;
 const H3 = new RegExp(H3_PATTERN);
 
 const uuidFromBytes = (value) => {
@@ -36,6 +37,14 @@ export function receiptOf(wire) {
   return usable ? receipt : null;
 }
 
+// A report's `jump_returns_at_ms` as it is stored, or undefined for a list the contract does not allow: more than 2
+// entries, not ascending, or above the signed 64-bit range.
+export function jumpReturnsOf(wire) {
+  if (wire.length > MAX_JUMP_RETURNS) return undefined;
+  const times = wire.map((ms) => BigInt(ms));
+  return times.every((ms, i) => ms <= MAX_INT64 && (i === 0 || ms >= times[i - 1])) ? times : undefined;
+}
+
 // The row a report's `state` is stored as, or null for a state that can never be accepted.
 function rowOf(state) {
   const position = state?.position;
@@ -48,7 +57,10 @@ function rowOf(state) {
     dock = { dockedStationId: uuidFromBytes(docked.stationEntityId), dockedSystemH3: docked.systemH3, dockedAtMs: BigInt(docked.dockedAtMs) };
     if (!dock.dockedStationId || !H3.test(dock.dockedSystemH3) || dock.dockedAtMs > MAX_INT64) return null;
   }
-  return { stateOrder, latitude: position.latitude, longitude: position.longitude, headingDeg: position.headingDeg, ...dock };
+  // A malformed jump list does not reject the report, which would lose the position, the dock and the departure with
+  // it. It is ignored: undefined leaves the stored times alone, so it cannot give a used jump back.
+  const jumpReturnsAtMs = jumpReturnsOf(state.jumpReturnsAtMs);
+  return { stateOrder, latitude: position.latitude, longitude: position.longitude, headingDeg: position.headingDeg, ...dock, jumpReturnsAtMs };
 }
 
 // Decodes a `ShipStateReport` body. Returns `{ report }`, or null for bytes that are not one.
@@ -96,8 +108,9 @@ export async function applyShipStateReport(prisma, report, { claimKey, nowMs = D
 }
 
 // The encoded `ShipResumeState` of a stored row. `engines` is the restore countdown of a ship disabled in place after a
-// combat defeat (enginesOfflineWindow, Unix ms); both 0, which the encoding omits, when its engines work.
-export function encodeResumeState(row, { pilotId, issuerKeyId }, engines = { startedAtMs: 0, untilMs: 0 }) {
+// combat defeat (enginesOfflineWindow, Unix ms); both 0, which the encoding omits, when its engines work. Only the used
+// jumps that have not come back by `nowMs` are returned.
+export function encodeResumeState(row, { pilotId, issuerKeyId }, engines = { startedAtMs: 0, untilMs: 0 }, nowMs = Date.now()) {
   return Buffer.from(ShipResumeState.encode(ShipResumeState.create({
     pilotId,
     issuerKeyId,
@@ -110,7 +123,8 @@ export function encodeResumeState(row, { pilotId, issuerKeyId }, engines = { sta
         stationEntityId: Buffer.from(row.dockedStationId.replaceAll('-', ''), 'hex'),
         systemH3: row.dockedSystemH3,
         dockedAtMs: row.dockedAtMs.toString()
-      }
+      },
+      jumpReturnsAtMs: row.jumpReturnsAtMs.filter((ms) => ms > BigInt(nowMs)).map(String)
     }
   })).finish());
 }

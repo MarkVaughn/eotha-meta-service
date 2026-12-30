@@ -126,7 +126,7 @@ describe('login key list', () => {
 });
 
 describe('enforcement key', () => {
-  const row = { latitude: 1, longitude: 2, headingDeg: 3, stateOrder: 1n, dockedStationId: null };
+  const row = { latitude: 1, longitude: 2, headingDeg: 3, stateOrder: 1n, dockedStationId: null, jumpReturnsAtMs: [] };
   const ids = { pilotId: 'pilot', issuerKeyId: 'key' };
   const signedBy = ({ resumeState, resumeSignature }, key) =>
     verify(null, Buffer.concat([SHIP_RESUME_DOMAIN, resumeState]), key, resumeSignature);
