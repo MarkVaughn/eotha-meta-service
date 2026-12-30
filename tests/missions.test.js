@@ -1636,8 +1636,8 @@ describe('engine-signed missions', () => {
 
     test('the cutoff is the deadline plus three duration limits: at it the claim pays, a millisecond beyond it is refused', async () => {
       const pilot = await newPilot();
-      const onTime = await acceptedAgo(pilot, await acceptOk(pilot, research(pilot)), 45 * MIN);
-      const beyond = await acceptedAgo(pilot, await acceptOk(pilot, research(pilot)), 45 * MIN);
+      const onTime = await acceptedAgo(pilot, await acceptOk(pilot, research(pilot)), 40 * MIN - 5_000);
+      const beyond = await acceptedAgo(pilot, await acceptOk(pilot, research(pilot)), 40 * MIN - 5_000);
       // 10-minute limit: the cutoff is 30 minutes after the deadline.
       const refused = await complete(pilot, signedClaim(pilot, beyond, { completedAtMs: beyond.deadline_ms + 30 * MIN + 1, rewardCredits: 1000, reputationChange: 0 }));
       assert.equal(refused.statusCode, 400);

@@ -7155,7 +7155,7 @@
         "tags": [
           "missions"
         ],
-        "description": "The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed.",
+        "description": "The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed. A mission past its last hand-in is closed as expired, by this or any other request that reads the missions held, and listed once by this read, which then answers a `token`: use it from now on.",
         "security": [
           {
             "bearerAuth": []
@@ -7424,10 +7424,43 @@
                             "type": "string"
                           },
                           "reason": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "format_changed, or expired for a mission too late to hand in."
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "reputation_change": {
+                            "type": "integer",
+                            "description": "expired only: the standing change applied when it was closed, negative or 0."
+                          },
+                          "hostage": {
+                            "type": "object",
+                            "properties": {
+                              "mission_id": {
+                                "type": "string"
+                              },
+                              "hostage_started_at_ms": {
+                                "type": "integer"
+                              },
+                              "accrued_penalty": {
+                                "type": "integer"
+                              },
+                              "as_of_ms": {
+                                "type": "integer"
+                              },
+                              "required_berths": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "mission_id",
+                              "hostage_started_at_ms",
+                              "accrued_penalty",
+                              "as_of_ms",
+                              "required_berths"
+                            ],
+                            "description": "expired only: a passage's party still aboard."
                           }
                         },
                         "required": [
@@ -7436,7 +7469,11 @@
                           "message"
                         ]
                       },
-                      "description": "Present only when this read cancelled missions of an old format."
+                      "description": "Present only when this read cancelled missions of an old format, or missions have expired since it last listed any."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Present only when cancelled_missions lists an expired mission: the session token re-signed with the berths and standings as they now are; use it from now on."
                     },
                     "cancelled_mission": {
                       "type": "object",
@@ -7445,10 +7482,43 @@
                           "type": "string"
                         },
                         "reason": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "format_changed, or expired for a mission too late to hand in."
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "reputation_change": {
+                          "type": "integer",
+                          "description": "expired only: the standing change applied when it was closed, negative or 0."
+                        },
+                        "hostage": {
+                          "type": "object",
+                          "properties": {
+                            "mission_id": {
+                              "type": "string"
+                            },
+                            "hostage_started_at_ms": {
+                              "type": "integer"
+                            },
+                            "accrued_penalty": {
+                              "type": "integer"
+                            },
+                            "as_of_ms": {
+                              "type": "integer"
+                            },
+                            "required_berths": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "mission_id",
+                            "hostage_started_at_ms",
+                            "accrued_penalty",
+                            "as_of_ms",
+                            "required_berths"
+                          ],
+                          "description": "expired only: a passage's party still aboard."
                         }
                       },
                       "required": [
@@ -7510,7 +7580,7 @@
         "tags": [
           "missions"
         ],
-        "description": "Drops a held mission and applies what abandoning it costs; nothing for a free cancel (abandon_terms.missions[].free_cancel of GET /game/missions/active). Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional.",
+        "description": "Drops a held mission and applies what abandoning it costs; nothing for a free cancel (abandon_terms.missions[].free_cancel of GET /game/missions/active). Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional. A mission already closed as expired is refused with mission_expired.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7800,12 +7870,12 @@
             }
           },
           "400": {
-            "description": "The request failed validation, or more than one mission is held and none was named (code mission_id_required).",
+            "description": "The request failed validation, more than one mission is held and none was named (code mission_id_required), or the mission was closed as expired (code mission_expired).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The request failed validation, or more than one mission is held and none was named (code mission_id_required).",
+                  "description": "The request failed validation, more than one mission is held and none was named (code mission_id_required), or the mission was closed as expired (code mission_expired).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -7819,7 +7889,8 @@
                       "type": "string",
                       "enum": [
                         "FST_ERR_VALIDATION",
-                        "mission_id_required"
+                        "mission_id_required",
+                        "mission_expired"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
                     },
@@ -8519,7 +8590,7 @@
         "tags": [
           "missions"
         ],
-        "description": "Settles a completion claim the engine signed: pay less the crew's share, captain XP, standing and, for a gather mission, the delivered cargo.",
+        "description": "Settles a completion claim the engine signed: pay less the crew's share, captain XP, standing and, for a gather mission, the delivered cargo. A claim completed in time also settles a mission since closed as expired, unless its hostages were dropped or customs seized it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8989,12 +9060,12 @@
             }
           },
           "400": {
-            "description": "The request failed validation, or the claim does not match the mission. A claim past the late window has code mission_expired.",
+            "description": "The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired that customs has since seized, has code mission_expired.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The request failed validation, or the claim does not match the mission. A claim past the late window has code mission_expired.",
+                  "description": "The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired that customs has since seized, has code mission_expired.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",

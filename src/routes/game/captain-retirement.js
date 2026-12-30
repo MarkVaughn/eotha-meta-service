@@ -25,6 +25,7 @@ import {
 } from '../../lib/retirement.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { CREDIT_REASONS, changeCredits, nonceRef } from '../../lib/credits.js';
+import { closeExpiredMissions } from '../../lib/mission-abandon.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import { SECURITY } from '../../schemas/shared.js';
 import { doctrineResponses, juryRigResponses, retireResponses, retiredResponses } from '../../schemas/captain-retirement.js';
@@ -224,6 +225,9 @@ export default async function captainRetirementRoutes(fastify) {
     if (promoting && !successorCrewId) return reply.code(400).send(refusal({ code: 'successor_crew_required' }));
     if (!promoting && successorCrewId) return reply.code(400).send(refusal({ code: 'successor_crew_not_allowed' }));
     if (promoting && successorName !== undefined) return reply.code(400).send(refusal({ code: 'successor_name_not_allowed' }));
+
+    // An expired mission is closed first: it no longer keeps the captain from retiring.
+    await closeExpiredMissions(prisma, playerId);
 
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);

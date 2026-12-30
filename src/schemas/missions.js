@@ -111,9 +111,13 @@ const abandonTerms = object({
   description: 'What abandoning costs, in general and for each mission held.'
 });
 
-const cancelledMission = object(
-  { mission_id: string, reason: string, message: string }, { required: ['mission_id', 'reason', 'message'] }
-);
+const cancelledMission = object({
+  mission_id: string,
+  reason: { type: 'string', description: 'format_changed, or expired for a mission too late to hand in.' },
+  message: string,
+  reputation_change: { type: 'integer', description: 'expired only: the standing change applied when it was closed, negative or 0.' },
+  hostage: { ...hostageState, description: 'expired only: a passage\'s party still aboard.' }
+}, { required: ['mission_id', 'reason', 'message'] });
 
 export const schemas = [MissionOffer, ActiveMission];
 
@@ -195,7 +199,8 @@ export const activeResponses = {
     standings,
     completed_mission_ids: array(string, { description: 'The missions the pilot completed in the last 24 hours, newest first, at most 200: an offer of one of them cannot be accepted again.' }),
     hostages: array(hostageState, { description: 'Present only while passengers of abandoned passages are aboard.' }),
-    cancelled_missions: array(cancelledMission, { description: 'Present only when this read cancelled missions of an old format.' }),
+    cancelled_missions: array(cancelledMission, { description: 'Present only when this read cancelled missions of an old format, or missions have expired since it last listed any.' }),
+    token: { ...tokenProperty, description: 'Present only when cancelled_missions lists an expired mission: the session token re-signed with the berths and standings as they now are; use it from now on.' },
     cancelled_mission: { ...cancelledMission, description: 'The first of cancelled_missions.' }
   }, { required: ['missions', 'limits', 'abandon_terms', 'active', 'standings', 'completed_mission_ids'] }),
   ...standardErrors()
@@ -214,8 +219,8 @@ export const abandonResponses = {
     token: tokenProperty
   }, { required: ['abandoned', 'mission_id', 'outcome', 'reputation_change', 'standings', 'token'] }),
   ...standardErrors({ validated: true }),
-  400: refused('The request failed validation, or more than one mission is held and none was named (code mission_id_required).',
-    [VALIDATION_CODE, 'mission_id_required']),
+  400: refused('The request failed validation, more than one mission is held and none was named (code mission_id_required), or the mission was closed as expired (code mission_expired).',
+    [VALIDATION_CODE, 'mission_id_required', 'mission_expired']),
   402: gatePayment(),
   403: refused('The docked receipt sent is not this pilot\'s or has expired.', ['docked_receipt_invalid', 'docked_receipt_expired']),
   404: { ...apiError, description: 'No such active mission (no code).' },
@@ -280,7 +285,7 @@ export const completeResponses = {
     ]
   }),
   ...standardErrors({ validated: true }),
-  400: refused('The request failed validation, or the claim does not match the mission. A claim past the late window has code mission_expired.',
+  400: refused('The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired that customs has since seized, has code mission_expired.',
     [VALIDATION_CODE, 'mission_expired']),
   402: gatePayment(),
   403: refused('The claim is another pilot\'s or badly signed (no code), or the docked receipt sent is not this pilot\'s or has expired.',

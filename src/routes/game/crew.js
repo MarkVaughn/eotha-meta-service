@@ -14,6 +14,7 @@ import { moraleAfterCappedGain, moraleBand, promotionRefusal, promotionTerms, re
 import { UUID_PATTERN } from '../../config/patterns.js';
 import { candidateView, crewBoardProfile, findCandidate, generateCrewBoard, placeCrewBoard, stationRoomIds, unavailableReasons } from '../../lib/crew-generator.js';
 import { activeCrewOf, boardingReasons, crewLimits, crewMemberView, hiredCandidateIdsOf, holdsActiveMission, primaryReason, recordCrewLeftMidMission, removeCrew, standbyCrewOf } from '../../lib/crew.js';
+import { closeExpiredMissions } from '../../lib/mission-abandon.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { DOCKED_ENTITY_ID_PATTERN, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { stationServices } from '../../lib/outfitting-station.js';
@@ -393,6 +394,8 @@ export default async function crewRoutes(fastify) {
   // Lets a crew member go. The signing bonus is not refunded.
   fastify.post('/crew/dismiss', { schema: dismissSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
+    // An expired mission is closed first: leaving it behind is not leaving mid-mission.
+    await closeExpiredMissions(prisma, request.user.sub);
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
       const member = await tx.crewMember.findFirst({ where: { id: request.body.crewId, playerId: request.user.sub } });
@@ -412,6 +415,8 @@ export default async function crewRoutes(fastify) {
   // Moves an active crew member to Harbor Standby for a fee: off the ship's berths, still on the roster.
   fastify.post('/crew/standby', { schema: standbySchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     if (!(await dockedStation(request, reply))) return reply;
+    // An expired mission is closed first: leaving it behind is not leaving mid-mission.
+    await closeExpiredMissions(prisma, request.user.sub);
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
       const playerId = request.user.sub;

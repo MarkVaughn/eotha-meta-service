@@ -119,7 +119,8 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs, as
   const abandoned = !held && !alreadySeized && claim.missionId
     ? await tx.abandonedMission.findUnique({ where: { playerId_missionId: { playerId, missionId: claim.missionId } } })
     : null;
-  const offer = held ? fromStoredOffer(held.offer) : abandoned?.offer ? fromStoredOffer(abandoned.offer) : null;
+  const kept = abandoned?.offer?.carries_contraband_or_operative ? abandoned.offer : null;
+  const offer = held ? fromStoredOffer(held.offer) : kept ? fromStoredOffer(kept) : null;
   if (offer && !offer.carries_contraband_or_operative) {
     return failure(409, 'The mission carries nothing customs could seize.', 'mission_not_inspectable');
   }
@@ -184,7 +185,7 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs, as
   for (const member of ship.crew.filter((m) => m.morale > 0 && !m.detained)) {
     const quirkEffects = [];
     let morale = moraleAfterLoss(member, tier.moraleLoss, ship.traits);
-    // (An abandoned mission's quirk penalty was taken when it was abandoned.)
+    // (An abandoned mission's quirk penalty was taken when it was abandoned; an expired one costs no morale.)
     const penalty = held ? abandonPenalty(member, missionFaction(offer)) : null;
     if (penalty) {
       morale = moraleAfterLoss({ ...member, morale }, penalty.moraleLoss, ship.traits);
