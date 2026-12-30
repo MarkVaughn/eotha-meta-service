@@ -361,7 +361,7 @@ describe('chart and cargo sales', () => {
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(json(res).docking.effects[0].fatigueIntervals, 3);
     assert.equal(json(res).docking.effects[0].stipendCredits, undefined);
-    assert.equal(json(res).newBalance, 475);
+    assert.equal(json(res).newBalance, 380);
     assert.equal((await sellChart(pilot, { dockedReceipt: receipt })).statusCode, 409);
   });
 
@@ -370,9 +370,9 @@ describe('chart and cargo sales', () => {
     const crew = await addCrew(pilot, { crewClass: 'SCIENCE', quirkId: NEUTRAL, morale: 70, wageShareBp: 500 });
     await chart(pilot);
     const body = json(await sellChart(pilot, { deferCrewPay: true }));
-    assert.deepEqual([body.newBalance, body.crewShareCredits, body.deferredCrewShareCredits], [500, 0, 25]);
+    assert.deepEqual([body.newBalance, body.crewShareCredits, body.deferredCrewShareCredits], [400, 0, 20]);
     const after = await crewRow(crew.id);
-    assert.deepEqual([after.morale, after.unpaidArrearsCredits], [45, 25]);
+    assert.deepEqual([after.morale, after.unpaidArrearsCredits], [45, 20]);
   });
 
   test('deferral still costs 25 morale when the wage cut rounds down to zero', async () => {
@@ -388,7 +388,7 @@ describe('chart and cargo sales', () => {
     const pilot = await newPilot('ChartPlain');
     await chart(pilot);
     assert.deepEqual(json(await sellChart(pilot)), {
-      sold: true, rewardCredits: 500, newBalance: 500, grossCredits: 500, crewShareCredits: 0, netCredits: 500, crewPayouts: [],
+      sold: true, rewardCredits: 400, newBalance: 400, grossCredits: 400, crewShareCredits: 0, netCredits: 400, crewPayouts: [],
       docking: { applied: false }
     });
   });

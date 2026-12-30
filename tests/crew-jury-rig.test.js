@@ -183,7 +183,7 @@ describe('POST /game/crew/jury-rig', () => {
     assert.equal((await row(crew.id)).morale, 35);
     assert.deepEqual((await row(crew.id)).juryRigComponentTypes, ['RADAR']);
     assert.equal((await loadout(pilot)).components.find((c) => c.type === 'RADAR').tier, 1);
-    assert.equal(await credits(pilot), 1500);
+    assert.equal(await credits(pilot), 1400);
   });
   test('standby disables and activation restores selected operation without rewriting stored components', async () => {
     const { pilot, crew } = await setup('ADEPT');

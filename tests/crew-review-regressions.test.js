@@ -318,7 +318,7 @@ describe('AGY L1: payout timestamps bound the eligible receipt interval', () => 
     assert.ok(payoutAt > 0n);
     const res = json(await shore(pilot, receipt(pilot)));
     assert.equal(res.docking.effects[0].stipendCredits, undefined);
-    assert.equal(await credits(pilot), 1475);
+    assert.equal(await credits(pilot), 1380);
     assert.equal((await shipOf(pilot)).lastCrewPayoutAtMs, payoutAt);
   });
 });
