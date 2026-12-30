@@ -1,5 +1,5 @@
 import { FACTION_IDS } from '../config/factions.js';
-import { LEGACY_DOCTRINES, RETIRED_TRAITS, TRAITS, capstoneOf } from '../config/captain.js';
+import { LEGACY_DOCTRINES, capstoneOf } from '../config/captain.js';
 import { QUIRKS } from '../config/crew.js';
 import { captainTraits } from './captain.js';
 
@@ -50,14 +50,8 @@ export const doctrineView = (doctrineId) => {
   return d && { id: d.id, name: d.name, tier: d.tier, summary: d.summary };
 };
 
-// The trait ids a retired captain's history shows: those still offered and those retired since.
-const historyTraits = (value) => (Array.isArray(value)
-  ? [...new Set(value.filter((id) => Object.hasOwn(TRAITS, id) || Object.hasOwn(RETIRED_TRAITS, id)))] : []);
-
 // What the client shows of a retired captain: the permanent dossier.
 export function retiredCaptainView(row) {
-  const unlockedTraits = historyTraits(row.unlockedTraits);
-  const retired = unlockedTraits.filter((id) => Object.hasOwn(RETIRED_TRAITS, id));
   return {
     id: row.id,
     name: row.name,
@@ -68,8 +62,7 @@ export function retiredCaptainView(row) {
     finalXp: row.finalXp,
     retirementTier: row.retirementTier,
     missionsCompleted: row.missionsCompleted,
-    unlockedTraits,
-    ...(retired.length > 0 && { retiredTraits: retired.map((id) => ({ id, name: RETIRED_TRAITS[id] })) }),
+    unlockedTraits: captainTraits({ unlockedTraits: row.unlockedTraits }),
     capstoneTraitId: row.capstoneTraitId,
     legacyDoctrine: row.legacyDoctrineId ? { ...doctrineView(row.legacyDoctrineId), active: row.activeDoctrine } : null,
     factionStandings: row.factionStandingsSnapshot,

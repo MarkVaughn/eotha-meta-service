@@ -39,9 +39,7 @@ export const RetiredCaptainView = {
     finalXp: integer,
     retirementTier: enumOf(TIERS),
     missionsCompleted: integer,
-    unlockedTraits: array(string, { description: 'The ids of the traits the captain had unlocked, those since retired among them.' }),
-    retiredTraits: array(object({ id: string, name: string }, { required: ['id', 'name'] }),
-      { description: 'The ids in unlockedTraits that are no longer offered, with their names. Present only when there are any.' }),
+    unlockedTraits: array(string, { description: 'The ids of the traits the captain had unlocked.' }),
     capstoneTraitId: nullable({ type: 'string', description: 'The Tier III capstone the captain held, if any.' }),
     legacyDoctrine: nullable(object(doctrineProperties, {
       required: ['active'],

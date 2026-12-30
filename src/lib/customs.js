@@ -211,7 +211,7 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs, as
       moraleBefore: member.morale,
       morale,
       moraleBand: moraleBand(morale, member.quirkId),
-      moraleLoss: tier.moraleLoss,
+      moraleLoss: Math.max(0, member.morale - morale),
       ...shoreContactsNote(member.morale, morale, bare),
       ...(partisan !== 0 && { partisanMoraleDelta: partisan }),
       ...(quirkEffects.length > 0 && { quirkEffects })

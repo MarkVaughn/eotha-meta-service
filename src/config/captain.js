@@ -152,16 +152,12 @@ export const TRAITS = Object.freeze(Object.fromEntries([
     'Crew orders cost 15% less energy and can be given from 40 morale instead of 50'),
   trait('C4_FACTION_ENVOY', 'Faction Envoy', 'COMMAND', 2, '+50% standing from every mission that gives standing; +15 standing with a faction for winning a fight against its rival\'s patrol'),
   trait('C5_SMUGGLER_HOLD', "Smuggler's Compartment", 'COMMAND', 2,
-    '-18% customs inspection chance; at least 30% fewer catches when inspected; sensor signature up to 13% smaller',
+    '-18% customs inspection chance; caught about 30% less often when inspected; sensor signature up to 13% smaller',
     { ship: { stealth_rating: { add: 0.15 } } }),
   trait('C6_SHADOW_BROKER', 'Shadow Broker', 'COMMAND', 3, '+20% covert payouts, frontier Master hires, no crew intel leaks')
 ].map((t) => [t.id, t])));
 
 export const TRAIT_IDS = Object.freeze(Object.keys(TRAITS));
-
-// The names of the traits no longer offered. A captain who holds one has its point back (knownTraits drops the id);
-// a retired captain's history still shows it (retiredCaptainView).
-export const RETIRED_TRAITS = Object.freeze({ C3_COLD_RUNNING: 'Cold Running' });
 
 // The Tier III capstone a captain holding `traitIds` has unlocked, or null. A captain's nine points
 // cannot pay for two capstones, so there is at most one.

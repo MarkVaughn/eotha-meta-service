@@ -55,7 +55,7 @@ export const CLASS_ORDERS = Object.freeze({
 });
 
 // A ship with a STEALTH component of this tier or better (working: see advancedMechanicsActive) carries a decoy
-// flare of its own when no Smuggler gives one. A ship order has no crew member (`crew_id` "") and full strength.
+// flare of its own when no Smuggler gives one at least as strong. A ship order has no crew member (`crew_id` "") and full strength.
 export const SHIP_DECOY_FLARE_MIN_STEALTH_TIER = 3;
 export const SHIP_ORDER_STRENGTH_MILLI = 1000;
 

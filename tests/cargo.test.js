@@ -409,7 +409,7 @@ describe('cargo persistence and sales', () => {
       assert.deepEqual(sales[0].items, [stored(ORE), stored(ROCK)]);
     });
 
-    test('S5 Prospector\'s Eye pays 10% more for an ore sale, on top of Shrewd Factor, and a replay says so', async () => {
+    test('S5 Prospector\'s Eye pays 15% more for an ore sale, on top of Shrewd Factor, and a replay says so', async () => {
       for (const [skills, quirkId, gross] of [
         [[], null, 1000],
         [['S5_PROSPECTOR_EYE'], null, 1150],

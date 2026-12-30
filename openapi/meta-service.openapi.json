@@ -251,7 +251,8 @@
                   "type": "string"
                 },
                 "moraleLoss": {
-                  "type": "integer"
+                  "type": "integer",
+                  "description": "The raw amount, before the captain's upgrades and the member's quirk scale it."
                 },
                 "moraleGain": {
                   "type": "integer"
@@ -271,7 +272,8 @@
                 "type": "number"
               },
               "moraleLoss": {
-                "type": "integer"
+                "type": "integer",
+                "description": "The raw amount, before the captain's upgrades and the member's quirk scale it."
               },
               "mitigated": {
                 "type": "boolean"
@@ -1920,26 +1922,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The ids of the traits the captain had unlocked, those since retired among them."
-          },
-          "retiredTraits": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ]
-            },
-            "description": "The ids in unlockedTraits that are no longer offered, with their names. Present only when there are any."
+            "description": "The ids of the traits the captain had unlocked."
           },
           "capstoneTraitId": {
             "type": [

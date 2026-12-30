@@ -143,7 +143,7 @@ function workingTier(components, type) {
  * The bridge orders, in order of CombatOrderId. Each member who can give orders grants its class's orders. Two
  * members granting the same order (a Diplomat's and a Smuggler's parley) give one, the stronger (the earlier hired
  * on a tie), since the pilot names an order, not a crew member. A ship with a working STEALTH T3 or better carries
- * its own decoy flare (no crew member, full strength) when no Smuggler gives one. The captain's `traits` may lower the
+ * its own decoy flare (no crew member, full strength) when no Smuggler gives one at least that strong. The captain's `traits` may lower the
  * morale an order takes and what a crew order costs (C7_BATTLE_STATIONS), never the ship's own flare; a member whose
  * strength is 0 at its morale gives none.
  */
@@ -160,7 +160,8 @@ function combatOrders(crew, components, traits, nowMs) {
       if (!held || entry.strength_milli > held.strength_milli) byOrder.set(orderId, entry);
     }
   }
-  if (!byOrder.has(COMBAT_ORDER_ID.DECOY_FLARE) && workingTier(components, 'STEALTH') >= SHIP_DECOY_FLARE_MIN_STEALTH_TIER) {
+  const flare = byOrder.get(COMBAT_ORDER_ID.DECOY_FLARE);
+  if ((!flare || flare.strength_milli < SHIP_ORDER_STRENGTH_MILLI) && workingTier(components, 'STEALTH') >= SHIP_DECOY_FLARE_MIN_STEALTH_TIER) {
     const { energyCost, cooldownBeats } = COMBAT_ORDERS[COMBAT_ORDER_ID.DECOY_FLARE];
     byOrder.set(COMBAT_ORDER_ID.DECOY_FLARE, {
       order_id: COMBAT_ORDER_ID.DECOY_FLARE,

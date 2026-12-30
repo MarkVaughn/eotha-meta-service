@@ -159,14 +159,16 @@ describe('crew orders', () => {
     assert.equal(ordersOf([first, member('SMUGGLER')]).find((o) => o.order_id === COMBAT_ORDER_ID.PARLEY_STANDDOWN).crew_id, first.id);
   });
 
-  test('a working STEALTH T3 hull carries its own decoy flare when no Smuggler does', () => {
+  test('a working STEALTH T3 hull carries its own decoy flare unless a Smuggler\'s is as strong', () => {
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 3 } }), [{
       order_id: COMBAT_ORDER_ID.DECOY_FLARE, crew_id: '', strength_milli: 1000, cooldown_beats: 3, energy_cost: 30, reliability_bp: 10_000
     }]);
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 2 } }), []);
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 5 }, extra: { STEALTH: { healthPct: 40 } } }), []);
-    const smuggler = member('SMUGGLER', { rank: 'NOVICE' });
-    assert.equal(ordersOf([smuggler], { tiers: { STEALTH: 3 } }).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE).crew_id, smuggler.id);
+    const flareOf = (crew) => ordersOf(crew, { tiers: { STEALTH: 3 } }).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE);
+    const smuggler = member('SMUGGLER');
+    assert.equal(flareOf([smuggler]).crew_id, smuggler.id);
+    assert.equal(flareOf([member('SMUGGLER', { rank: 'NOVICE' })]).crew_id, '');
   });
 });
 

@@ -112,10 +112,14 @@ export const CrewEffect = {
     quirkEffects: array(object({
       quirk: string,
       effect: string,
-      moraleLoss: integer,
+      moraleLoss: { type: 'integer', description: 'The raw amount, before the captain\'s upgrades and the member\'s quirk scale it.' },
       moraleGain: integer
     }, { required: ['quirk', 'effect'], additionalProperties: true })),
-    berthFriction: object({ averageTension: number, moraleLoss: integer, mitigated: boolean }, { additionalProperties: true }),
+    berthFriction: object({
+      averageTension: number,
+      moraleLoss: { type: 'integer', description: 'The raw amount, before the captain\'s upgrades and the member\'s quirk scale it.' },
+      mitigated: boolean
+    }, { additionalProperties: true }),
     berthCohesion: object({ averageTension: number, moraleGain: integer }, { additionalProperties: true }),
     deferredCredits: integer,
     unpaidArrearsCredits: integer,
