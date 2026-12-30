@@ -46,6 +46,9 @@ export const PILOT_QUIRKS = Object.freeze({
 // combine as two quirks would: multipliers multiply (the order makes no difference), shares add.
 export const SKILL_TERMS = Object.freeze({
   H4_MODULAR_CABINS: Object.freeze({ passagePayoutMult: 1.1 }),
+  // Signed into the combat claim in basis points, for the engine; their traits' texts show the same numbers.
+  H7_BREAK_TURN: Object.freeze({ evasiveDamageCutBp: 1500 }),
+  S7_FIRING_SOLUTION: Object.freeze({ openingDamageBonusBp: 1500 }),
   // `chartPayoutMult` is a chart sale's, `chartingPayoutMult` a charting mission's (Chart-Keeper raises only the sale).
   S4_DEEP_SURVEYOR: Object.freeze({ researchPayoutMult: 1.25, chartingPayoutMult: 1.25, chartPayoutMult: 1.25 }),
   S5_PROSPECTOR_EYE: Object.freeze({ gatherPayoutMult: 1.2, oreSaleMult: 1.15 }),

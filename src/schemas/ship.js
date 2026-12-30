@@ -29,7 +29,10 @@ export const ShipAttributes = {
     ...Object.fromEntries(SHIP_ATTRIBUTE_NUMBERS.map((name) => [name, { type: 'number' }])),
     ...Object.fromEntries(SHIP_ATTRIBUTE_INTEGERS.map((name) => [name, { type: 'integer' }])),
     mission_time_mult: { type: 'number', description: 'Multiplies mission time limits. Present only with a captain skill that sets it.' },
-    speed_bonus_threshold: { type: 'number', description: 'The speed bonus threshold, as a fraction. Present only with a captain skill that sets it.' }
+    speed_bonus_threshold: { type: 'number', description: 'The speed bonus threshold, as a fraction. Present only with a captain skill that sets it.' },
+    inspection_shield_m3: { type: 'number', description: 'Covert cargo, in m3, that a routine customs scan does not find. Present only with a captain skill that sets it.' },
+    inspection_shield_passengers: { type: 'integer', description: 'Covert passengers that a routine customs scan does not find. Present only with a captain skill that sets it.' },
+    distress_memory: { type: 'boolean', description: 'Distress calls stay listed until they end. Present only with a captain skill that sets it.' }
   },
   required: [...SHIP_ATTRIBUTE_NUMBERS, ...SHIP_ATTRIBUTE_INTEGERS]
 };

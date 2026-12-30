@@ -1,7 +1,7 @@
 // Captain progression: the leveling curve, the XP each verified claim awards and the 18-trait catalog.
 // Pure data and functions; the database side is src/lib/captain.js.
 import { hasSpeedBonus } from './missions.js';
-import { PILOT_QUIRKS } from './pilot-quirks.js';
+import { PILOT_QUIRKS, SKILL_TERMS } from './pilot-quirks.js';
 export const MAX_CAPTAIN_LEVEL = 10;
 export const TOTAL_TRAITS_DEFINED = 18;
 // Points already spent in a branch before its Tier II traits, and its Tier III capstone, can be unlocked.
@@ -106,7 +106,7 @@ export const ACADEMY_RECRUIT_NAME = 'Academy Recruit';
 export const BRANCHES = Object.freeze(['HELMSMAN', 'ASTROGATION', 'COMMAND']);
 
 // `ship` lists the ship attribute effects computeShipAttributes folds in (`mult` multiplies, `add`
-// adds); `hullBudgetBonus` raises the hull subsystem budget; `crew` holds the terms it sets for crew
+// adds, `set` replaces); `hullBudgetBonus` raises the hull subsystem budget; `crew` holds the terms it sets for crew
 // (see traitCrewTerms). A trait's terms on payouts, reputation, mission slots and hiring are
 // SKILL_TERMS (src/config/pilot-quirks.js), by trait id.
 const trait = (id, name, branch, tier, summary, effects = {}) =>
@@ -121,11 +121,14 @@ const trait = (id, name, branch, tier, summary, effects = {}) =>
     crew: Object.freeze(effects.crew ?? {})
   });
 
+// A basis-point term of a combat skill, as the percentage its text shows.
+const skillPct = (id, term) => SKILL_TERMS[id][term] / 100;
+
 export const TRAITS = Object.freeze(Object.fromEntries([
-  trait('H1_TRIM_THRUSTERS', 'Trim Thrusters', 'HELMSMAN', 1, '+8% max speed',
-    { ship: { max_speed_mps: { mult: 1.08 } } }),
-  trait('H2_HARBOR_PILOT', 'Harbor Pilot', 'HELMSMAN', 1, '-20% docking and undocking duration',
-    { ship: { docking_time_mult: { mult: 0.8 } } }),
+  trait('H1_TRIM_THRUSTERS', 'Trim Thrusters', 'HELMSMAN', 1, '+8% max speed and -20% docking and undocking time',
+    { ship: { max_speed_mps: { mult: 1.08 }, docking_time_mult: { mult: 0.8 } } }),
+  trait('H7_BREAK_TURN', 'Break Turn', 'HELMSMAN', 1,
+    `${skillPct('H7_BREAK_TURN', 'evasiveDamageCutBp')}% less damage taken in Evasive and Disengage`),
   trait('H3_BULKHEAD_PACKING', 'Bulkhead Packing', 'HELMSMAN', 1, '+15% cargo capacity',
     { ship: { cargo_capacity_m3: { mult: 1.15 } } }),
   trait('H4_MODULAR_CABINS', 'Modular Cabins', 'HELMSMAN', 2, '+2 passenger berths and +10% pay on passenger missions',
@@ -135,14 +138,16 @@ export const TRAITS = Object.freeze(Object.fromEntries([
   trait('H6_FLEET_CAPTAIN', 'Fleet Quartermaster', 'HELMSMAN', 3,
     '+2 hull subsystem budget points, +1 active crew slot and +1 passenger berth',
     { ship: { passenger_capacity: { add: 1 } }, hullBudgetBonus: 2, crew: { crewSlots: 1 } }),
-  trait('S1_LONG_BASELINE', 'Long-Baseline Array', 'ASTROGATION', 1, '+40% radar and identification range',
-    { ship: { radar_range_m: { mult: 1.4 }, identification_range_m: { mult: 1.4 } } }),
+  trait('S1_LONG_BASELINE', 'Long-Baseline Array', 'ASTROGATION', 1,
+    '+40% radar and identification range; distress calls stay listed until they end',
+    { ship: { radar_range_m: { mult: 1.4 }, identification_range_m: { mult: 1.4 }, distress_memory: { set: true } } }),
   trait('S2_PULSE_CYCLING', 'Pulse Cycling', 'ASTROGATION', 1, '-15% sensor cooldown and +20% sensor range',
     { ship: { sensor_cooldown_mult: { mult: 0.85 }, sensor_range_m: { mult: 1.2 } } }),
-  trait('S3_RESONANCE_EAR', 'Resonance Ear', 'ASTROGATION', 1, '+25 Hz tuning tolerance and +10% extraction rate',
-    { ship: { tuning_tolerance_hz: { add: 25 }, extraction_rate_mult: { mult: 1.1 } } }),
+  trait('S7_FIRING_SOLUTION', 'Firing Solution', 'ASTROGATION', 1,
+    `+${skillPct('S7_FIRING_SOLUTION', 'openingDamageBonusBp')}% weapon damage in the first two beats of a fight against an identified ship`),
   trait('S4_DEEP_SURVEYOR', 'Deep Surveyor', 'ASTROGATION', 2, '+25% research and charting mission pay and chart sales'),
-  trait('S5_PROSPECTOR_EYE', "Prospector's Eye", 'ASTROGATION', 2, '+20% gather mission pay and +15% station ore sales'),
+  trait('S5_PROSPECTOR_EYE', "Prospector's Eye", 'ASTROGATION', 2, '+20% gather mission pay, +15% station ore sales and +10% extraction rate',
+    { ship: { extraction_rate_mult: { mult: 1.1 } } }),
   trait('S6_ASTROGATOR_PRIME', 'Astrogator Prime', 'ASTROGATION', 3, '+1 research or gather mission slot and -35% station cooldown after completing a mission'),
   trait('C1_HARD_BARGAINER', 'Hard Bargainer', 'COMMAND', 1, '-15% crew wage shares and -25% signing bonuses',
     { crew: { wageMult: 0.85, signingMult: 0.75 } }),
@@ -152,8 +157,8 @@ export const TRAITS = Object.freeze(Object.fromEntries([
     'Crew orders cost 15% less energy and can be given from 40 morale instead of 50'),
   trait('C4_FACTION_ENVOY', 'Faction Envoy', 'COMMAND', 2, '+50% standing from every mission that gives standing; +15 standing with a faction for winning a fight against its rival\'s patrol'),
   trait('C5_SMUGGLER_HOLD', "Smuggler's Compartment", 'COMMAND', 2,
-    '-18% customs inspection chance; caught about 30% less often when inspected; sensor signature up to 13% smaller',
-    { ship: { stealth_rating: { add: 0.15 } } }),
+    '-18% customs inspection chance; caught about 30% less often when inspected; sensor signature up to 13% smaller; routine scans do not find up to 10 m3 of covert cargo or 1 covert passenger',
+    { ship: { stealth_rating: { add: 0.15 }, inspection_shield_m3: { add: 10 }, inspection_shield_passengers: { add: 1 } } }),
   trait('C6_SHADOW_BROKER', 'Shadow Broker', 'COMMAND', 3, '+20% covert payouts, frontier Master hires, no crew intel leaks')
 ].map((t) => [t.id, t])));
 
@@ -250,12 +255,13 @@ export function traitCrewTerms(traitIds) {
   return terms;
 }
 
-// The ship effects of `traitIds` as `[attribute, { mult } | { add }]` entries.
+// The ship effects of `traitIds` as `[attribute, { mult } | { add } | { set }]` entries.
 export const traitShipEffects = (traitIds) => traitIds.flatMap((id) => Object.entries(TRAITS[id]?.ship ?? LEGACY_DOCTRINES[id]?.ship ?? PILOT_QUIRKS[id]?.ship ?? {}));
 
-// Folds `effects` (`[attribute, { mult } | { add }]` entries, from the traits and the crew) into
+// Folds `effects` (`[attribute, { mult } | { add } | { set }]` entries, from the traits and the crew) into
 // `attributes` (mutated and returned), multipliers before additions so an addition is never scaled. An addition to an
-// attribute the ship does not carry starts from 0, its value on the wire.
+// attribute the ship does not carry starts from 0, its value on the wire. `set` is for a flag: the value is taken as
+// it is, outside the limits.
 export function applyShipEffects(attributes, effects) {
   const touched = new Set();
   for (const [attr, { mult }] of effects) {
@@ -266,6 +272,9 @@ export function applyShipEffects(attributes, effects) {
   }
   for (const attr of touched) {
     attributes[attr] = round6(Math.max(ATTRIBUTE_FLOORS[attr] ?? -Infinity, Math.min(attributes[attr], ATTRIBUTE_CEILINGS[attr] ?? Infinity)));
+  }
+  for (const [attr, { set }] of effects) {
+    if (set !== undefined) attributes[attr] = set;
   }
   return attributes;
 }

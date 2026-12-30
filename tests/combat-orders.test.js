@@ -197,11 +197,20 @@ describe('aggregates', () => {
       wear_mult_milli: 1000,
       sentinel_response_mult_milli: 1000,
       first_strike_bonus_bp: 0,
-      enemy_stance_leak_bp: 0,
       engine_restore_mult_milli: 1000,
       engine_restore_no_eng_mult_milli: 1000,
       quality_wear_mult_milli: { HULL: 1000, ENGINES: 1000, ENERGY: 1000, RADAR: 1000, SENSORS: 1000, CARGO: 1000 }
     });
+  });
+
+  test('Break Turn and Firing Solution each sign their number, with no crew needed', () => {
+    const signed = (traits) => {
+      const { evasive_damage_cut_bp: cut = 0, opening_damage_bonus_bp: bonus = 0 } = aggregatesOf([], { traits });
+      return [cut, bonus];
+    };
+    assert.deepEqual(signed(['H7_BREAK_TURN']), [1500, 0]);
+    assert.deepEqual(signed(['S7_FIRING_SOLUTION']), [0, 1500]);
+    assert.deepEqual(signed(['H7_BREAK_TURN', 'S7_FIRING_SOLUTION']), [1500, 1500]);
   });
 
   test('two orders a beat from Hull Tier 3', () => {
@@ -242,7 +251,7 @@ describe('aggregates', () => {
 
   test('any NERVOUS_TELL aboard leaks the stance', () => {
     assert.equal(aggregatesOf([member('CHEF', { quirkId: Q.NERVOUS_TELL, morale: 30 })]).enemy_stance_leak_bp, 1000);
-    assert.equal(aggregatesOf([member('CHEF', { quirkId: Q.NERVOUS_TELL, detained: true })]).enemy_stance_leak_bp, 0);
+    assert.equal(aggregatesOf([member('CHEF', { quirkId: Q.NERVOUS_TELL, detained: true })]).enemy_stance_leak_bp, undefined);
   });
 
   test('a promoted NERVOUS_TELL captain leaks the stance, once with a crew member', () => {
@@ -353,7 +362,7 @@ describe('engine restore multipliers', () => {
 });
 
 describe('claim size', () => {
-  test('the fullest roster stays under 3 KB', () => {
+  test('the fullest roster stays under 3.25 KB', () => {
     // A Hull Tier 5 ship with the Fleet Quartermaster's extra slot carries 8 crew, at most 9 orders (a Smuggler gives
     // two). Every one a LOYALIST homed in alpha (each order then signs a refusal and a rival bonus), on every
     // component installed at Tier 5 and CHEAP.
@@ -363,11 +372,12 @@ describe('claim size', () => {
     const tiers = Object.fromEntries(defaultComponents().map((c) => [c.type, c.type === 'LANDER' ? 3 : 5]));
     const extra = Object.fromEntries(defaultComponents().map((c) => [c.type, { quality: 'CHEAP' }]));
     for (const crew of [loyalists, resistant]) {
-      const full = claim(crew, { tiers, extra, traits: ['H1_TRIM_THRUSTERS', 'H5_DEAD_RECKONING', 'H6_FLEET_CAPTAIN'] });
+      const full = claim(crew, { tiers, extra, traits: ['H1_TRIM_THRUSTERS', 'H5_DEAD_RECKONING', 'H6_FLEET_CAPTAIN', 'H7_BREAK_TURN', 'S7_FIRING_SOLUTION',
+        captain('ENGINEER', Q.NERVOUS_TELL)] });
       assert.equal(full.orders.length, 9);
       assert.equal(full.crew_pool.length, 8);
       const bytes = Buffer.byteLength(JSON.stringify({ engines_offline_until_ms: NOW + 600_000, combat: full }));
-      assert.ok(bytes < 3072, `combat claims are ${bytes} bytes`);
+      assert.ok(bytes < 3328, `combat claims are ${bytes} bytes`);
     }
   });
 });

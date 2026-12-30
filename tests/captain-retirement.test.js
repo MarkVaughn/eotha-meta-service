@@ -93,7 +93,7 @@ describe('retirement config', () => {
     assert.equal(doctrineXpMult(['LEGACY_XP_BOOST', 'H1_TRIM_THRUSTERS']), 1.1);
     assert.equal(doctrineXpMult(['LEGACY_XP_BOOST', 'LEGACY_XP_BOOST_II']), 1.1 * 1.2);
     assert.equal(computeShipAttributes([], 0, ['LEGACY_DOCKING_SPEED']).docking_time_mult, 0.9);
-    assert.equal(computeShipAttributes([], 0, ['LEGACY_DOCKING_SPEED', 'H2_HARBOR_PILOT']).docking_time_mult, 0.72);
+    assert.equal(computeShipAttributes([], 0, ['LEGACY_DOCKING_SPEED', 'H1_TRIM_THRUSTERS']).docking_time_mult, 0.72);
     assert.equal(computeShipAttributes([], 0, []).docking_time_mult, 1);
   });
 
@@ -122,7 +122,7 @@ describe('POST /game/captain/retire', () => {
   });
 
   test('ASSERT-4.1.1: an honors retirement archives the captain, starts a Level 1 successor and activates the doctrine', async () => {
-    const pilot = await pilotWith(LV8, { traits: ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT'] });
+    const pilot = await pilotWith(LV8, { traits: ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN'] });
     const receipt = dockedReceipt(pilot);
     const res = await retire(pilot, { retirementTier: 'HONORS', legacyDoctrineId: 'LEGACY_XP_BOOST', successorType: 'ACADEMY_RECRUIT' }, receipt);
     assert.equal(res.statusCode, 200, res.body);
@@ -147,7 +147,7 @@ describe('POST /game/captain/retire', () => {
     assert.equal(row.legacyDoctrineId, 'LEGACY_XP_BOOST');
     assert.equal(row.activeDoctrine, true);
     assert.equal(row.missionsCompleted, 7);
-    assert.deepEqual(row.unlockedTraits, ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT']);
+    assert.deepEqual(row.unlockedTraits, ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN']);
     assert.equal(row.capstoneTraitId, null);
     assert.equal(row.assignmentStatus, 'RETIRED_IDLE');
     assert.equal(row.assignedSpaceshipId, null);
@@ -328,7 +328,7 @@ describe('POST /game/captain/retire', () => {
   });
 
   test('ASSERT-4.1.5: the archive keeps the capstone, the standings and the primary faction', async () => {
-    const pilot = await pilotWith(LV10, { traits: ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S3_RESONANCE_EAR', 'S4_DEEP_SURVEYOR', 'S6_ASTROGATOR_PRIME'] });
+    const pilot = await pilotWith(LV10, { traits: ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S7_FIRING_SOLUTION', 'S4_DEEP_SURVEYOR', 'S6_ASTROGATOR_PRIME'] });
     for (const [factionId, standing] of [['alpha', 480], ['beta', -210], ['gamma', 120]]) {
       await app.prisma.playerReputation.create({ data: { playerId: pilot.id, factionId, standing } });
     }

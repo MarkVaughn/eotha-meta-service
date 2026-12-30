@@ -97,8 +97,8 @@ function shipTables() {
   };
 }
 
-// The captain's leveling curve, the trait catalog and the Legacy Doctrines. `ship` effects are `{ mult }` or `{ add }` per
-// ship attribute; `crew` holds the crew terms a trait sets.
+// The captain's leveling curve, the trait catalog and the Legacy Doctrines. `ship` effects are `{ mult }`, `{ add }` or `{ set }`
+// per ship attribute; `crew` holds the crew terms a trait sets.
 function captainTables() {
   return {
     maxLevel: MAX_CAPTAIN_LEVEL,

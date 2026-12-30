@@ -89,7 +89,7 @@ describe('captain skills', () => {
       assert.equal('speed_bonus_threshold' in attributes, false);
     };
     // Level 8: points for the skill and its two prerequisites, and an honorable retirement.
-    const pilot = await pilotWith(['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT']);
+    const pilot = await pilotWith(['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN']);
     await app.prisma.captain.update({ where: { playerId: pilot.id }, data: { xp: LEVEL_XP[7], level: 8 } });
     assertUnset(json(await call(pilot, 'GET', '/ship/loadout')).ship_attributes);
 

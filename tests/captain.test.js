@@ -30,8 +30,8 @@ import {
   xpRequiredForLevel
 } from '../src/config/captain.js';
 
-const HELMSMAN = ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT', 'H3_BULKHEAD_PACKING', 'H4_MODULAR_CABINS', 'H5_DEAD_RECKONING', 'H6_FLEET_CAPTAIN'];
-const ASTROGATION = ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S3_RESONANCE_EAR', 'S4_DEEP_SURVEYOR', 'S5_PROSPECTOR_EYE', 'S6_ASTROGATOR_PRIME'];
+const HELMSMAN = ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN', 'H3_BULKHEAD_PACKING', 'H4_MODULAR_CABINS', 'H5_DEAD_RECKONING', 'H6_FLEET_CAPTAIN'];
+const ASTROGATION = ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S7_FIRING_SOLUTION', 'S4_DEEP_SURVEYOR', 'S5_PROSPECTOR_EYE', 'S6_ASTROGATOR_PRIME'];
 const COMMAND = ['C1_HARD_BARGAINER', 'C2_SHORE_CONTACTS', 'C7_BATTLE_STATIONS', 'C4_FACTION_ENVOY', 'C5_SMUGGLER_HOLD', 'C6_SHADOW_BROKER'];
 
 describe('captain config', () => {
@@ -116,12 +116,12 @@ describe('captain config', () => {
     assert.deepEqual(traitUnlockRefusal('H4_MODULAR_CABINS', at(10, ['H1_TRIM_THRUSTERS', 'S1_LONG_BASELINE', 'C7_BATTLE_STATIONS'])), {
       code: 'prerequisite_not_met', requiredPointsInBranch: 2, currentPoints: 1
     });
-    assert.equal(traitUnlockRefusal('H4_MODULAR_CABINS', at(4, ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT'])), null);
+    assert.equal(traitUnlockRefusal('H4_MODULAR_CABINS', at(4, ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN'])), null);
     assert.deepEqual(traitUnlockRefusal('H6_FLEET_CAPTAIN', at(10, HELMSMAN.slice(0, 3))), {
       code: 'prerequisite_not_met', requiredPointsInBranch: 4, currentPoints: 3
     });
     assert.equal(traitUnlockRefusal('H6_FLEET_CAPTAIN', at(6, HELMSMAN.slice(0, 4))), null);
-    assert.deepEqual(traitUnlockRefusal('H2_HARBOR_PILOT', at(2, ['H1_TRIM_THRUSTERS'])), { code: 'no_trait_points', traitPointsAvailable: 0 });
+    assert.deepEqual(traitUnlockRefusal('H7_BREAK_TURN', at(2, ['H1_TRIM_THRUSTERS'])), { code: 'no_trait_points', traitPointsAvailable: 0 });
     assert.deepEqual(traitUnlockRefusal('H1_TRIM_THRUSTERS', at(3, ['H1_TRIM_THRUSTERS'])), { code: 'trait_already_unlocked' });
     assert.deepEqual(traitUnlockRefusal('X', at(10, [])), { code: 'unknown_trait' });
   });
@@ -141,9 +141,13 @@ describe('captain config', () => {
     assert.equal(all.identification_range_m, 210);
     assert.equal(all.sensor_range_m, 18); // 15 x 1.2
     assert.equal(all.sensor_cooldown_mult, 0.85);
-    assert.equal(all.tuning_tolerance_hz, 125);
+    assert.equal(all.tuning_tolerance_hz, 100); // no trait moves it
     assert.equal(all.extraction_rate_mult, 1.1);
     assert.equal(all.stealth_rating, 0.15); // even with STEALTH unequipped
+    assert.deepEqual([all.distress_memory, all.inspection_shield_m3, all.inspection_shield_passengers], [true, 10, 1]);
+    for (const attr of ['distress_memory', 'inspection_shield_m3', 'inspection_shield_passengers']) {
+      assert.equal(attr in base, false, attr); // signed only with the trait that sets it
+    }
     // Traits with no ship effect change nothing else.
     for (const attr of ['max_hull_hp', 'max_shield_hp', 'weapon_dps', 'energy_capacity', 'comms_range_m', 'hull_tier']) {
       assert.equal(all[attr], base[attr], attr);
@@ -285,13 +289,17 @@ describe('captain over HTTP', () => {
     assert.equal(app.jwt.verify(json(login).token).ship_attributes.max_speed_mps, 21.6);
   });
 
-  test('S3 and H2 sign the docking, extraction and tuning attributes', async () => {
-    const pilot = await captainWith(600);
-    assert.equal((await unlockDocked(pilot, 'S3_RESONANCE_EAR')).statusCode, 200);
-    const res = await unlockDocked(pilot, 'H2_HARBOR_PILOT');
+  test('H1, S1, S5 and C5 sign the docking, extraction, distress and inspection attributes', async () => {
+    const pilot = await captainWith(LEVEL_XP[7], ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'C1_HARD_BARGAINER', 'C2_SHORE_CONTACTS']);
+    assert.equal((await unlockDocked(pilot, 'S5_PROSPECTOR_EYE')).statusCode, 200);
+    assert.equal((await unlockDocked(pilot, 'H1_TRIM_THRUSTERS')).statusCode, 200);
+    const res = await unlockDocked(pilot, 'C5_SMUGGLER_HOLD');
     assert.equal(res.statusCode, 200, res.body);
-    const { ship_attributes: attrs } = app.jwt.verify(json(res).token);
-    assert.deepEqual([attrs.docking_time_mult, attrs.extraction_rate_mult, attrs.tuning_tolerance_hz], [0.8, 1.1, 125]);
+    const signed = app.jwt.verify(json(res).token).ship_attributes;
+    for (const attrs of [signed, json(res).ship_attributes]) {
+      assert.deepEqual([attrs.docking_time_mult, attrs.extraction_rate_mult, attrs.tuning_tolerance_hz], [0.8, 1.1, 100]);
+      assert.deepEqual([attrs.distress_memory, attrs.inspection_shield_m3, attrs.inspection_shield_passengers], [true, 10, 1]);
+    }
   });
 
   test('ASSERT-1.2.3: a Tier II trait needs 2 points in its branch', async () => {
@@ -308,7 +316,7 @@ describe('captain over HTTP', () => {
   });
 
   test('points in other branches never satisfy a prerequisite, and a capstone needs 4', async () => {
-    const pilot = await captainWith(LEVEL_XP[9], ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S3_RESONANCE_EAR', 'C7_BATTLE_STATIONS']);
+    const pilot = await captainWith(LEVEL_XP[9], ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S7_FIRING_SOLUTION', 'C7_BATTLE_STATIONS']);
     let res = await unlockDocked(pilot, 'H4_MODULAR_CABINS');
     assert.deepEqual([res.statusCode, json(res).requiredPointsInBranch, json(res).currentPoints], [400, 2, 0]);
     res = await unlockDocked(pilot, 'S6_ASTROGATOR_PRIME');
@@ -327,7 +335,7 @@ describe('captain over HTTP', () => {
   });
 
   test('Modular Cabins berths count when accepting a passage', async () => {
-    const pilot = await captainWith(LEVEL_XP[3], ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT']);
+    const pilot = await captainWith(LEVEL_XP[3], ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN']);
     const offer = signedOffer(pilot, { required_berths: 5 });
     const accept = () => call(pilot, 'POST', '/game/missions/accept', { offer, dockedReceipt: receiptAtOrigin(pilot, offer) });
     assert.equal(json(await accept()).code, 'insufficient_berths');
@@ -400,6 +408,18 @@ describe('captain over HTTP', () => {
     assert.deepEqual((await captainRow(pilot)).unlockedTraits, ['C4_FACTION_ENVOY', 'C7_BATTLE_STATIONS']);
   });
 
+  test('Harbor Pilot and Resonance Ear give their point back to the upgrades that took their place', async () => {
+    const pilot = await captainWith(LEVEL_XP[4], ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT', 'H4_MODULAR_CABINS', 'S3_RESONANCE_EAR']);
+    const captain = await getCaptain(pilot);
+    assert.deepEqual(captain.unlockedTraits, ['H1_TRIM_THRUSTERS', 'H4_MODULAR_CABINS']);
+    assert.equal(captain.traitPointsAvailable, 2);
+    assert.equal((await unlockDocked(pilot, 'H2_HARBOR_PILOT')).statusCode, 400);
+    assert.equal((await unlockDocked(pilot, 'H7_BREAK_TURN')).statusCode, 200);
+    assert.equal((await unlockDocked(pilot, 'S7_FIRING_SOLUTION')).statusCode, 200);
+    assert.deepEqual((await captainRow(pilot)).unlockedTraits,
+      ['H1_TRIM_THRUSTERS', 'H4_MODULAR_CABINS', 'H7_BREAK_TURN', 'S7_FIRING_SOLUTION']);
+  });
+
   test('concurrent unlocks spend the one point once', async () => {
     const pilot = await captainWith(200);
     const results = await Promise.all(['H1_TRIM_THRUSTERS', 'S1_LONG_BASELINE', 'C7_BATTLE_STATIONS', 'H1_TRIM_THRUSTERS']
@@ -410,12 +430,12 @@ describe('captain over HTTP', () => {
 
   test('a prerequisite cannot be bypassed by concurrent unlocks', async () => {
     const pilot = await captainWith(LEVEL_XP[9], ['H1_TRIM_THRUSTERS']);
-    // H4 is only legal once H2 has landed; racing them must never leave H4 without 2 Helmsman points first.
-    const [h2, h4] = await Promise.all([unlockDocked(pilot, 'H2_HARBOR_PILOT'), unlockDocked(pilot, 'H4_MODULAR_CABINS')]);
-    assert.equal(h2.statusCode, 200);
+    // H4 is only legal once H7 has landed; racing them must never leave H4 without 2 Helmsman points first.
+    const [h7, h4] = await Promise.all([unlockDocked(pilot, 'H7_BREAK_TURN'), unlockDocked(pilot, 'H4_MODULAR_CABINS')]);
+    assert.equal(h7.statusCode, 200);
     const traits = (await captainRow(pilot)).unlockedTraits;
-    if (h4.statusCode === 200) assert.deepEqual(traits, ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT', 'H4_MODULAR_CABINS']);
-    else assert.deepEqual([h4.statusCode, traits], [400, ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT']]);
+    if (h4.statusCode === 200) assert.deepEqual(traits, ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN', 'H4_MODULAR_CABINS']);
+    else assert.deepEqual([h4.statusCode, traits], [400, ['H1_TRIM_THRUSTERS', 'H7_BREAK_TURN']]);
   });
 
   test('trait points come from stored XP only, never from the request', async () => {
