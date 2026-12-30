@@ -98,6 +98,8 @@ describe('the reasons and opinions', () => {
     // 6 idle and 8 covert, each x0.75.
     assert.deepEqual(read(overt, low), ['BORED', -5, [['IDLE', -5]]]);
     assert.deepEqual(read(hidden, low), ['DISLIKES', -6, [['COVERT_WORK', -6]]]);
+    const without = (mission, member) => mission.crew.find((entry) => entry.crew_id === member.id).moraleLossWithoutShoreContacts;
+    assert.deepEqual([without(overt, cheerful), without(overt, low), without(hidden, low)], [undefined, 6, 8]);
   });
 });
 

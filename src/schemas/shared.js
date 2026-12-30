@@ -141,3 +141,11 @@ export const insufficientCreditsProps = Object.freeze({
 
 /** Schemas registered once on the root instance (src/schemas/index.js) and referenced as { $ref: 'Id#' }. */
 export const schemas = [ApiError];
+
+// The one field every answer uses for what Shore Contacts saved (shoreContactsNote in src/config/crew-morale.js).
+export const shoreContactsProperties = Object.freeze({
+  moraleLossWithoutShoreContacts: {
+    type: 'integer',
+    description: 'The morale the member would have lost without the captain upgrade Shore Contacts. Present only when it lost morale here and Shore Contacts made the loss smaller.'
+  }
+});

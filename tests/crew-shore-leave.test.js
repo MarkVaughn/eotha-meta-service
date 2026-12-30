@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, spentDockReceipt, undockReceipt } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, giveSkills, json, newPilot, receiptAtOrigin, setCredits, signedOffer, spentDockReceipt, undockReceipt } from './helpers.js';
 import { fatigueIntervals, flakyDeparture, shoreLeaveTerms } from '../src/lib/crew-docking.js';
 import { FLIGHT_STIPEND_CREDITS, SHORE_LEAVE_GRACE_MS, SHORE_LEAVE_DECAY_INTERVAL_MS } from '../src/config/crew.js';
 
@@ -166,6 +166,41 @@ describe('POST /game/crew/shore-leave', () => {
         assert.equal(member, null);
         assert.equal(res.credits, balance);
       }
+    }
+  });
+  test('a rescued member whom Shore Contacts would not have spared any loss reports none saved', async () => {
+    const f = await flight({ minutes: 120, morale: 20 });
+    await giveSkills(f.pilot, ['C2_SHORE_CONTACTS']);
+    const [effect] = json(await shore(f.pilot, f.receipt, { payResignedArrears: true })).docking.effects;
+    // Five fatigue intervals empty 20 morale with or without the upgrade, and the rescue lifts both to 15.
+    assert.deepEqual([effect.fatigueIntervals, effect.morale, effect.moraleLossWithoutShoreContacts], [5, 15, undefined]);
+  });
+  test('a member whom only the rescue would have kept without Shore Contacts reports the loss after that rescue', async () => {
+    const f = await flight({ minutes: 120, morale: 22 });
+    await giveSkills(f.pilot, ['C2_SHORE_CONTACTS']);
+    const [effect] = json(await shore(f.pilot, f.receipt, { payResignedArrears: true })).docking.effects;
+    // Without the upgrade, five intervals empty 22 morale and the rescue lifts it to 15: a loss of 7.
+    assert.deepEqual([effect.morale, effect.moraleLossWithoutShoreContacts], [17, 7]);
+  });
+  test('Shore Contacts figures match a no-upgrade leave when credits cover only one of two rescues', async () => {
+    for (const [morales, arrears, balance] of [[[22, 22], 200, 500], [[22, 20], 100, 400]]) {
+      const losses = [];
+      for (const upgraded of [true, false]) {
+        const f = await flight({ minutes: 120, balance });
+        const second = await addCrew(f.pilot, { crewClass: 'PILOT', rank: 'NOVICE', quirkId: NEUTRAL });
+        const ids = [f.crew.id, second.id];
+        for (const [i, id] of ids.entries()) {
+          await app.prisma.crewMember.update({ where: { id }, data: { morale: morales[i], unpaidArrearsCredits: arrears } });
+        }
+        if (upgraded) await giveSkills(f.pilot, ['C2_SHORE_CONTACTS']);
+        const { effects } = json(await shore(f.pilot, f.receipt, { payResignedArrears: true })).docking;
+        losses.push(ids.map((id) => {
+          const effect = effects.find((e) => e.crewId === id);
+          return (upgraded ? effect.moraleLossWithoutShoreContacts : undefined) ?? effect.moraleBefore - effect.morale;
+        }));
+      }
+      // The oracle is the same leave taken without the upgrade.
+      assert.deepEqual(losses[0], losses[1]);
     }
   });
   test('a prior chart payout suppresses the long-flight stipend, and replaying the chart cannot mark the next flight paid', async () => {

@@ -410,11 +410,11 @@ describe('POST /game/expeditions/settle', () => {
     assert.ok(await app.prisma.playerMission.findUnique({ where: { playerId_missionId: { playerId: p.id, missionId: 'mission-1' } } }));
   });
 
-  test('C4 Faction Envoy raises an overt mission\'s gain and cuts the rival\'s loss, but raises no covert gain', async () => {
+  test('C4 Faction Envoy raises the gain of an overt or a covert mission and leaves the rival\'s loss', async () => {
     for (const [skills, visibility, sponsor, rival] of [
       [[], 'MISSION_VISIBILITY_OVERT', 16, -10],
-      [['C4_FACTION_ENVOY'], 'MISSION_VISIBILITY_OVERT', 20, -8],
-      [['C4_FACTION_ENVOY'], 'MISSION_VISIBILITY_COVERT', 16, -8]
+      [['C4_FACTION_ENVOY'], 'MISSION_VISIBILITY_OVERT', 24, -10],
+      [['C4_FACTION_ENVOY'], 'MISSION_VISIBILITY_COVERT', 24, -10]
     ]) {
       const p = await newPilot('Envoy');
       const team = await anchorTeam(p);

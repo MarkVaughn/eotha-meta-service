@@ -4,7 +4,7 @@ import { CREW_GENDERS } from '../config/crew-names.js';
 import { UNAVAILABLE } from '../lib/crew.js';
 import {
   BERTH_UNPAID_CODE, SECURITY, STATION_LOCKOUT_CODE, array, berthUnpaidProps, boolean, claimKeyUnavailable, enumOf, errorBody, integer,
-  nullable, number, object, standardErrors, stationLockoutProps, string
+  nullable, number, object, shoreContactsProperties, standardErrors, stationLockoutProps, string
 } from './shared.js';
 
 // Answer schemas of the crew routes (src/routes/game/crew.js; see src/schemas/shared.js for the rules).
@@ -148,6 +148,7 @@ export const CrewDocking = {
     effects: array(object({
       crewId: string,
       moraleBefore: integer,
+      ...shoreContactsProperties,
       fatigueIntervals: { type: 'integer', description: 'The fatigue intervals of 5 morale this leg cost.' },
       stipendCredits: { type: 'integer', description: 'The flight stipend due.' },
       stipendPaid: { type: 'boolean', description: 'Whether it was paid; when not, it went into arrears.' },
@@ -168,7 +169,8 @@ const CrewMoraleEffect = {
     moraleBefore: integer,
     morale: integer,
     moraleBand: moraleBandField,
-    moraleLoss: integer
+    moraleLoss: integer,
+    ...shoreContactsProperties
   }, { required: ['crewId', 'crewClass', 'moraleBefore', 'morale', 'moraleBand', 'moraleLoss'], description: 'The morale a member lost when a crew member left while the pilot held a mission.' })
 };
 

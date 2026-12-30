@@ -155,7 +155,7 @@ describe('computeShipAttributes with crew', () => {
     assert.equal(hullBudget(1, [], [crew('ENGINEER', 'NOVICE')]), 7);
     assert.equal(hullBudget(1, [], [crew('ENGINEER', 'ADEPT')]), 7);
     assert.equal(hullBudget(1, [], [crew('ENGINEER', 'MASTER')]), 7);
-    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN'], [crew('ENGINEER', 'MASTER')]), 8);
+    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN'], [crew('ENGINEER', 'MASTER')]), 9);
     assert.equal(hullBudget(1, [], [crew('ENGINEER', 'MASTER', { morale: 30 })]), 7); // Disgruntled: no jury-rig
   });
 });

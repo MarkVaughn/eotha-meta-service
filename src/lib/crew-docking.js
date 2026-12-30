@@ -5,7 +5,9 @@ import {
   NOMINAL_MORALE_THRESHOLD, QUIRKS, RANKS, SHORE_LEAVE_COOLDOWN_MS, SHORE_LEAVE_DECAY_INTERVAL_MS,
   SHORE_LEAVE_GRACE_MS, SHORE_LEAVE_OUTPOST_GAIN, SHORE_LEAVE_STATION_GAIN, effectiveMorale, inHomeSpace
 } from '../config/crew.js';
-import { moraleAfterCappedGain, moraleAfterLoss, restedMoraleCap } from '../config/crew-morale.js';
+import {
+  moraleAfterCappedGain, moraleAfterLoss, restedMoraleCap, shoreContactsNote, withoutShoreContacts
+} from '../config/crew-morale.js';
 import { activeCrewOf, recordCrewSettlement, removeCrew, standbyCrewOf } from './crew.js';
 import { CREDIT_REASONS, changeCredits } from './credits.js';
 import { stationServices } from './outfitting-station.js';
@@ -116,8 +118,21 @@ export async function recordCrewDock(tx, ship, receipt, {
   const effects = [];
   const departed = [];
   const rescued = new Set();
+  // Kept aboard, but only the requested rescue would have kept them without Shore Contacts.
+  const bareRescued = new Set();
+  // Rescued here, but without Shore Contacts earlier rescues would have left too few credits.
+  const bareStranded = new Set();
+  // Rescue credits a leave without Shore Contacts would have spent beyond what this one has.
+  let bareSpent = 0;
   const aboard = new Set(ship.crew.map((m) => m.id));
   const survivors = [];
+  // Each member's morale as it would be without Shore Contacts.
+  const bareTraits = withoutShoreContacts(ship.traits);
+  const bare = new Map();
+  const loseMorale = (member, raw) => {
+    bare.set(member.id, moraleAfterLoss({ ...member, morale: bare.get(member.id) ?? member.morale }, raw, bareTraits));
+    member.morale = moraleAfterLoss(member, raw, ship.traits);
+  };
   const spend = async (amount, reason, referenceId) => amount <= MAX_ARREARS_CREDITS
     && await changeCredits(tx, ship.playerId, -amount, { reason, referenceId }) !== null;
 
@@ -131,7 +146,7 @@ export async function recordCrewDock(tx, ship, receipt, {
     const active = aboard.has(member.id);
     const fatigue = newDock && active
       ? fatigueIntervals(flight, member, receipt.controllingFactionId) - fatigueIntervals(ship.flightMsSinceLeave, member, receipt.controllingFactionId) : 0;
-    for (let i = 0; i < Math.min(100, fatigue); i++) member.morale = moraleAfterLoss(member, 5, ship.traits);
+    for (let i = 0; i < Math.min(100, fatigue); i++) loseMorale(member, 5);
     const effect = { crewId: member.id, moraleBefore: original.morale, fatigueIntervals: fatigue };
     // Resigned crew earn no fresh wages/stipends; retain an already pending flight stipend.
     let stipend = member.pendingStipendCredits || (stipendDue && active && original.morale > 0 ? FLIGHT_STIPEND_CREDITS[member.rank] : 0);
@@ -141,7 +156,7 @@ export async function recordCrewDock(tx, ship, receipt, {
       effect.stipendPaid = await spend(stipend, CREDIT_REASONS.CREW_STIPEND, member.id);
       if (!effect.stipendPaid) {
         member.unpaidArrearsCredits = Math.min(MAX_ARREARS_CREDITS, member.unpaidArrearsCredits + stipend);
-        member.morale = moraleAfterLoss(member, MORALE_DECAY_DEFERRED_PAY, ship.traits);
+        loseMorale(member, MORALE_DECAY_DEFERRED_PAY);
       }
       stipend = 0;
     }
@@ -163,6 +178,10 @@ export async function recordCrewDock(tx, ship, receipt, {
             if (stipend) Object.assign(effect, { stipendCredits: stipend, stipendPaid });
             member.unpaidArrearsCredits = 0;
             rescued.add(member.id);
+            if (player.credits - bareSpent < cost) {
+              bareStranded.add(member.id);
+              bareSpent -= cost;
+            }
           }
         }
         if (!saved) {
@@ -171,6 +190,14 @@ export async function recordCrewDock(tx, ship, receipt, {
           effects.push({ ...effect, morale: 0, departed: true });
           continue;
         }
+      }
+    }
+    if (payResignedArrears && allowDeparture && member.morale > 0 && bare.get(member.id) === 0) {
+      const player = await tx.player.findUnique({ where: { id: ship.playerId }, select: { credits: true } });
+      const cost = 2 * member.unpaidArrearsCredits;
+      if (cost <= MAX_ARREARS_CREDITS && player.credits - bareSpent >= cost) {
+        bareRescued.add(member.id);
+        bareSpent += cost;
       }
     }
     survivors.push(member);
@@ -189,15 +216,26 @@ export async function recordCrewDock(tx, ship, receipt, {
     if (member.detained) continue;
     if (rescued.has(member.id)) {
       // Exactly one arrears recovery gain, never an additional station gain at the same dock.
-      member.morale = moraleAfterCappedGain(member, MORALE_GAIN_PAY_ARREARS, leaveTerms.get(member.id)?.cap ?? cap);
+      const arrearsCap = leaveTerms.get(member.id)?.cap ?? cap;
+      const without = bare.get(member.id);
+      if (without !== undefined && !bareStranded.has(member.id)) bare.set(member.id, moraleAfterCappedGain({ ...member, morale: without }, MORALE_GAIN_PAY_ARREARS, arrearsCap));
+      member.morale = moraleAfterCappedGain(member, MORALE_GAIN_PAY_ARREARS, arrearsCap);
     } else if (recovery && aboard.has(member.id) && member.morale > 0) {
       const terms = leaveTerms.get(member.id);
+      const without = bare.get(member.id);
+      if (without > 0) bare.set(member.id, moraleAfterCappedGain({ ...member, morale: without }, terms.gain, terms.cap));
       member.morale = moraleAfterCappedGain(member, terms.gain, terms.cap);
     }
     await tx.crewMember.update({ where: { id: member.id }, data: {
       morale: member.morale, unpaidArrearsCredits: member.unpaidArrearsCredits, pendingStipendCredits: member.pendingStipendCredits
     } });
-    effects.find((e) => e.crewId === member.id).morale = member.morale;
+    const effect = effects.find((e) => e.crewId === member.id);
+    effect.morale = member.morale;
+    if (bareRescued.has(member.id)) {
+      const arrearsCap = leaveTerms.get(member.id)?.cap ?? cap;
+      bare.set(member.id, moraleAfterCappedGain({ ...member, morale: 0 }, MORALE_GAIN_PAY_ARREARS, arrearsCap));
+    }
+    Object.assign(effect, shoreContactsNote(effect.moraleBefore, member.morale, bare.get(member.id) ?? member.morale));
   }
   let data = {};
   if (newDock) {

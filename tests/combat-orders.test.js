@@ -42,6 +42,23 @@ const captain = (innateClass, quirkId = Q.GOOD_NATURED, innateRank = 'MASTER') =
   innateEffectId({ innateClass, innateRank, quirkId, juryRigComponentTypes: [] });
 
 describe('crew orders', () => {
+  test('Battle Stations makes crew orders cheaper and lets a member give one from 40 morale', () => {
+    const traits = ['C7_BATTLE_STATIONS'];
+    const gunner = (overrides) => member('GUNNER', { morale: 40, ...overrides });
+    assert.deepEqual(ordersOf([gunner()]), []);
+    const [order] = ordersOf([gunner()], { traits });
+    assert.deepEqual([order.energy_cost, order.strength_milli], [26, 600]); // 30 x 0.85 = 25.5
+    assert.deepEqual(ordersOf([gunner({ morale: 39 })], { traits }), []);
+    // An EAGER member has no strength at all while Disgruntled.
+    assert.deepEqual(ordersOf([gunner({ quirkId: Q.EAGER })], { traits }), []);
+    // The other bonuses still take Nominal morale.
+    const doctor = [member('DOCTOR', { morale: 40 })];
+    assert.deepEqual(aggregatesOf(doctor, { traits }), aggregatesOf(doctor));
+    // The ship's own decoy flare is no crew order.
+    const [flare] = ordersOf([], { traits, tiers: { STEALTH: 3 } });
+    assert.deepEqual(flare, ordersOf([], { tiers: { STEALTH: 3 } })[0]);
+  });
+
   test('every live class maps to its order', () => {
     assert.equal(CREW_CLASS_IDS.length, 11);
     const expected = {
@@ -142,14 +159,16 @@ describe('crew orders', () => {
     assert.equal(ordersOf([first, member('SMUGGLER')]).find((o) => o.order_id === COMBAT_ORDER_ID.PARLEY_STANDDOWN).crew_id, first.id);
   });
 
-  test('a working STEALTH T3 hull carries its own decoy flare when no Smuggler does', () => {
+  test('a working STEALTH T3 hull carries its own decoy flare unless a Smuggler\'s is as strong', () => {
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 3 } }), [{
       order_id: COMBAT_ORDER_ID.DECOY_FLARE, crew_id: '', strength_milli: 1000, cooldown_beats: 3, energy_cost: 30, reliability_bp: 10_000
     }]);
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 2 } }), []);
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 5 }, extra: { STEALTH: { healthPct: 40 } } }), []);
-    const smuggler = member('SMUGGLER', { rank: 'NOVICE' });
-    assert.equal(ordersOf([smuggler], { tiers: { STEALTH: 3 } }).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE).crew_id, smuggler.id);
+    const flareOf = (crew) => ordersOf(crew, { tiers: { STEALTH: 3 } }).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE);
+    const smuggler = member('SMUGGLER');
+    assert.equal(flareOf([smuggler]).crew_id, smuggler.id);
+    assert.equal(flareOf([member('SMUGGLER', { rank: 'NOVICE' })]).crew_id, '');
   });
 });
 

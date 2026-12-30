@@ -2,7 +2,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign } from 'node:crypto';
 import {
-  addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer
+  addCrew, app, call, closeApp, credits, dockedReceipt, giveSkills, json, newPilot, receiptAtOrigin, rtseKey, setCredits, signedOffer
 } from './helpers.js';
 import { canonicalClaimPayload } from '../src/lib/mission-claim.js';
 import { missionOfferVersion } from '../src/lib/mission-offer.js';
@@ -222,6 +222,16 @@ describe('POST /game/missions/seizure', () => {
     const token = app.jwt.verify(body.token);
     assert.equal(token.ship_attributes.max_hull_hp, 100 * health.HULL / 100);
     assert.equal(token.active_mission ?? null, null);
+  });
+
+  test('with Shore Contacts the entry reports the loss the member took beside the larger one it was spared', async () => {
+    const pilot = await newPilot();
+    await giveSkills(pilot, ['C2_SHORE_CONTACTS']);
+    const active = await take(pilot);
+    await addCrew(pilot, { quirkId: 'Q08', morale: 75 });
+    const [entry] = json(await seize(pilot, seizureFor(pilot, active, { captureTier: 1 }))).crew_morale;
+    // Tier 1 costs 4; a quarter less is 3.
+    assert.deepEqual([entry.moraleLoss, entry.moraleLossWithoutShoreContacts, entry.morale], [3, 4, 72]);
   });
 
   test('a replayed claim answers with the first result and applies nothing twice', async () => {

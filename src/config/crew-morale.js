@@ -57,6 +57,16 @@ export const gainAmount = (member, raw) => raw + (QUIRKS[member.quirkId]?.morale
 export const lossAmount = (member, raw, traits = []) =>
   Math.max(1, Math.round(raw * traitCrewTerms(traits).moraleDecayMult) - (QUIRKS[member.quirkId]?.moraleShift ?? 0));
 
+/** `traits` without C2_SHORE_CONTACTS, to work out what a loss would have been without it. */
+export const withoutShoreContacts = (traits = []) => traits.filter((id) => id !== 'C2_SHORE_CONTACTS');
+
+/**
+ * What an answer adds for a member whose morale fell from `before` to `after`, `bare` being where it would have fallen
+ * to without Shore Contacts: `{ moraleLossWithoutShoreContacts }`, or nothing when it lost none or the two agree.
+ */
+export const shoreContactsNote = (before, after, bare) =>
+  (after < before && bare < after ? { moraleLossWithoutShoreContacts: before - bare } : {});
+
 /** A signed change of `delta` as `member` takes it: a gain (gainAmount), a loss (lossAmount, negative) or 0. */
 export const changeAmount = (member, delta, traits = []) => {
   if (delta === 0) return 0;

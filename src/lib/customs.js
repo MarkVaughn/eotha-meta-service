@@ -6,7 +6,9 @@ import {
 } from '../config/customs.js';
 import { isFactionId } from '../config/factions.js';
 import { SENTINEL_ENCOUNTER_REPUTATION } from '../config/regulation.js';
-import { abandonPenalty, moraleAfterLoss, moraleAfterChange, moraleBand, partisanMoraleDelta } from '../config/crew-morale.js';
+import {
+  abandonPenalty, moraleAfterLoss, moraleAfterChange, moraleBand, partisanMoraleDelta, shoreContactsNote, withoutShoreContacts
+} from '../config/crew-morale.js';
 import { fromStoredOffer } from './active-mission.js';
 import { activeCrewOf } from './crew.js';
 import { isLegacyRow } from './mission-offer.js';
@@ -182,18 +184,25 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs, as
 
   // The crew who are working lose morale for the capture, and the quirks that mind a failed mission lose more.
   const crewMorale = [];
+  const bareTraits = withoutShoreContacts(ship.traits);
   for (const member of ship.crew.filter((m) => m.morale > 0 && !m.detained)) {
     const quirkEffects = [];
     let morale = moraleAfterLoss(member, tier.moraleLoss, ship.traits);
+    // What it would be without Shore Contacts.
+    let bare = moraleAfterLoss(member, tier.moraleLoss, bareTraits);
     // (An abandoned mission's quirk penalty was taken when it was abandoned; an expired one costs no morale.)
     const penalty = held ? abandonPenalty(member, missionFaction(offer)) : null;
     if (penalty) {
       morale = moraleAfterLoss({ ...member, morale }, penalty.moraleLoss, ship.traits);
+      bare = moraleAfterLoss({ ...member, morale: bare }, penalty.moraleLoss, bareTraits);
       quirkEffects.push({ quirk: penalty.quirk, effect: 'MISSION_FAILED_INSPECTION', moraleLoss: penalty.moraleLoss });
     }
     // The standing the capture cost the pilot with each faction, weighed by what the member feels for them.
     const partisan = partisanMoraleDelta(member, reputationChanges.map(({ faction_id: factionId, delta }) => ({ factionId, delta })));
-    if (partisan !== 0) morale = moraleAfterChange({ ...member, morale }, partisan, ship.traits);
+    if (partisan !== 0) {
+      morale = moraleAfterChange({ ...member, morale }, partisan, ship.traits);
+      bare = moraleAfterChange({ ...member, morale: bare }, partisan, bareTraits);
+    }
     if (morale === member.morale) continue;
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     crewMorale.push({
@@ -202,7 +211,8 @@ export async function applyCustomsSeizure(tx, { playerId, ship, claim, nowMs, as
       moraleBefore: member.morale,
       morale,
       moraleBand: moraleBand(morale, member.quirkId),
-      moraleLoss: tier.moraleLoss,
+      moraleLoss: Math.max(0, member.morale - morale),
+      ...shoreContactsNote(member.morale, morale, bare),
       ...(partisan !== 0 && { partisanMoraleDelta: partisan }),
       ...(quirkEffects.length > 0 && { quirkEffects })
     });

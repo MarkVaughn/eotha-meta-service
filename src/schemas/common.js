@@ -1,7 +1,7 @@
 import { MORALE_BANDS } from '../config/crew-morale.js';
 import {
   BERTH_UNPAID_CODE, STATION_LOCKOUT_CODE, array, berthUnpaidProps, boolean, dictionary, enumOf, errorBody, integer, nullable, number,
-  object, stationLockoutProps, string
+  object, shoreContactsProperties, stationLockoutProps, string
 } from './shared.js';
 
 // What the answers of several route groups share (see src/schemas/shared.js for the rules), and the refusal helpers of
@@ -104,6 +104,7 @@ export const CrewEffect = {
     morale: integer,
     moraleBand: enumOf(Object.values(MORALE_BANDS)),
     moraleLoss: integer,
+    ...shoreContactsProperties,
     utilized: { type: 'boolean', description: 'Whether the settlement used the member\'s class.' },
     unutilizedStreak: integer,
     seniorityXpGained: integer,
@@ -111,10 +112,14 @@ export const CrewEffect = {
     quirkEffects: array(object({
       quirk: string,
       effect: string,
-      moraleLoss: integer,
+      moraleLoss: { type: 'integer', description: 'The raw amount, before the captain\'s upgrades and the member\'s quirk scale it.' },
       moraleGain: integer
     }, { required: ['quirk', 'effect'], additionalProperties: true })),
-    berthFriction: object({ averageTension: number, moraleLoss: integer, mitigated: boolean }, { additionalProperties: true }),
+    berthFriction: object({
+      averageTension: number,
+      moraleLoss: { type: 'integer', description: 'The raw amount, before the captain\'s upgrades and the member\'s quirk scale it.' },
+      mitigated: boolean
+    }, { additionalProperties: true }),
     berthCohesion: object({ averageTension: number, moraleGain: integer }, { additionalProperties: true }),
     deferredCredits: integer,
     unpaidArrearsCredits: integer,

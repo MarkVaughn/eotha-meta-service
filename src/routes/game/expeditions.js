@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { CARGO_MAX_LOTS } from '../../config/cargo.js';
-import { SETTLEMENT, addSeniorityXp, moraleAfterChange, moraleBand, seniorityXpGain } from '../../config/crew-morale.js';
+import {
+  SETTLEMENT, addSeniorityXp, moraleAfterChange, moraleBand, seniorityXpGain, shoreContactsNote, withoutShoreContacts
+} from '../../config/crew-morale.js';
 import {
   CREW_MANIFEST_CLOCK_SKEW_MS,
   EXPEDITION_MAX_CREW,
@@ -19,8 +21,7 @@ import { buildCrewManifest, signCrewManifest } from '../../lib/crew-manifest.js'
 import { awayTeamClaimIsAuthentic, awayTeamClaimNonceKey, awayTeamClaimProblem, normalizeAwayTeamClaim } from '../../lib/expedition.js';
 import { lastExpeditionResult, recordExpeditionRefusal } from '../../lib/expedition-results.js';
 import {
-  LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf, withSkillReputationBonus,
-  withSkillRivalHarmCut
+  LEDGER_REASONS, adjustMissionReputation, factionsClaim, missionFaction, standingsOf, withSkillReputationBonus
 } from '../../lib/reputation.js';
 import { isCovert } from '../../lib/mission-offer.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
@@ -351,6 +352,7 @@ export default async function expeditionRoutes(fastify) {
             crew_class: member.crewClass,
             morale_before: member.morale,
             morale,
+            ...shoreContactsNote(member.morale, morale, moraleAfterChange(member, state.moraleDelta, withoutShoreContacts(ship.traits))),
             morale_band: moraleBand(morale, member.quirkId),
             seniority_xp_earned: seniorityXp - member.seniorityXp,
             seniority_xp: seniorityXp,
@@ -360,10 +362,9 @@ export default async function expeditionRoutes(fastify) {
         }
 
         // The sponsor's and the rival's standing move together, as a mission completion moves them.
-        // C4_FACTION_ENVOY raises an overt mission's gain and softens the rival's loss, as at a completion.
-        const sponsorDelta = factions?.covert
-          ? claim.sponsorReputationDelta : withSkillReputationBonus(claim.sponsorReputationDelta, ship.traits);
-        const rivalDelta = withSkillRivalHarmCut(claim.rivalReputationDelta, ship.traits);
+        // C4_FACTION_ENVOY raises the sponsor's gain, as at a completion.
+        const sponsorDelta = withSkillReputationBonus(claim.sponsorReputationDelta, ship.traits);
+        const rivalDelta = claim.rivalReputationDelta;
         if (factions && (sponsorDelta !== 0 || rivalDelta !== 0)) {
           await adjustMissionReputation(
             tx, playerId, factions.sponsorId, sponsorDelta, factions.rivalId, rivalDelta,
@@ -394,7 +395,7 @@ export default async function expeditionRoutes(fastify) {
             // The XP the captain was awarded (after doctrines and the cap), which always fits the column.
             captainXp: captain.xpGained,
             sponsorRepChange: factions?.sponsorId ? sponsorDelta : 0,
-            rivalRepChange: factions?.rivalId ? rivalDelta : claim.rivalReputationDelta,
+            rivalRepChange: rivalDelta,
             nonceHex,
             completedAt
           }
