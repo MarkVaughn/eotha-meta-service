@@ -27,6 +27,7 @@ import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { recordOnboardingExpedition } from '../../lib/onboarding.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { closeExpiredMissions } from '../../lib/mission-abandon.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import { crewManifestResponses, settleResponses } from '../../schemas/expeditions.js';
 import { SECURITY } from '../../schemas/shared.js';
@@ -239,6 +240,9 @@ export default async function expeditionRoutes(fastify) {
       request.log.warn({ nonceHex, problem }, 'An authentic away team claim can never be settled; recorded as refused.');
       return reply.code(409).send(refusalOf(refused.refusal, refused.replayed));
     }
+
+    // An expired mission is closed first: an expedition flown for it then names no faction, as after an abandon.
+    await closeExpiredMissions(prisma, playerId);
 
     let outcome;
     try {

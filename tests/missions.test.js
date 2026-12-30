@@ -1659,8 +1659,8 @@ describe('engine-signed missions', () => {
       const pilot = await newPilot();
       const limit = 36 * HOUR; // three limits would be 108 hours
       const offerFor = () => research(pilot, { duration_limit_ms: limit });
-      const atCap = await acceptedAgo(pilot, await acceptOk(pilot, offerFor()), limit + 25 * HOUR);
-      const pastCap = await acceptedAgo(pilot, await acceptOk(pilot, offerFor()), limit + 25 * HOUR);
+      const atCap = await acceptedAgo(pilot, await acceptOk(pilot, offerFor()), limit + 24 * HOUR + 5 * MIN);
+      const pastCap = await acceptedAgo(pilot, await acceptOk(pilot, offerFor()), limit + 24 * HOUR + 5 * MIN);
 
       const refused = await complete(pilot, signedClaim(pilot, pastCap, { completedAtMs: pastCap.deadline_ms + 24 * HOUR + 1, rewardCredits: 1000, reputationChange: 0 }));
       assert.equal(refused.statusCode, 400);

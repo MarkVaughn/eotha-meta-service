@@ -7,6 +7,7 @@ import {
 } from '../../lib/onboarding.js';
 import { factionsClaim } from '../../lib/reputation.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { closeExpiredMissions } from '../../lib/mission-abandon.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import {
   advanceResponses, motivationResponses, namePilotResponses, onboardingResponses, pilotResponses, playerHailsResponses, skipResponses,
@@ -218,8 +219,11 @@ export default async function onboardingRoutes(fastify, opts) {
     stepRoute(request, reply, (tx) => chooseMotivation(tx, request.user.sub, request.body.motivation)));
 
   // Completes a starter mission this service has the record of, granting its reward once.
-  fastify.post('/onboarding/advance', { schema: advanceSchema, config: { docked: 'none' } }, (request, reply) =>
-    stepRoute(request, reply, (tx, ship) => advanceOnboarding(tx, request.user.sub, ship, request.body.step)));
+  fastify.post('/onboarding/advance', { schema: advanceSchema, config: { docked: 'none' } }, async (request, reply) => {
+    // A step may ask for a held mission; an expired one is closed first and does not count.
+    await closeExpiredMissions(prisma, request.user.sub);
+    return stepRoute(request, reply, (tx, ship) => advanceOnboarding(tx, request.user.sub, ship, request.body.step));
+  });
 
   fastify.post('/onboarding/skip', { schema: skipSchema, config: { docked: 'none' } }, (request, reply) =>
     stepRoute(request, reply, (tx) => skipOnboarding(tx, request.user.sub)));

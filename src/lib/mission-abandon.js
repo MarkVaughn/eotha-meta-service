@@ -1,0 +1,105 @@
+// Dropping a held mission: by the pilot (POST /game/missions/abandon) or because it expired. A held mission too late to
+// hand in (isPastClose) is closed by no timer but by the next request that reads or changes the pilot's missions, as an
+// abandon away from its origin, less the cooldown and the crew's morale.
+import { isPastClose } from '../config/missions.js';
+import { abandonOutcome } from './abandon-terms.js';
+import { isLegacyRow } from './mission-offer.js';
+import { lockPilot } from './pilot-lock.js';
+import { LEDGER_REASONS, adjustReputation } from './reputation.js';
+
+/** The `AbandonedMission.reason` of a mission closed because it expired. */
+export const EXPIRED_REASON = 'expired';
+
+// The mission type without its enum prefix, as AbandonedMission stores it.
+const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
+
+// Passengers the ship carries once a mission's `berths` disembark (never below zero). A passage
+// boards its party, a survivor passage its survivors and a survey its one surveyor; a gather, charting,
+// convoy escort or bounty mission boards no one.
+export const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
+
+// A row of an old format is cancelled uncharged instead (see GET /game/missions/active), however old it is.
+const isExpired = (row, nowMs) =>
+  !isLegacyRow(row) && isPastClose(row.acceptedAt.getTime(), row.offer.duration_limit_ms, nowMs);
+
+/**
+ * Inside `tx`, holding the pilot's lock: drops the held mission `row` on the terms `outcome` (abandonOutcome's). The row
+ * becomes an AbandonedMission under `reason`, the sponsor is charged, and the mission's own passengers step off `ship`
+ * (a passage's party, or a survey's one surveyor), except a hostage party, which stays aboard and keeps its berths.
+ * Returns the ship's new passenger count. The cooldown and the crew's morale are the caller's.
+ */
+export async function abandonHeldMission(tx, { playerId, ship, row, outcome, reason, nowMs }) {
+  const { offer } = row;
+  const { hostage, factionId, reputationLoss } = outcome;
+  await tx.playerMission.delete({ where: { id: row.id } });
+  await tx.abandonedMission.create({
+    data: {
+      playerId,
+      missionId: row.missionId,
+      originStationId: row.originStationId,
+      factionId: factionId ?? '',
+      missionType: typeName(offer),
+      reputationLoss,
+      reason,
+      expiryUnread: reason === EXPIRED_REASON,
+      ...(offer.carries_contraband_or_operative && { offer }),
+      abandonedAt: new Date(nowMs),
+      ...(hostage && {
+        hostageBerths: offer.required_berths,
+        originSystemH3: offer.origin_system_h3,
+        destinationStationId: offer.destination_station_id || null,
+        destinationSystemH3: offer.destination_system_h3 || null
+      })
+    }
+  });
+  if (factionId) {
+    await adjustReputation(tx, playerId, factionId, reputationLoss, {
+      reason: LEDGER_REASONS.MISSION_ABANDONED,
+      missionId: row.missionId
+    });
+  }
+  const passengersAboard = hostage ? ship.passengersAboard : unboarded(ship, offer.required_berths);
+  await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
+  return passengersAboard;
+}
+
+/**
+ * `db` is the Prisma client or an open transaction, and `rows` the pilot's PlayerMission rows if the caller has just
+ * read them. Closes every held mission that has expired, under the pilot's lock and in one transaction, so requests at
+ * once charge each only once. Returns false when none had expired, at no cost beyond reading the rows. True means the
+ * ship, the standings and the missions the caller read before may be out of date.
+ */
+export async function closeExpiredMissions(db, playerId, rows) {
+  const read = (client) => client.playerMission.findMany({ where: { playerId }, orderBy: [{ acceptedAt: 'asc' }, { id: 'asc' }] });
+  const held = rows ?? await read(db);
+  if (!held.some((row) => isExpired(row, Date.now()))) return false;
+  const close = async (tx) => {
+    await lockPilot(tx, playerId);
+    const nowMs = Date.now();
+    const expired = (await read(tx)).filter((row) => isExpired(row, nowMs));
+    if (expired.length === 0) return;
+    let ship = await tx.spaceship.findFirst({ where: { playerId, active: true }, orderBy: { createdAt: 'asc' } });
+    for (const row of expired) {
+      const passengersAboard = await abandonHeldMission(tx, {
+        playerId, ship, row, outcome: abandonOutcome(row.offer, false), reason: EXPIRED_REASON, nowMs
+      });
+      ship = { ...ship, passengersAboard };
+    }
+  };
+  await (db.$transaction ? db.$transaction(close) : close(db));
+  return true;
+}
+
+/** Whether any of the PlayerMission `rows` has expired and is yet to be closed. */
+export const holdsExpired = (rows) => rows.some((row) => isExpired(row, Date.now()));
+
+/**
+ * `db` is the Prisma client or an open transaction. Whether the mission `missionId`, no longer held, was closed because
+ * it expired; with no `missionId`, whether that is what became of the last mission the pilot gave up or lost that way.
+ */
+export async function closedAsExpired(db, playerId, missionId) {
+  const row = missionId === undefined
+    ? await db.abandonedMission.findFirst({ where: { playerId }, orderBy: [{ abandonedAt: 'desc' }, { id: 'desc' }] })
+    : await db.abandonedMission.findUnique({ where: { playerId_missionId: { playerId, missionId } } });
+  return row?.reason === EXPIRED_REASON;
+}

@@ -11,7 +11,8 @@ import { normalizeQuality } from '../config/outfitting.js';
 import { activeDoctrineIdsOf, effectIdsFor, ensureCaptain } from './captain.js';
 import { activeCrewOf } from './crew.js';
 import { activeLockoutIds, factionsClaim } from './reputation.js';
-import { activeMissionClaim } from './active-mission.js';
+import { activeMissionClaim, heldMissionRows } from './active-mission.js';
+import { closeExpiredMissions } from './mission-abandon.js';
 import { combatClaims } from './combat-orders.js';
 import { claimRegistrationTail } from './callsign.js';
 import { currentLease } from './cargo.js';
@@ -71,7 +72,8 @@ export async function lockActiveShip(tx, user) {
 }
 
 // lockActiveShip's result for a request that only reads it: no pilot lock and no transaction, so it never holds a
-// pool connection while it waits behind the pilot's writes. Each query sees what was last committed, so a write landing
+// pool connection while it waits behind the pilot's writes (except to close an expired mission the crew read came
+// across, after which the ship is read again). Each query sees what was last committed, so a write landing
 // midway can show in part; never decide a write from this. A pilot still missing the ship, its call sign tail, its
 // harvester or the captain gets them through lockActiveShip, under the lock, so they are created only once.
 export async function readActiveShip(prisma, user) {
@@ -79,7 +81,10 @@ export async function readActiveShip(prisma, user) {
   const ship = await findActiveShip(prisma, playerId);
   const captain = ship?.registrationTail && hasHarvester(ship) ? await prisma.captain.findUnique({ where: { playerId } }) : null;
   if (!captain) return prisma.$transaction((tx) => lockActiveShip(tx, user));
-  return withPilotContext(prisma, playerId, ship, captain);
+  const context = await withPilotContext(prisma, playerId, ship, captain);
+  if (!context.crew.some((member) => member.heldExpired)) return context;
+  await closeExpiredMissions(prisma, playerId);
+  return readActiveShip(prisma, user);
 }
 
 // `traits` are the effect ids in force and `crew` the active crew (lockActiveShip's `ship.traits` and
@@ -113,6 +118,8 @@ export function toLoadout(shipId, components, passengersAboard, traits = [], cre
 // those the caller passed included, again when a penalty has moved the authority revision since. `wallet_credits` is
 // read at that moment too. The lockouts of `factions` are read again here rather than taken from the caller, whose
 // copy can predate a payout that garnished a fine and ended one: a token at the new authority revision must not list it.
+// Expired missions are closed before the token is built (closeExpiredMissions), and then every claim is built again,
+// those the caller passed included, so the token carries the berths and standings as they stand.
 // A caller still inside a transaction passes it as `db`: reading through the shared client there would need a second
 // pool connection while the first is held.
 export async function reissueToken(fastify, request, shipAttributes, factions, extraClaims = {}, db = fastify.prisma) {
@@ -121,8 +128,17 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
     wallet_credits, ...carried
   } = request.user;
   const claims = Object.fromEntries(Object.entries(carried).filter(([key]) => !IDENTITY_CLAIM_KEYS.includes(key)));
+  const rebuild = async (tx) => {
+    const ship = await lockActiveShip(tx, request.user);
+    const lease = extraClaims.cargo && await currentLease(tx, request.user.sub);
+    return reissueToken(fastify, request,
+      toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew).ship_attributes,
+      ship.factions, lease ? { ...extraClaims, cargo: { lease_id: lease.id, lots: lease.lots } } : extraClaims, tx);
+  };
+  const held = await heldMissionRows(db, request.user.sub);
+  if (await closeExpiredMissions(db, request.user.sub, held)) return db.$transaction ? db.$transaction(rebuild) : rebuild(db);
   const revision = await authorityRevisionOf(db, request.user.sub);
-  const mission = await activeMissionClaim(db, request.user.sub);
+  const mission = activeMissionClaim(request.user.sub, held);
   const signed = {
     ...claims,
     factions: { ...factions, active_lockouts: await activeLockoutIds(db, request.user.sub) }, ...extraClaims,
@@ -134,13 +150,7 @@ export async function reissueToken(fastify, request, shipAttributes, factions, e
   };
   return signAtRevision(db, request.user.sub, revision, shipAttributes,
     (ship_attributes, wallet) => fastify.signWithExpiry({ ...signed, ...wallet, ship_attributes }),
-    async (tx) => {
-      const ship = await lockActiveShip(tx, request.user);
-      const lease = extraClaims.cargo && await currentLease(tx, request.user.sub);
-      return reissueToken(fastify, request,
-        toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew).ship_attributes,
-        ship.factions, lease ? { ...extraClaims, cargo: { lease_id: lease.id, lots: lease.lots } } : extraClaims, tx);
-    });
+    rebuild);
 }
 
 const authorityRevisionOf = async (db, playerId) =>

@@ -53,6 +53,7 @@ import {
   utilizationChanges
 } from '../config/crew-morale.js';
 import { isCovert, isLegacyRow } from './mission-offer.js';
+import { holdsExpired } from './mission-abandon.js';
 import { missionFaction } from './reputation.js';
 import { quirkMult } from '../config/pilot-quirks.js';
 
@@ -143,13 +144,17 @@ export async function holdsActiveMission(db, playerId) {
 
 // `db` is the Prisma client or an open transaction. `crew` with `flyingAgainstHome` set on each LOYALIST
 // whose home faction is the one a covert mission its pilot holds works against: its capabilities are off
-// until that mission ends.
+// until that mission ends. `heldExpired` is set on every LOYALIST when a mission read has expired and is yet to be
+// closed (readActiveShip closes it).
 async function markFlyingAgainstHome(db, crew) {
   const loyalists = crew.filter((member) => QUIRKS[member.quirkId]?.betrayalPenalty);
   if (loyalists.length === 0) return crew;
   const held = await db.playerMission.findMany({ where: { playerId: loyalists[0].playerId } });
   const opposed = new Set(held.filter((row) => !isLegacyRow(row)).map((row) => row.offer.opposed_faction_id).filter(Boolean));
-  return crew.map((member) => (loyalists.includes(member) && opposed.has(member.homeFactionId) ? { ...member, flyingAgainstHome: true } : member));
+  const heldExpired = holdsExpired(held);
+  return crew.map((member) => (loyalists.includes(member)
+    ? { ...member, ...(opposed.has(member.homeFactionId) && { flyingAgainstHome: true }), ...(heldExpired && { heldExpired }) }
+    : member));
 }
 
 // `crew` with `detained` set on each member customs still hold (`detainedUntil` in the future): they stay on

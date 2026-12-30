@@ -33,8 +33,11 @@ export function toActiveMission(playerId, offer, acceptedAt) {
 // signature is a byte array, and the timestamp fields are JSON numbers (build.rs / jwt.rs).
 // Only the single held covert mission is tracked. Every issuance consults persisted state,
 // never an old access token, so stale tokens cannot resurrect an abandoned/completed mission.
-export async function activeMissionClaim(db, playerId) {
-  const rows = await db.playerMission.findMany({ where: { playerId }, orderBy: [{ acceptedAt: 'asc' }, { id: 'asc' }] });
+// `rows` are the pilot's PlayerMission rows as heldMissionRows reads them.
+export const heldMissionRows = (db, playerId) =>
+  db.playerMission.findMany({ where: { playerId }, orderBy: [{ acceptedAt: 'asc' }, { id: 'asc' }] });
+
+export function activeMissionClaim(playerId, rows) {
   const row = rows.find((mission) => !isLegacyRow(mission) && isCovert(mission.offer));
   if (!row) return undefined;
   const offer = fromStoredOffer(row.offer);

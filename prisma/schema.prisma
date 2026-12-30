@@ -403,7 +403,9 @@ model CompletedMission {
 // `abandonedAt` is when the hostage state began. The disembark (src/routes/game/missions.js) sets
 // `hostageBerths` back to 0 and records `hostageMinutes` and the `reputationLoss` it applied. The
 // origin system and destination are what the drop-off place is judged against; they are set only for a
-// hostage state. The columns are additions only (existing rows have no hostages).
+// hostage state. A mission the server closed because it was too late to hand in has `reason` expired (a later
+// disembark or capture replaces it, as any reason); `expiryUnread` is true until GET /game/missions/active has told the
+// client of it. The columns are additions only (existing rows have no hostages and nothing unread).
 model AbandonedMission {
   id              String   @id @default(uuid()) @db.Uuid
   playerId        String   @db.Uuid
@@ -423,6 +425,7 @@ model AbandonedMission {
   offer           Json?
   abandonedAt     DateTime @default(now())
   reason          String
+  expiryUnread    Boolean  @default(false)
 
   @@unique([playerId, missionId])
   @@index([playerId, abandonedAt])

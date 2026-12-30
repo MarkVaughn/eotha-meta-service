@@ -8,7 +8,8 @@ import { convertGuest } from '../../lib/identity.js';
 import { identityClaims } from '../../lib/identity-claims.js';
 import { onboardingOf } from '../../lib/onboarding.js';
 import { lockActiveShip, readActiveShip, signAtRevision } from '../../lib/ship.js';
-import { activeMissionClaim } from '../../lib/active-mission.js';
+import { activeMissionClaim, heldMissionRows } from '../../lib/active-mission.js';
+import { closeExpiredMissions } from '../../lib/mission-abandon.js';
 import { combatClaimsFor } from '../../lib/combat-orders.js';
 import { hashPassword, verifyPassword, UNUSABLE_PASSWORD_HASH } from '../../lib/password.js';
 import { gatewayWsUrl } from '../../lib/gateway-url.js';
@@ -53,13 +54,16 @@ export default async function authRoutes(fastify, opts) {
       player = { ...player, harbor: await ensureHarbor(prisma, player.id, location, { territory, log: fastify.log }) };
     }
     const user = { sub: player.id, callsign: player.callsign };
+    // Expired missions are closed before the ship is read, so the token carries the berths and standings they leave.
+    let held = await heldMissionRows(db, player.id);
+    if (await closeExpiredMissions(db, player.id, held)) held = await heldMissionRows(db, player.id);
     const ship = db === prisma ? await readActiveShip(prisma, user) : await lockActiveShip(db, user);
     const components = ship.components.length
       ? ship.components.map(({ type, tier, quality, healthPct }) => ({ type, tier, quality: normalizeQuality(quality), healthPct }))
       : defaultComponents();
     const { captain, crew } = ship;
     const shipAttributes = computeShipAttributes(components, ship.passengersAboard, ship.traits, crew);
-    const mission = await activeMissionClaim(db, player.id);
+    const mission = activeMissionClaim(player.id, held);
     const revision = Number(player.authorityRevision ?? 0);
     const claims = {
       ...(mission && { active_mission: mission }),

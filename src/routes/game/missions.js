@@ -42,6 +42,7 @@ import {
 import { doctorCooldownReduction } from '../../config/crew-morale.js';
 import { recordCrewDock } from '../../lib/crew-docking.js';
 import { FREE_CANCEL_REASON, abandonOutcome, abandonTermsBody, freeCancelEndsAtMs } from '../../lib/abandon-terms.js';
+import { abandonHeldMission, closeExpiredMissions, closedAsExpired, unboarded } from '../../lib/mission-abandon.js';
 import { accruedPenalty, basePenalty, disembarkPlace, hostageMinutes, hostageState } from '../../lib/hostage.js';
 import { verifyClaimSignature } from '../../lib/mission-claim.js';
 import {
@@ -162,7 +163,7 @@ const acceptSchema = {
 const crewOpinionsSchema = {
   tags: ['missions'],
   summary: 'What the crew think of offered missions',
-  description: 'For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit; the reasons end at the loss that would make the member resign. Berth friction and cohesion, the same for every mission, are left out. Changes nothing; no docked receipt is needed and no signature is checked.',
+  description: 'For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit; the reasons end at the loss that would make the member resign. Berth friction and cohesion, the same for every mission, are left out. Changes nothing, apart from closing an expired mission it comes across; no docked receipt is needed and no signature is checked.',
   security: SECURITY,
   response: crewOpinionsResponses,
   body: {
@@ -178,7 +179,7 @@ const crewOpinionsSchema = {
 const abandonSchema = {
   tags: ['missions'],
   summary: 'Abandon a mission',
-  description: 'Drops a held mission and applies what abandoning it costs; nothing for a free cancel (abandon_terms.missions[].free_cancel of GET /game/missions/active). Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional.',
+  description: 'Drops a held mission and applies what abandoning it costs; nothing for a free cancel (abandon_terms.missions[].free_cancel of GET /game/missions/active). Passengers abandoned away from their origin stay aboard as hostages. `missionId` is needed when more than one mission is held. A docked receipt is optional. A mission already closed as expired is refused with mission_expired.',
   security: SECURITY,
   response: abandonResponses,
   body: {
@@ -218,6 +219,7 @@ const seizureSchema = {
 // Tolerated RTSE/meta clock skew for completion timestamps.
 const MAX_FUTURE_SKEW_MS = 60_000;
 const OVERFLOW = Symbol('credit-overflow');
+const EXPIRED = Symbol('mission-expired');
 
 const completeSchema = {
   tags: ['missions'],
@@ -275,13 +277,23 @@ const toStoredOffer = (offer) => ({
 
 const LEGACY_MESSAGE = 'Your previous mission was cancelled because the mission format changed. Nothing was charged; accept a new mission.';
 
-// The mission type without its enum prefix, as AbandonedMission stores it.
-const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
+const EXPIRED_MESSAGE = 'This mission ran out of time to be handed in and was closed, at the same standing cost as abandoning it.';
+const EXPIRED_HOSTAGE_MESSAGE = ' Its passengers are still aboard until you drop them off.';
+// Answered for a claim or an abandon that names a mission closed as expired.
+const EXPIRED_REFUSAL = Object.freeze({ error: 'This mission expired and has been closed.', code: 'mission_expired' });
 
-// Passengers the ship carries once a mission's `berths` disembark (never below zero). A passage
-// boards its party, a survivor passage its survivors and a survey its one surveyor; a gather, charting,
-// convoy escort or bounty mission boards no one.
-const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
+// An expired mission (its AbandonedMission row) as GET /missions/active lists it among the cancelled ones.
+const expiredCancellation = (row, nowMs) => {
+  const hostage = row.hostageBerths > 0;
+  return {
+    mission_id: row.missionId,
+    reason: 'expired',
+    message: hostage ? EXPIRED_MESSAGE + EXPIRED_HOSTAGE_MESSAGE : EXPIRED_MESSAGE,
+    // A disembark since has replaced the close's own change, which for a passage was none.
+    reputation_change: row.reason === 'hostage_returned' ? 0 : row.reputationLoss,
+    ...(hostage && { hostage: hostageState(row, nowMs) })
+  };
+};
 
 const isGather = (offer) => offer.type === 'MISSION_TYPE_GATHER';
 // The mission types whose XP a charting and research pilot quirk raises.
@@ -309,7 +321,7 @@ const lockoutsSchema = {
 const activeSchema = {
   tags: ['missions'],
   summary: 'The missions the pilot holds',
-  description: 'The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed.',
+  description: 'The missions held, the limit of each type, what abandoning would cost, the recently completed missions and the hostages aboard. Missions stored in a format no longer supported are cancelled by this read and listed. A mission more than 10 minutes past its last hand-in is closed as expired, by this or any other request that reads the missions held, and listed once by this read, which then answers a `token`: use it from now on.',
   security: SECURITY,
   response: activeResponses
 };
@@ -363,7 +375,10 @@ export default async function missionsRoutes(fastify) {
   // The pilot's active missions, oldest first, and the legacy ones this read cancelled.
   async function loadActive(request) {
     const playerId = request.user.sub;
-    const { held, legacy } = await missionRows(prisma, playerId);
+    let rows = await missionRows(prisma, playerId);
+    // The expired missions are closed first, so none is answered as held.
+    if (await closeExpiredMissions(prisma, playerId, rows.held)) rows = await missionRows(prisma, playerId);
+    const { held, legacy } = rows;
     await deleteRows(prisma, legacy);
     return {
       missions: held.map((row) => toActiveMission(playerId, fromStoredOffer(row.offer), row.acceptedAt)),
@@ -449,6 +464,9 @@ export default async function missionsRoutes(fastify) {
       const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
       if (gated) return reply.code(gated[0]).send(gated[1]);
     }
+
+    // Before the limits are counted, so an expired mission's slot and berths are free at once.
+    await closeExpiredMissions(prisma, playerId);
 
     // Never earlier than the offer was made: the engine refuses the claim otherwise.
     const acceptedAt = new Date(Math.max(nowMs, offer.offered_at_ms));
@@ -576,11 +594,22 @@ export default async function missionsRoutes(fastify) {
       missions, limits, abandon_terms: abandonTermsBody(missions, { spentStations, nowMs }),
       active: missions[0] ?? null, standings, completed_mission_ids: completed.map((row) => row.missionId)
     };
-    // Passengers of abandoned passages still aboard, the contract's HostageState, until they disembark.
-    const hostages = (await prisma.abandonedMission.findMany({
-      where: { playerId: request.user.sub, hostageBerths: { gt: 0 } }, orderBy: [{ abandonedAt: 'asc' }, { id: 'asc' }]
-    })).map((row) => hostageState(row, nowMs));
+    // Passengers of abandoned passages still aboard, the contract's HostageState, until they disembark; and the
+    // expired missions the client has not been told of, whichever request closed them.
+    const abandoned = await prisma.abandonedMission.findMany({
+      where: { playerId: request.user.sub, OR: [{ hostageBerths: { gt: 0 } }, { expiryUnread: true }] },
+      orderBy: [{ abandonedAt: 'asc' }, { id: 'asc' }]
+    });
+    const hostages = abandoned.filter((row) => row.hostageBerths > 0).map((row) => hostageState(row, nowMs));
     if (hostages.length) body.hostages = hostages;
+    const expired = abandoned.filter((row) => row.expiryUnread);
+    if (expired.length) {
+      cancelled.push(...expired.map((row) => expiredCancellation(row, nowMs)));
+      // The client's token may still carry the berths and standings from before the close.
+      const ship = await prisma.$transaction((tx) => lockActiveShip(tx, request.user));
+      body.token = await tokenFor(request, ship, ship.passengersAboard);
+      await prisma.abandonedMission.updateMany({ where: { id: { in: expired.map((row) => row.id) } }, data: { expiryUnread: false } });
+    }
     return cancelled.length ? { ...body, cancelled_missions: cancelled, cancelled_mission: cancelled[0] } : body;
   });
 
@@ -613,6 +642,9 @@ export default async function missionsRoutes(fastify) {
       if (gated) return reply.code(gated[0]).send(gated[1]);
     }
 
+    // With no mission named and one just closed, which one the pilot meant is unknown, so no other is dropped for it.
+    if (await closeExpiredMissions(prisma, playerId) && missionId == null) return reply.code(400).send(EXPIRED_REFUSAL);
+
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
       const { held, legacy } = await missionRows(tx, playerId);
@@ -621,7 +653,11 @@ export default async function missionsRoutes(fastify) {
         return fail(400, 'More than one mission is active; name the one to abandon.', { code: 'mission_id_required' });
       }
       const row = missionId == null ? held[0] : held.find((r) => r.missionId === missionId);
-      if (!row) return fail(404, 'No active mission to abandon.');
+      if (!row) {
+        return await closedAsExpired(tx, playerId, missionId ?? undefined)
+          ? { failure: { status: 400, body: EXPIRED_REFUSAL } }
+          : fail(404, 'No active mission to abandon.');
+      }
       const { offer } = row;
 
       const atOrigin = dockedReceipt?.dockedEntityId === offer.origin_station_id && dockedReceipt.systemH3 === offer.origin_system_h3;
@@ -633,37 +669,10 @@ export default async function missionsRoutes(fastify) {
       // standing to abandon (missionFaction).
       const { hostage, factionId, reputationLoss, cooldownMs } = abandonOutcome(offer, atOrigin, free);
 
-      await tx.playerMission.delete({ where: { id: row.id } });
-      await tx.abandonedMission.create({
-        data: {
-          playerId,
-          missionId: row.missionId,
-          originStationId: row.originStationId,
-          factionId: factionId ?? '',
-          missionType: typeName(offer),
-          reputationLoss,
-          reason,
-          ...(offer.carries_contraband_or_operative && { offer }),
-          abandonedAt: new Date(nowMs),
-          ...(hostage && {
-            hostageBerths: offer.required_berths,
-            originSystemH3: offer.origin_system_h3,
-            destinationStationId: offer.destination_station_id || null,
-            destinationSystemH3: offer.destination_system_h3 || null
-          })
-        }
+      const passengersAboard = await abandonHeldMission(tx, {
+        playerId, ship, row, outcome: { hostage, factionId, reputationLoss }, reason, nowMs
       });
-      if (factionId) {
-        await adjustReputation(tx, playerId, factionId, reputationLoss, {
-          reason: LEDGER_REASONS.MISSION_ABANDONED,
-          missionId: row.missionId
-        });
-      }
       if (cooldownMs > 0) await startCooldown(tx, playerId, row.originStationId, nowMs, cooldownMs);
-      // The mission's own passengers step off: a passage's party, or a survey's one surveyor. A
-      // hostage party stays aboard and keeps its berths.
-      const passengersAboard = hostage ? ship.passengersAboard : unboarded(ship, offer.required_berths);
-      await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
       const dock = dockedReceipt ? await recordCrewDock(tx, ship, dockedReceipt) : { ship };
       // The crew as stored now: a Loyalist's capabilities return with the mission that turned them off gone.
       const abandoned = free
@@ -700,7 +709,7 @@ export default async function missionsRoutes(fastify) {
   // Drops the hostages of an abandoned passage, which needs the pilot docked at a station or outpost
   // (a signed receipt). The faction that sponsored the mission is charged the base penalty by where they
   // step off (HOSTAGE_BASE_PENALTY) and the time penalty accrued since the abandon, and the berths free.
-  // `result` is the contract's DisembarkResult; a refusal changes nothing.
+  // `result` is the contract's DisembarkResult; a refusal changes nothing (an expired mission is closed whatever the answer).
   const disembarkFailure = (status, result, error, code) => fail(status, error, { result, ...(code && { code }) });
   fastify.post('/missions/disembark', { schema: disembarkSchema, config: { docked: 'gated' }, preHandler: fastify.requireClaimKey }, async (request, reply) => {
     const playerId = request.user.sub;
@@ -722,6 +731,9 @@ export default async function missionsRoutes(fastify) {
     // A station that has locked the pilot out takes no hostages off them, and the guild shipyard none until its berth is paid.
     const gated = await dockedGateRefusal(request, prisma, dockedReceipt, { nowMs });
     if (gated) return reply.code(gated[0]).send(gated[1]);
+
+    // An expired passage's party is a hostage party once it is closed.
+    await closeExpiredMissions(prisma, playerId);
 
     const outcome = await prisma.$transaction(async (tx) => {
       const ship = await lockActiveShip(tx, request.user);
@@ -798,7 +810,7 @@ export default async function missionsRoutes(fastify) {
   // of the mission's settled bribe claims comes out of what the mission leaves the pilot (collectBribeShortfall).
   //
   // Returns `{ credits, payout, reputationChange, standings, factions, ship, passengersAboard, captain, clandestineBonusCredits }` (`payout` the crew's split of the reward, see deductCrewRevenueShare; plus the stored `lots` for a gather claim), null
-  // if the mission was already settled, `{ refusal }` (a cargo 409; nothing changed) if a gather
+  // if the mission was already settled, EXPIRED if it was closed as expired meanwhile, `{ refusal }` (a cargo 409; nothing changed) if a gather
   // claim's cargo record cannot be credited, or OVERFLOW (mission left active, nothing changed) if
   // the payout would overflow credits.
   async function settle(request, active, claim, deferred = false) {
@@ -818,7 +830,8 @@ export default async function missionsRoutes(fastify) {
         if (isGather(active.offer)) {
           const done = await tx.completedMission.findUnique({ where: { playerId_missionId: { playerId, missionId } } });
           const held = await tx.playerMission.findFirst({ where: { playerId, missionId } });
-          if (done || !held) return null;
+          if (done) return null;
+          if (!held) return await closedAsExpired(tx, playerId, missionId) ? EXPIRED : null;
           const write = await applyCargoWrite(tx, playerId, {
             leaseId: claim.leaseId,
             sessionId: claim.sessionId,
@@ -829,7 +842,7 @@ export default async function missionsRoutes(fastify) {
           ({ lots } = write.lease);
         }
         const { count } = await tx.playerMission.deleteMany({ where: { playerId, missionId } });
-        if (count !== 1) return null;
+        if (count !== 1) return await closedAsExpired(tx, playerId, missionId) ? EXPIRED : null;
         const factionId = missionFaction(active.offer);
         const covert = isCovert(active.offer);
         // A clean covert mission pays the active Smuggler's rate on its clandestine bonus: the credits
@@ -959,6 +972,7 @@ export default async function missionsRoutes(fastify) {
     // 2. The pilot must hold this mission, accepted at the time the RTSE saw.
     const active = (await loadActive(request)).missions.find((mission) => mission.mission_id === claim.missionId);
     if (!active) {
+      if (await closedAsExpired(prisma, request.user.sub, claim.missionId)) return reply.code(400).send(EXPIRED_REFUSAL);
       return reply.code(404).send({ error: 'No matching active mission.' });
     }
     if (claim.acceptedAtMs !== active.accepted_at_ms
@@ -1022,6 +1036,7 @@ export default async function missionsRoutes(fastify) {
     const settled = await settle(request, active, claim, request.body.deferCrewPay);
     if (settled === OVERFLOW) return conflict(reply, 'Payout would overflow the credit balance.');
     if (settled === null) return conflict(reply, 'Mission has already been completed.');
+    if (settled === EXPIRED) return reply.code(400).send(EXPIRED_REFUSAL);
     if (settled.refusal) return reply.code(409).send(settled.refusal);
     return {
       success: true,
