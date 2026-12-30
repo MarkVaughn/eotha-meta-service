@@ -1,7 +1,7 @@
 import { MORALE_BANDS } from '../config/crew-morale.js';
 import {
   BERTH_UNPAID_CODE, STATION_LOCKOUT_CODE, array, berthUnpaidProps, boolean, dictionary, enumOf, errorBody, integer, nullable, number,
-  object, stationLockoutProps, string
+  object, shoreContactsProperties, stationLockoutProps, string
 } from './shared.js';
 
 // What the answers of several route groups share (see src/schemas/shared.js for the rules), and the refusal helpers of
@@ -104,6 +104,7 @@ export const CrewEffect = {
     morale: integer,
     moraleBand: enumOf(Object.values(MORALE_BANDS)),
     moraleLoss: integer,
+    ...shoreContactsProperties,
     utilized: { type: 'boolean', description: 'Whether the settlement used the member\'s class.' },
     unutilizedStreak: integer,
     seniorityXpGained: integer,

@@ -76,7 +76,7 @@ describe('captain skills', () => {
   test('every skill with terms is a trait, and combines with a quirk on the same term by multiplying', () => {
     for (const id of Object.keys(SKILL_TERMS)) assert.ok(Object.hasOwn(TRAITS, id), id);
     assert.equal(quirkMult(['S4_DEEP_SURVEYOR', 'PQ_CHART_KEEPER'], 'chartPayoutMult'), 1.25 * 1.15);
-    assert.equal(quirkMult(['S5_PROSPECTOR_EYE', 'PQ_SHREWD_FACTOR'], 'oreSaleMult'), 1.1 * 1.06);
+    assert.equal(quirkMult(['S5_PROSPECTOR_EYE', 'PQ_SHREWD_FACTOR'], 'oreSaleMult'), 1.15 * 1.06);
     assert.equal(quirkSum(['S6_ASTROGATOR_PRIME'], 'sharedMissionSlots'), 1);
     assert.equal(quirkSum([], 'sharedMissionSlots'), 0);
   });
@@ -120,15 +120,22 @@ describe('captain skills', () => {
     }
   });
 
-  test('S4 Deep Surveyor pays research missions 25% more, and no other mission', async () => {
+  test('S4 Deep Surveyor pays research and charting missions 25% more, and no other mission', async () => {
     const skill = ['S4_DEEP_SURVEYOR'];
     assert.deepEqual(await payouts(skill, research), [2500, 3125]);
+    assert.deepEqual(await payouts(skill, (pilot) => research(pilot, { type: 'MISSION_TYPE_CHARTING' })), [2500, 3125]);
     assert.deepEqual(await payouts(skill, (pilot) => signedOffer(pilot)), [2500, 2500]);
   });
 
-  test('S5 Prospector\'s Eye pays gather missions 15% more, and no other mission', async () => {
+  test('H4 Modular Cabins pays passenger missions 10% more, and no other mission', async () => {
+    const skill = ['H4_MODULAR_CABINS'];
+    assert.deepEqual(await payouts(skill, (pilot) => signedOffer(pilot)), [2500, 2750]);
+    assert.deepEqual(await payouts(skill, research), [2500, 2500]);
+  });
+
+  test('S5 Prospector\'s Eye pays gather missions 20% more, and no other mission', async () => {
     const skill = ['S5_PROSPECTOR_EYE'];
-    assert.deepEqual(await payouts(skill, gather), [2500, 2875]);
+    assert.deepEqual(await payouts(skill, gather), [2500, 3000]);
     assert.deepEqual(await payouts(skill, research), [2500, 2500]);
   });
 
@@ -146,12 +153,12 @@ describe('captain skills', () => {
     assert.equal(body.credits, 4688);
   });
 
-  test('C4 Faction Envoy raises an overt gain by 25%, on top of Good Neighbor', async () => {
+  test('C4 Faction Envoy raises an overt gain by 50%, on top of Good Neighbor', async () => {
     const overt = (pilot) => signedOffer(pilot, { faction_id: 'alpha', reputation_change: 20 });
     for (const [skills, quirkId, gain] of [
       [[], null, 20],
-      [['C4_FACTION_ENVOY'], null, 25],
-      [['C4_FACTION_ENVOY'], 'PQ_GOOD_NEIGHBOR', 29] // 20 x 1.25 x 1.15 = 28.75
+      [['C4_FACTION_ENVOY'], null, 30],
+      [['C4_FACTION_ENVOY'], 'PQ_GOOD_NEIGHBOR', 35] // 20 x 1.5 x 1.15 = 34.5
     ]) {
       const pilot = await pilotWith(skills, quirkId);
       const body = await fly(pilot, overt(pilot));
@@ -160,12 +167,12 @@ describe('captain skills', () => {
     }
   });
 
-  test('C4 Faction Envoy cuts the rival\'s loss by 20% and does not raise a covert gain', async () => {
-    for (const [skills, rival] of [[[], -20], [['C4_FACTION_ENVOY'], -16]]) {
+  test('C4 Faction Envoy raises a covert gain too and leaves the rival\'s loss', async () => {
+    for (const [skills, gain] of [[[], 20], [['C4_FACTION_ENVOY'], 30]]) {
       const pilot = await pilotWith(skills);
       const body = await fly(pilot, covert(pilot), { wasDetected: true, opposedReputationChange: -20 });
-      assert.equal(body.reputation_change, 20);
-      assert.deepEqual([body.standings.alpha, body.standings.beta], [20, rival]);
+      assert.equal(body.reputation_change, gain);
+      assert.deepEqual([body.standings.alpha, body.standings.beta], [gain, -20]);
     }
   });
 

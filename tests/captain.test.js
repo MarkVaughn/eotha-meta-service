@@ -32,7 +32,7 @@ import {
 
 const HELMSMAN = ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT', 'H3_BULKHEAD_PACKING', 'H4_MODULAR_CABINS', 'H5_DEAD_RECKONING', 'H6_FLEET_CAPTAIN'];
 const ASTROGATION = ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S3_RESONANCE_EAR', 'S4_DEEP_SURVEYOR', 'S5_PROSPECTOR_EYE', 'S6_ASTROGATOR_PRIME'];
-const COMMAND = ['C1_HARD_BARGAINER', 'C2_SHORE_CONTACTS', 'C3_COLD_RUNNING', 'C4_FACTION_ENVOY', 'C5_SMUGGLER_HOLD', 'C6_SHADOW_BROKER'];
+const COMMAND = ['C1_HARD_BARGAINER', 'C2_SHORE_CONTACTS', 'C7_BATTLE_STATIONS', 'C4_FACTION_ENVOY', 'C5_SMUGGLER_HOLD', 'C6_SHADOW_BROKER'];
 
 describe('captain config', () => {
   test('pins the tunable constants', () => {
@@ -113,7 +113,7 @@ describe('captain config', () => {
   test('Tier II needs 2 points in its branch and a capstone 4; other branches do not count', () => {
     const at = (level, traitIds) => ({ level, traitIds });
     assert.equal(traitUnlockRefusal('H1_TRIM_THRUSTERS', at(2, [])), null);
-    assert.deepEqual(traitUnlockRefusal('H4_MODULAR_CABINS', at(10, ['H1_TRIM_THRUSTERS', 'S1_LONG_BASELINE', 'C3_COLD_RUNNING'])), {
+    assert.deepEqual(traitUnlockRefusal('H4_MODULAR_CABINS', at(10, ['H1_TRIM_THRUSTERS', 'S1_LONG_BASELINE', 'C7_BATTLE_STATIONS'])), {
       code: 'prerequisite_not_met', requiredPointsInBranch: 2, currentPoints: 1
     });
     assert.equal(traitUnlockRefusal('H4_MODULAR_CABINS', at(4, ['H1_TRIM_THRUSTERS', 'H2_HARBOR_PILOT'])), null);
@@ -135,10 +135,10 @@ describe('captain config', () => {
     assert.equal(all.max_speed_mps, 21.6); // 20 x 1.08
     assert.equal(all.docking_time_mult, 0.8);
     assert.equal(all.cargo_capacity_m3, 23); // 20 x 1.15
-    assert.equal(all.passenger_capacity, 5); // 3 + 2
+    assert.equal(all.passenger_capacity, 6); // 3 + 2 + 1
     assert.equal(all.passengers_aboard, 3); // clamped to the raised capacity
-    assert.equal(all.radar_range_m, 600);
-    assert.equal(all.identification_range_m, 180);
+    assert.equal(all.radar_range_m, 700);
+    assert.equal(all.identification_range_m, 210);
     assert.equal(all.sensor_range_m, 18); // 15 x 1.2
     assert.equal(all.sensor_cooldown_mult, 0.85);
     assert.equal(all.tuning_tolerance_hz, 125);
@@ -148,15 +148,15 @@ describe('captain config', () => {
     for (const attr of ['max_hull_hp', 'max_shield_hp', 'weapon_dps', 'energy_capacity', 'comms_range_m', 'hull_tier']) {
       assert.equal(all[attr], base[attr], attr);
     }
-    const top = computeShipAttributes(defaultComponents().map((c) => ({ ...c, tier: 5 })), 0, ['H1_TRIM_THRUSTERS', 'C3_COLD_RUNNING']);
+    const top = computeShipAttributes(defaultComponents().map((c) => ({ ...c, tier: 5 })), 0, ['H1_TRIM_THRUSTERS', 'C5_SMUGGLER_HOLD']);
     assert.equal(top.max_speed_mps, 343); // Mach 1 stays the ceiling
     assert.equal(top.stealth_rating, 0.95);
     assert.deepEqual(computeShipAttributes(defaultComponents(), 0, ['BOGUS']), base);
   });
 
-  test('the Fleet Quartermaster capstone adds a hull budget point', () => {
-    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN']), 8);
-    assert.equal(hullBudget(5, ['H6_FLEET_CAPTAIN']), 38);
+  test('the Fleet Quartermaster capstone adds two hull budget points', () => {
+    assert.equal(hullBudget(1, ['H6_FLEET_CAPTAIN']), 9);
+    assert.equal(hullBudget(5, ['H6_FLEET_CAPTAIN']), 39);
     assert.equal(hullBudget(1, ['H1_TRIM_THRUSTERS']), 7);
   });
 });
@@ -308,7 +308,7 @@ describe('captain over HTTP', () => {
   });
 
   test('points in other branches never satisfy a prerequisite, and a capstone needs 4', async () => {
-    const pilot = await captainWith(LEVEL_XP[9], ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S3_RESONANCE_EAR', 'C3_COLD_RUNNING']);
+    const pilot = await captainWith(LEVEL_XP[9], ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'S3_RESONANCE_EAR', 'C7_BATTLE_STATIONS']);
     let res = await unlockDocked(pilot, 'H4_MODULAR_CABINS');
     assert.deepEqual([res.statusCode, json(res).requiredPointsInBranch, json(res).currentPoints], [400, 2, 0]);
     res = await unlockDocked(pilot, 'S6_ASTROGATOR_PRIME');
@@ -317,7 +317,7 @@ describe('captain over HTTP', () => {
     assert.equal((await unlockDocked(pilot, 'S6_ASTROGATOR_PRIME')).statusCode, 200);
   });
 
-  test('the Fleet Quartermaster capstone lets the hull budget take one more point', async () => {
+  test('the Fleet Quartermaster capstone lets the hull budget take more points', async () => {
     const pilot = await captainWith(LEVEL_XP[5], HELMSMAN.slice(0, 4));
     await setCredits(pilot, 10_000);
     const radar = () => call(pilot, 'POST', '/ship/upgrade', { componentType: 'RADAR', targetTier: 2, dockedReceipt: dockedReceipt(pilot) });
@@ -390,9 +390,19 @@ describe('captain over HTTP', () => {
     assert.deepEqual([res.statusCode, json(res).error], [409, 'no_trait_points']);
   });
 
+  test('a captain holding a retired trait has its point back and keeps the traits above it', async () => {
+    const pilot = await captainWith(LEVEL_XP[2], ['C3_COLD_RUNNING', 'C4_FACTION_ENVOY']);
+    const captain = await getCaptain(pilot);
+    assert.deepEqual(captain.unlockedTraits, ['C4_FACTION_ENVOY']);
+    assert.equal(captain.traitPointsAvailable, 1);
+    const res = await unlockDocked(pilot, 'C7_BATTLE_STATIONS');
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual((await captainRow(pilot)).unlockedTraits, ['C4_FACTION_ENVOY', 'C7_BATTLE_STATIONS']);
+  });
+
   test('concurrent unlocks spend the one point once', async () => {
     const pilot = await captainWith(200);
-    const results = await Promise.all(['H1_TRIM_THRUSTERS', 'S1_LONG_BASELINE', 'C3_COLD_RUNNING', 'H1_TRIM_THRUSTERS']
+    const results = await Promise.all(['H1_TRIM_THRUSTERS', 'S1_LONG_BASELINE', 'C7_BATTLE_STATIONS', 'H1_TRIM_THRUSTERS']
       .map((traitId) => unlockDocked(pilot, traitId)));
     assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409, 409, 409]);
     assert.equal((await captainRow(pilot)).unlockedTraits.length, 1);

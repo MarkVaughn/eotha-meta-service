@@ -3,7 +3,7 @@ import { ENGINEER_JURY_RIG_TYPES, RANKS } from '../config/crew.js';
 import { CREW_GENDERS } from '../config/crew-names.js';
 import {
   BERTH_UNPAID_CODE, DOCKED_RECEIPT_CODES, STATION_LOCKOUT_CODE, array, berthUnpaidProps, boolean, claimKeyUnavailable,
-  dictionary, enumOf, errorBody, integer, nullable, number, object, standardErrors, stationLockoutProps, string
+  dictionary, enumOf, errorBody, integer, nullable, number, object, shoreContactsProperties, standardErrors, stationLockoutProps, string
 } from './shared.js';
 import { leaveFields } from './crew.js';
 
@@ -239,6 +239,7 @@ export const traitResponses = {
 const restEffect = object({
   crewId: string,
   moraleBefore: integer,
+  ...shoreContactsProperties,
   fatigueIntervals: { type: 'number', description: 'Fatigue the leg since the last leave cost this member, in five-point morale losses.' },
   stipendCredits: { type: 'integer', description: 'Only when a flight stipend came due for the member.' },
   stipendPaid: { type: 'boolean', description: 'Only with stipendCredits: whether it was paid.' },

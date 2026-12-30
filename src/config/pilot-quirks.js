@@ -45,13 +45,18 @@ export const PILOT_QUIRKS = Object.freeze({
 // reputation and mission slots. They are read as a quirk's `terms` are, so a skill and a quirk on the same term
 // combine as two quirks would: multipliers multiply (the order makes no difference), shares add.
 export const SKILL_TERMS = Object.freeze({
-  S4_DEEP_SURVEYOR: Object.freeze({ researchPayoutMult: 1.25, chartPayoutMult: 1.25 }),
-  S5_PROSPECTOR_EYE: Object.freeze({ gatherPayoutMult: 1.15, oreSaleMult: 1.1 }),
+  H4_MODULAR_CABINS: Object.freeze({ passagePayoutMult: 1.1 }),
+  // `chartPayoutMult` is a chart sale's, `chartingPayoutMult` a charting mission's (Chart-Keeper raises only the sale).
+  S4_DEEP_SURVEYOR: Object.freeze({ researchPayoutMult: 1.25, chartingPayoutMult: 1.25, chartPayoutMult: 1.25 }),
+  S5_PROSPECTOR_EYE: Object.freeze({ gatherPayoutMult: 1.2, oreSaleMult: 1.15 }),
   // `sharedMissionSlots` are extra missions of either shared type, not of each (missionLimits).
   S6_ASTROGATOR_PRIME: Object.freeze({ sharedMissionSlots: 1, cooldownMult: 0.65 }),
-  C4_FACTION_ENVOY: Object.freeze({ repGainMult: 1.25, rivalLossMult: 0.8 }),
+  // `rivalPatrolStanding` is the standing a won fight against a faction's patrol earns with its rival.
+  C4_FACTION_ENVOY: Object.freeze({ repGainMult: 1.5, rivalPatrolStanding: 15 }),
   // `lowSecMasterHires` above 0 waives a Master's standing requirement at a low or null security dock.
-  C6_SHADOW_BROKER: Object.freeze({ covertPayoutMult: 1.2, lowSecMasterHires: 1 })
+  C6_SHADOW_BROKER: Object.freeze({ covertPayoutMult: 1.2, lowSecMasterHires: 1 }),
+  // A bridge order's energy cost, and how far below Nominal morale a member can still give one.
+  C7_BATTLE_STATIONS: Object.freeze({ orderEnergyMult: 0.85, orderMoraleReduction: 10 })
 });
 
 const termsOf = (id) => PILOT_QUIRKS[id]?.terms ?? SKILL_TERMS[id];

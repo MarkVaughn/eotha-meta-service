@@ -42,6 +42,23 @@ const captain = (innateClass, quirkId = Q.GOOD_NATURED, innateRank = 'MASTER') =
   innateEffectId({ innateClass, innateRank, quirkId, juryRigComponentTypes: [] });
 
 describe('crew orders', () => {
+  test('Battle Stations makes crew orders cheaper and lets a member give one from 40 morale', () => {
+    const traits = ['C7_BATTLE_STATIONS'];
+    const gunner = (overrides) => member('GUNNER', { morale: 40, ...overrides });
+    assert.deepEqual(ordersOf([gunner()]), []);
+    const [order] = ordersOf([gunner()], { traits });
+    assert.deepEqual([order.energy_cost, order.strength_milli], [26, 600]); // 30 x 0.85 = 25.5
+    assert.deepEqual(ordersOf([gunner({ morale: 39 })], { traits }), []);
+    // An EAGER member has no strength at all while Disgruntled.
+    assert.deepEqual(ordersOf([gunner({ quirkId: Q.EAGER })], { traits }), []);
+    // The other bonuses still take Nominal morale.
+    const doctor = [member('DOCTOR', { morale: 40 })];
+    assert.deepEqual(aggregatesOf(doctor, { traits }), aggregatesOf(doctor));
+    // The ship's own decoy flare is no crew order.
+    const [flare] = ordersOf([], { traits, tiers: { STEALTH: 3 } });
+    assert.deepEqual(flare, ordersOf([], { tiers: { STEALTH: 3 } })[0]);
+  });
+
   test('every live class maps to its order', () => {
     assert.equal(CREW_CLASS_IDS.length, 11);
     const expected = {

@@ -221,6 +221,10 @@
           "moraleLoss": {
             "type": "integer"
           },
+          "moraleLossWithoutShoreContacts": {
+            "type": "integer",
+            "description": "The morale the member would have lost without the captain upgrade Shore Contacts. Present only when it lost morale here and Shore Contacts made the loss smaller."
+          },
           "utilized": {
             "type": "boolean",
             "description": "Whether the settlement used the member's class."
@@ -1043,6 +1047,10 @@
                 "moraleBefore": {
                   "type": "integer"
                 },
+                "moraleLossWithoutShoreContacts": {
+                  "type": "integer",
+                  "description": "The morale the member would have lost without the captain upgrade Shore Contacts. Present only when it lost morale here and Shore Contacts made the loss smaller."
+                },
                 "fatigueIntervals": {
                   "type": "integer",
                   "description": "The fatigue intervals of 5 morale this leg cost."
@@ -1134,6 +1142,10 @@
           },
           "moraleLoss": {
             "type": "integer"
+          },
+          "moraleLossWithoutShoreContacts": {
+            "type": "integer",
+            "description": "The morale the member would have lost without the captain upgrade Shore Contacts. Present only when it lost morale here and Shore Contacts made the loss smaller."
           }
         },
         "required": [
@@ -1908,7 +1920,26 @@
             "items": {
               "type": "string"
             },
-            "description": "The ids of the traits the captain had unlocked."
+            "description": "The ids of the traits the captain had unlocked, those since retired among them."
+          },
+          "retiredTraits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "description": "The ids in unlockedTraits that are no longer offered, with their names. Present only when there are any."
           },
           "capstoneTraitId": {
             "type": [
@@ -7051,6 +7082,10 @@
                                 "expected_morale_change": {
                                   "type": "integer",
                                   "description": "The sum of the reasons, before the 0 to 100 limit."
+                                },
+                                "moraleLossWithoutShoreContacts": {
+                                  "type": "integer",
+                                  "description": "The morale the member would have lost without the captain upgrade Shore Contacts. Present only when it lost morale here and Shore Contacts made the loss smaller."
                                 },
                                 "reasons": {
                                   "type": "array",
@@ -15694,7 +15729,7 @@
                       "S6_ASTROGATOR_PRIME",
                       "C1_HARD_BARGAINER",
                       "C2_SHORE_CONTACTS",
-                      "C3_COLD_RUNNING",
+                      "C7_BATTLE_STATIONS",
                       "C4_FACTION_ENVOY",
                       "C5_SMUGGLER_HOLD",
                       "C6_SHADOW_BROKER"
@@ -16443,6 +16478,10 @@
                               },
                               "moraleBefore": {
                                 "type": "integer"
+                              },
+                              "moraleLossWithoutShoreContacts": {
+                                "type": "integer",
+                                "description": "The morale the member would have lost without the captain upgrade Shore Contacts. Present only when it lost morale here and Shore Contacts made the loss smaller."
                               },
                               "fatigueIntervals": {
                                 "type": "number",
@@ -27760,6 +27799,10 @@
                           "morale_before": {
                             "type": "integer"
                           },
+                          "moraleLossWithoutShoreContacts": {
+                            "type": "integer",
+                            "description": "The morale the member would have lost without the captain upgrade Shore Contacts. Present only when it lost morale here and Shore Contacts made the loss smaller."
+                          },
                           "morale": {
                             "type": "integer"
                           },
@@ -28243,6 +28286,25 @@
                       },
                       "additionalProperties": true,
                       "description": "The standing earned under a faction's colors, or null."
+                    },
+                    "rivalPatrol": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "factionId": {
+                          "type": "string"
+                        },
+                        "delta": {
+                          "type": "integer"
+                        },
+                        "standing": {
+                          "type": "integer"
+                        }
+                      },
+                      "additionalProperties": true,
+                      "description": "The standing Faction Envoy earned for beating a patrol of that faction's rival, or null."
                     },
                     "crime": {
                       "type": [

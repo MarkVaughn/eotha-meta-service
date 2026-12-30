@@ -26,6 +26,7 @@ export const LEDGER_REASONS = Object.freeze({
   EXPEDITION_SETTLED: 'EXPEDITION_SETTLED',
   COMBAT_SETTLED: 'COMBAT_SETTLED',
   COMBAT_PRIVATEERING: 'COMBAT_PRIVATEERING',
+  COMBAT_RIVAL_PATROL: 'COMBAT_RIVAL_PATROL',
   PATROL_PENALTY: 'PATROL_PENALTY',
   NPC_RESCUE: 'NPC_RESCUE',
   DEV_SEED: 'DEV_SEED',
@@ -67,10 +68,6 @@ export const withQuirkReputationBonus = (delta, traits) => (delta > 0 ? quirkCre
 // Diplomat's reduction takes a share off (never past none).
 export const withCrewRivalHarmCut = (delta, crew) =>
   delta < 0 ? Math.round(delta * (1 - Math.min(1, crewPerk(crew, CREW_PERK.RIVAL_HARM_REDUCTION)))) : delta;
-
-// The harm `delta` (negative) done to a mission's rival faction as the captain skill among `traits` softens it, on top
-// of the crew's cut (withCrewRivalHarmCut). A gain is never touched.
-export const withSkillRivalHarmCut = (delta, traits) => (delta < 0 ? quirkCredits(delta, traits, 'rivalLossMult') : delta);
 
 // A gain `delta` as the captain skills among `traits` alone raise it, for a settlement no pilot quirk acts on.
 export const withSkillReputationBonus = (delta, traits) =>

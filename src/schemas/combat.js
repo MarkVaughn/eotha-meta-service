@@ -36,6 +36,7 @@ const summary = object({
   captainLevel: integer,
   reputation: standingMove('The standing the claim moved, or null.'),
   privateering: standingMove('The standing earned under a faction\'s colors, or null.'),
+  rivalPatrol: standingMove('The standing Faction Envoy earned for beating a patrol of that faction\'s rival, or null.'),
   crime: nullable(object({
     factionId: nullable(string),
     guildId: nullable(string),

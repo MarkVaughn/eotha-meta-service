@@ -40,6 +40,8 @@ import {
   crewOpinion,
   moraleAfterGain,
   moraleAfterLoss,
+  shoreContactsNote,
+  withoutShoreContacts,
   moraleAfterChange,
   moraleBand,
   partisanMoraleDelta,
@@ -346,8 +348,10 @@ export async function recordCovertAcceptance(tx, shipId, traits, covert) {
     const cost = covertAcceptLoss(member, covert, traits);
     if (!cost || member.morale <= 0) continue;
     const morale = Math.max(0, member.morale - cost);
+    const bare = Math.max(0, member.morale - covertAcceptLoss(member, covert, withoutShoreContacts(traits)));
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
+      ...shoreContactsNote(member.morale, morale, bare),
       crewId: member.id,
       crewClass: member.crewClass,
       moraleBefore: member.morale,
@@ -373,12 +377,13 @@ export function missionCrewOpinions(ship, offer) {
   const settlement = missionSettlement(offer);
   // The standing such a completion moves is the sponsor's alone; the crew's partisan morale reads only its sign.
   const factionDeltas = [{ factionId: settlement.sponsorFactionId, delta: settlement.reputationChange }];
-  return aboard.filter((member) => member.morale > 0).map((member) => {
+  // The reasons that would apply to `member` under `traits`, and their sum.
+  const forecast = (member, traits) => {
     const reasons = [];
-    const covertLoss = covertAcceptLoss(member, settlement.covert, ship.traits);
+    const covertLoss = covertAcceptLoss(member, settlement.covert, traits);
     if (covertLoss) reasons.push({ reason: MORALE_REASONS.COVERT_WORK, change: -covertLoss });
-    reasons.push(...utilizationChanges(member, settlement, ctx, { deferred: false, traits: ship.traits }).changes);
-    const partisan = changeAmount(member, partisanMoraleDelta(member, factionDeltas, { cleanCovert: settlement.covert }), ship.traits);
+    reasons.push(...utilizationChanges(member, settlement, ctx, { deferred: false, traits }).changes);
+    const partisan = changeAmount(member, partisanMoraleDelta(member, factionDeltas, { cleanCovert: settlement.covert }), traits);
     if (partisan) reasons.push({ reason: MORALE_REASONS.FACTION_STANDING, change: partisan });
     let morale = member.morale;
     const applied = reasons.filter(({ change }) => {
@@ -386,11 +391,16 @@ export function missionCrewOpinions(ship, offer) {
       morale += change;
       return true;
     });
+    return { applied, sum: applied.reduce((sum, { change }) => sum + change, 0) };
+  };
+  return aboard.filter((member) => member.morale > 0).map((member) => {
+    const { applied, sum } = forecast(member, ship.traits);
     return {
       crew_id: member.id,
       crew_class: member.crewClass,
       opinion: crewOpinion(applied),
-      expected_morale_change: applied.reduce((sum, { change }) => sum + change, 0),
+      expected_morale_change: sum,
+      ...shoreContactsNote(0, sum, forecast(member, withoutShoreContacts(ship.traits)).sum),
       reasons: applied.map(({ reason, change }) => ({ code: reason, morale_change: change }))
     };
   });
@@ -408,8 +418,10 @@ export async function recordCrewAbandonment(tx, shipId, traits, sponsorFactionId
     const penalty = abandonPenalty(member, sponsorFactionId);
     if (!penalty || member.morale <= 0 || member.detained) continue;
     const morale = moraleAfterLoss(member, penalty.moraleLoss, traits);
+    const bare = moraleAfterLoss(member, penalty.moraleLoss, withoutShoreContacts(traits));
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
+      ...shoreContactsNote(member.morale, morale, bare),
       crewId: member.id,
       crewClass: member.crewClass,
       moraleBefore: member.morale,
@@ -434,8 +446,10 @@ export async function recordCrewLeftMidMission(tx, shipId, traits, standbyMember
   for (const member of [...(await activeCrewOf(tx, shipId)), ...(standingBy ? [standingBy] : [])]) {
     if (member.morale <= 0 || member.detained) continue;
     const morale = moraleAfterLoss(member, CREW_LEFT_MID_MISSION_MORALE_PENALTY, traits);
+    const bare = moraleAfterLoss(member, CREW_LEFT_MID_MISSION_MORALE_PENALTY, withoutShoreContacts(traits));
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
+      ...shoreContactsNote(member.morale, morale, bare),
       crewId: member.id,
       crewClass: member.crewClass,
       moraleBefore: member.morale,
@@ -542,15 +556,21 @@ export async function recordCrewSettlement(tx, ship, payroll, { settlement, payo
   const isMissionSettlement = settlement.kind === SETTLEMENT.MISSION;
   const berth = isMissionSettlement ? berthTension(ship.crew) : null;
   const effects = [];
+  // Each member's morale as it would be without Shore Contacts.
+  const bareTraits = withoutShoreContacts(ship.traits);
+  const bareMorale = new Map();
+  const settle = (member, traits) => (saleDockedAtMs == null
+    ? settleUtilization(member, settlement, ctx, { deferred, traits })
+    : settleSaleJob(member, settlement, ctx, { deferred, traits, dockedAtMs: saleDockedAtMs }));
   for (const member of payroll) {
     let { morale, unutilizedStreak, seniorityXp, unpaidArrearsCredits } = member;
+    let bare = morale;
     const effect = { crewId: member.id, crewClass: member.crewClass, moraleBefore: morale };
     let sale = {};
     if (aboard.has(member.id)) {
-      const used = saleDockedAtMs == null
-        ? settleUtilization(member, settlement, ctx, { deferred, traits: ship.traits })
-        : settleSaleJob(member, settlement, ctx, { deferred, traits: ship.traits, dockedAtMs: saleDockedAtMs });
+      const used = settle(member, ship.traits);
       ({ morale, unutilizedStreak } = used);
+      bare = settle(member, bareTraits).morale;
       sale = used.sale ?? {};
       effect.utilized = used.utilized;
       effect.unutilizedStreak = unutilizedStreak;
@@ -565,29 +585,34 @@ export async function recordCrewSettlement(tx, ship, payroll, { settlement, payo
       if (partisan !== 0) {
         morale = moraleAfterChange({ ...member, morale }, partisan, ship.traits);
         effect.partisanMoraleDelta = partisan;
+        bare = moraleAfterChange({ ...member, morale: bare }, partisan, bareTraits);
       }
       if (berth.moraleHit > 0 && morale > 0) {
         morale = moraleAfterLoss({ ...member, morale }, berth.moraleHit, ship.traits);
         effect.berthFriction = { averageTension: Math.round(berth.averageTension * 10) / 10, moraleLoss: berth.moraleHit, mitigated: berth.chefOrDoctorAboard };
+        if (bare > 0) bare = moraleAfterLoss({ ...member, morale: bare }, berth.moraleHit, bareTraits);
       } else if (berth.moraleRecovery > 0 && morale > 0) {
         morale = moraleAfterGain({ ...member, morale }, berth.moraleRecovery);
         effect.berthCohesion = { averageTension: Math.round(berth.averageTension * 10) / 10, moraleGain: berth.moraleRecovery };
+        if (bare > 0) bare = moraleAfterGain({ ...member, morale: bare }, berth.moraleRecovery);
       }
     }
     const deferredCredits = deferred ? owed.get(member.id) ?? 0 : 0;
     if (deferred) {
       morale = moraleAfterLoss({ ...member, morale }, MORALE_DECAY_DEFERRED_PAY, ship.traits);
+      bare = moraleAfterLoss({ ...member, morale: bare }, MORALE_DECAY_DEFERRED_PAY, bareTraits);
       unpaidArrearsCredits = Math.min(MAX_ARREARS_CREDITS, unpaidArrearsCredits + deferredCredits);
       effect.deferredCredits = deferredCredits;
       effect.unpaidArrearsCredits = unpaidArrearsCredits;
     }
     const moved = morale !== member.morale || unutilizedStreak !== member.unutilizedStreak || seniorityXp !== member.seniorityXp
       || unpaidArrearsCredits !== member.unpaidArrearsCredits;
+    bareMorale.set(member.id, bare);
     // What the docking's sales have counted is stored even when this sale moved nothing.
     if (!moved && Object.entries(sale).every(([column, value]) => member[column] === value)) continue;
     await tx.crewMember.update({ where: { id: member.id }, data: { morale, unutilizedStreak, seniorityXp, unpaidArrearsCredits, ...sale } });
     if (!moved) continue;
-    effects.push({ ...effect, morale, moraleBand: moraleBand(morale, member.quirkId) });
+    effects.push({ ...effect, ...shoreContactsNote(member.morale, morale, bare), morale, moraleBand: moraleBand(morale, member.quirkId) });
   }
-  return { crew: await activeCrewOf(tx, ship.id), effects };
+  return { crew: await activeCrewOf(tx, ship.id), effects, bare: bareMorale };
 }

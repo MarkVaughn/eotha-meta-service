@@ -1,7 +1,7 @@
 import { MORALE_BANDS } from '../config/crew-morale.js';
 import { VALIDATION_CODE, crewPayouts, lots, refused, standings, tokenProperty } from './common.js';
 import {
-  array, boolean, claimKeyUnavailable, enumOf, integer, nullable, object, standardErrors, string
+  array, boolean, claimKeyUnavailable, enumOf, integer, nullable, object, shoreContactsProperties, standardErrors, string
 } from './shared.js';
 
 // Answer schemas of the expedition routes (src/routes/game/expeditions.js; see src/schemas/shared.js for the rules).
@@ -51,6 +51,7 @@ const awayMember = object({
   crew_id: string,
   crew_class: string,
   morale_before: integer,
+  ...shoreContactsProperties,
   morale: integer,
   morale_band: enumOf(Object.values(MORALE_BANDS)),
   seniority_xp_earned: integer,

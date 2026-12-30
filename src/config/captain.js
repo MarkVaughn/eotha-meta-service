@@ -128,33 +128,40 @@ export const TRAITS = Object.freeze(Object.fromEntries([
     { ship: { docking_time_mult: { mult: 0.8 } } }),
   trait('H3_BULKHEAD_PACKING', 'Bulkhead Packing', 'HELMSMAN', 1, '+15% cargo capacity',
     { ship: { cargo_capacity_m3: { mult: 1.15 } } }),
-  trait('H4_MODULAR_CABINS', 'Modular Cabins', 'HELMSMAN', 2, '+2 passenger berths',
+  trait('H4_MODULAR_CABINS', 'Modular Cabins', 'HELMSMAN', 2, '+2 passenger berths and +10% pay on passenger missions',
     { ship: { passenger_capacity: { add: 2 } } }),
   trait('H5_DEAD_RECKONING', 'Dead Reckoning', 'HELMSMAN', 2, '+15% mission time limits; speed bonus threshold 55%',
     { ship: { mission_time_mult: { add: 1.15 }, speed_bonus_threshold: { add: 0.55 } } }),
-  trait('H6_FLEET_CAPTAIN', 'Fleet Quartermaster', 'HELMSMAN', 3, '+1 hull subsystem budget point and +1 active crew slot',
-    { hullBudgetBonus: 1, crew: { crewSlots: 1 } }),
-  trait('S1_LONG_BASELINE', 'Long-Baseline Array', 'ASTROGATION', 1, '+20% radar and identification range',
-    { ship: { radar_range_m: { mult: 1.2 }, identification_range_m: { mult: 1.2 } } }),
+  trait('H6_FLEET_CAPTAIN', 'Fleet Quartermaster', 'HELMSMAN', 3,
+    '+2 hull subsystem budget points, +1 active crew slot and +1 passenger berth',
+    { ship: { passenger_capacity: { add: 1 } }, hullBudgetBonus: 2, crew: { crewSlots: 1 } }),
+  trait('S1_LONG_BASELINE', 'Long-Baseline Array', 'ASTROGATION', 1, '+40% radar and identification range',
+    { ship: { radar_range_m: { mult: 1.4 }, identification_range_m: { mult: 1.4 } } }),
   trait('S2_PULSE_CYCLING', 'Pulse Cycling', 'ASTROGATION', 1, '-15% sensor cooldown and +20% sensor range',
     { ship: { sensor_cooldown_mult: { mult: 0.85 }, sensor_range_m: { mult: 1.2 } } }),
   trait('S3_RESONANCE_EAR', 'Resonance Ear', 'ASTROGATION', 1, '+25 Hz tuning tolerance and +10% extraction rate',
     { ship: { tuning_tolerance_hz: { add: 25 }, extraction_rate_mult: { mult: 1.1 } } }),
-  trait('S4_DEEP_SURVEYOR', 'Deep Surveyor', 'ASTROGATION', 2, '+25% research mission and chart sale payouts'),
-  trait('S5_PROSPECTOR_EYE', "Prospector's Eye", 'ASTROGATION', 2, '+15% gather mission and +10% station ore sale payouts'),
+  trait('S4_DEEP_SURVEYOR', 'Deep Surveyor', 'ASTROGATION', 2, '+25% research and charting mission pay and chart sales'),
+  trait('S5_PROSPECTOR_EYE', "Prospector's Eye", 'ASTROGATION', 2, '+20% gather mission pay and +15% station ore sales'),
   trait('S6_ASTROGATOR_PRIME', 'Astrogator Prime', 'ASTROGATION', 3, '+1 research or gather mission slot and -35% station cooldown after completing a mission'),
   trait('C1_HARD_BARGAINER', 'Hard Bargainer', 'COMMAND', 1, '-15% crew wage shares and -25% signing bonuses',
     { crew: { wageMult: 0.85, signingMult: 0.75 } }),
   trait('C2_SHORE_CONTACTS', 'Shore Contacts', 'COMMAND', 1, '+10 starting crew morale and -25% morale decay',
     { crew: { startMorale: 10, moraleDecayMult: 0.75 } }),
-  trait('C3_COLD_RUNNING', 'Cold Running', 'COMMAND', 1, '+0.15 stealth rating',
+  trait('C7_BATTLE_STATIONS', 'Battle Stations', 'COMMAND', 1,
+    'Crew orders cost 15% less energy and can be given from 40 morale instead of 50'),
+  trait('C4_FACTION_ENVOY', 'Faction Envoy', 'COMMAND', 2, '+50% standing from every mission that gives standing; +15 standing with a faction for winning a fight against its rival\'s patrol'),
+  trait('C5_SMUGGLER_HOLD', "Smuggler's Compartment", 'COMMAND', 2,
+    '-18% customs inspection chance; at least 30% fewer catches when inspected; sensor signature up to 13% smaller',
     { ship: { stealth_rating: { add: 0.15 } } }),
-  trait('C4_FACTION_ENVOY', 'Faction Envoy', 'COMMAND', 2, '+25% reputation gained from overt missions and -20% rival reputation losses'),
-  trait('C5_SMUGGLER_HOLD', "Smuggler's Compartment", 'COMMAND', 2, '-18% inspection detection; shields 10 m3 or 1 passenger'),
   trait('C6_SHADOW_BROKER', 'Shadow Broker', 'COMMAND', 3, '+20% covert payouts, frontier Master hires, no crew intel leaks')
 ].map((t) => [t.id, t])));
 
 export const TRAIT_IDS = Object.freeze(Object.keys(TRAITS));
+
+// The names of the traits no longer offered. A captain who holds one has its point back (knownTraits drops the id);
+// a retired captain's history still shows it (retiredCaptainView).
+export const RETIRED_TRAITS = Object.freeze({ C3_COLD_RUNNING: 'Cold Running' });
 
 // The Tier III capstone a captain holding `traitIds` has unlocked, or null. A captain's nine points
 // cannot pay for two capstones, so there is at most one.

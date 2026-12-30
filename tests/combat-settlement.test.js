@@ -3,7 +3,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, closeApp, internalRtseHeaders, json, newPilot, rtseKey, setCredits } from './helpers.js';
+import { addCrew, app, closeApp, giveSkills, internalRtseHeaders, json, newPilot, rtseKey, setCredits } from './helpers.js';
 import env from '../src/config/env.js';
 import { COMBAT_CITATION_MS, COMBAT_LOCKOUT_TIER, COMBAT_TRAUMA_DURATION_MS } from '../src/config/combat.js';
 import { SETTLEMENT, isUtilized } from '../src/config/crew-morale.js';
@@ -21,6 +21,7 @@ import {
   isContestedBorder,
   isLateDefeatSettlement,
   privateeringFaction,
+  rivalPatrolFaction,
   verifyCombatOutcomeClaim
 } from '../src/lib/combat-settlement.js';
 import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
@@ -1507,6 +1508,38 @@ describe('refusals', () => {
       assert.equal(await app.prisma.combatLedger.count({ where: { pilotId: pilot.id } }), 0);
     } finally {
       env.COMBAT_ENABLED = true;
+    }
+  });
+});
+
+describe('rival patrols (Faction Envoy)', () => {
+  test('a won fight against a sentinel of a faction with a rival, whoever started it', () => {
+    const won = { outcome: OUTCOME.VICTORY_CLEAR, primaryEnemyRole: ROLE.SENTINEL, primaryEnemyFaction: 'beta', playerInitiated: false };
+    assert.equal(rivalPatrolFaction(won), 'alpha');
+    assert.equal(rivalPatrolFaction({ ...won, primaryEnemyFaction: 'alpha', outcome: OUTCOME.VICTORY_ROUTED, playerInitiated: true }), 'beta');
+    for (const other of [
+      { primaryEnemyRole: ROLE.MERCHANT },
+      { primaryEnemyRole: ROLE.PIRATE },
+      { primaryEnemyFaction: 'gamma' },
+      { primaryEnemyFaction: 'independent' },
+      { outcome: OUTCOME.DISENGAGED },
+      { outcome: OUTCOME.DEFEAT_DISABLED }
+    ]) assert.equal(rivalPatrolFaction({ ...won, ...other }), null, JSON.stringify(other));
+  });
+
+  test('pays +15 with the rival once, on top of what the fight changes, and only to a Faction Envoy', async () => {
+    for (const [skills, delta] of [[[], null], [['C4_FACTION_ENVOY'], 15]]) {
+      const pilot = await newPilot('Envoy');
+      await giveSkills(pilot, skills);
+      const claim = combatClaim(pilot, {
+        primaryEnemyRole: ROLE.SENTINEL, primaryEnemyFaction: 'beta', factionRepDelta: -50, repTargetFaction: 'beta'
+      });
+      const body = await settled(pilot, claim);
+      assert.equal(body.reputation.delta, -50);
+      assert.deepEqual(body.rivalPatrol, delta && { factionId: 'alpha', delta, standing: delta });
+      await deliver(deliveryOf(claim));
+      const entries = await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: 'COMBAT_RIVAL_PATROL' } });
+      assert.equal(entries.length, delta ? 1 : 0);
     }
   });
 });

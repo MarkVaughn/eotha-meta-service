@@ -55,7 +55,7 @@ import { withColorsBonus } from '../../config/factions.js';
 import {
   LEDGER_REASONS, adjustMissionReputation, adjustReputation, factionsClaim, isMissionSponsor, missionFaction, standingsOf,
   withCrewReputationBonus, withCrewRivalHarmCut,
-  withQuirkReputationBonus, withSkillRivalHarmCut
+  withQuirkReputationBonus, withSkillReputationBonus
 } from '../../lib/reputation.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { settleCustomsSeizure } from '../../lib/penalty-settlement.js';
@@ -305,6 +305,7 @@ const PAYOUT_TERMS = Object.freeze({
   MISSION_TYPE_PASSAGE: 'passagePayoutMult',
   MISSION_TYPE_RESCUE_PASSAGE: 'passagePayoutMult',
   MISSION_TYPE_RESEARCH: 'researchPayoutMult',
+  MISSION_TYPE_CHARTING: 'chartingPayoutMult',
   MISSION_TYPE_GATHER: 'gatherPayoutMult',
   MISSION_TYPE_CONVOY_ESCORT: 'combatPayoutMult',
   MISSION_TYPE_BOUNTY: 'combatPayoutMult'
@@ -901,14 +902,15 @@ export default async function missionsRoutes(fastify) {
         // The Flying Colors bonus is for a clean run: a bribed one (design-factions 4.3) has no C_colors factor.
         const colored = bribe > 0 ? signedReputation : withColorsBonus(signedReputation, factionId, ship.factions.active_colors);
         const crewed = factionId ? withCrewReputationBonus(colored, ship.crew, factionId, { covert, traits: ship.traits }) : 0;
-        const reputationChange = covert ? crewed : withQuirkReputationBonus(crewed, ship.traits);
+        // A pilot quirk raises only an overt mission's gain, a captain skill every mission's.
+        const reputationChange = covert ? withSkillReputationBonus(crewed, ship.traits) : withQuirkReputationBonus(crewed, ship.traits);
         const reason = bribe > 0 ? LEDGER_REASONS.COMPLETE_BRIBED
           : covert
             ? (claim.wasDetected ? LEDGER_REASONS.COMPLETE_COVERT_DETECTED : LEDGER_REASONS.COMPLETE_COVERT_CLEAN)
             : LEDGER_REASONS.MISSION_COMPLETED;
         const harmsRival = covert && claim.wasDetected && bribe === 0;
         const rivalHarm = harmsRival
-          ? withSkillRivalHarmCut(withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew), ship.traits) : 0;
+          ? withCrewRivalHarmCut(claim.opposedReputationChange, ship.crew) : 0;
         await adjustMissionReputation(tx, playerId, factionId, reputationChange,
           harmsRival ? active.offer.opposed_faction_id : null,
           rivalHarm,

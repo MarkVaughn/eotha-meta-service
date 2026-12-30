@@ -59,6 +59,7 @@ import {
 import { FACTION_IDS, rivalFaction } from '../config/factions.js';
 import { defaultComponents } from '../config/components.js';
 import { advancedMechanicsActive, normalizeQuality } from '../config/outfitting.js';
+import { quirkCredits, quirkSum } from '../config/pilot-quirks.js';
 import { effectIdsFor } from './captain.js';
 import { activeCrewOf } from './crew.js';
 import { isTraumatized } from './infirmary.js';
@@ -74,14 +75,14 @@ const working = (member) => member.morale > 0 && !member.detained;
 
 /**
  * Whether `member` (an active crew row as activeCrewOf reads it) can give a bridge order at `nowMs`: working, not
- * incapacitated by a trauma, of a known class and rank, and at Nominal morale or better (with the Flying Colors
- * shift, see effectiveMorale). A Disgruntled or Mutinous member gives none.
+ * incapacitated by a trauma, of a known class and rank, and at `minMorale` or better (Nominal unless a captain skill
+ * lowers it for the orders, see combatOrders; with the Flying Colors shift, see effectiveMorale).
  */
-export const canGiveOrders = (member, nowMs) => working(member)
+export const canGiveOrders = (member, nowMs, minMorale = NOMINAL_MORALE_THRESHOLD) => working(member)
   && !isTraumatized(member, nowMs)
   && Boolean(CREW_CLASSES[member.crewClass])
   && rankIndex(member.rank) >= 0
-  && effectiveMorale(member) >= NOMINAL_MORALE_THRESHOLD;
+  && effectiveMorale(member) >= minMorale;
 
 /**
  * The aggregates' `morale_mult` of a member who can give orders: its morale band alone, Inspired (from 85, or a
@@ -142,14 +143,19 @@ function workingTier(components, type) {
  * The bridge orders, in order of CombatOrderId. Each member who can give orders grants its class's orders. Two
  * members granting the same order (a Diplomat's and a Smuggler's parley) give one, the stronger (the earlier hired
  * on a tie), since the pilot names an order, not a crew member. A ship with a working STEALTH T3 or better carries
- * its own decoy flare (no crew member, full strength) when no Smuggler gives one.
+ * its own decoy flare (no crew member, full strength) when no Smuggler gives one. The captain's `traits` may lower the
+ * morale an order takes and what a crew order costs (C7_BATTLE_STATIONS), never the ship's own flare; a member whose
+ * strength is 0 at its morale gives none.
  */
-function combatOrders(crew, components, nowMs) {
+function combatOrders(crew, components, traits, nowMs) {
   const byOrder = new Map();
+  const minMorale = NOMINAL_MORALE_THRESHOLD - quirkSum(traits, 'orderMoraleReduction');
   for (const member of crew) {
-    if (!canGiveOrders(member, nowMs)) continue;
+    if (!canGiveOrders(member, nowMs, minMorale)) continue;
     for (const orderId of CLASS_ORDERS[member.crewClass] ?? []) {
       const entry = crewOrder(member, orderId);
+      if (entry.strength_milli <= 0) continue;
+      entry.energy_cost = quirkCredits(entry.energy_cost, traits, 'orderEnergyMult');
       const held = byOrder.get(orderId);
       if (!held || entry.strength_milli > held.strength_milli) byOrder.set(orderId, entry);
     }
@@ -259,7 +265,7 @@ function combatAggregates(crew, components, traits, nowMs) {
  */
 export function computeCombatClaim({ components = [], crew = [], traits = [], nowMs = Date.now() } = {}) {
   return {
-    orders: combatOrders(crew, components, nowMs),
+    orders: combatOrders(crew, components, traits, nowMs),
     crew_pool: crewPool(crew),
     aggregates: combatAggregates(crew, components, traits, nowMs)
   };

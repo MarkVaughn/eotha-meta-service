@@ -344,6 +344,16 @@ describe('POST /game/captain/retire', () => {
     assert.equal((await app.prisma.playerReputation.findUnique({ where: { playerId_factionId: { playerId: pilot.id, factionId: 'alpha' } } })).standing, 480);
   });
 
+  test('the archive still names a trait retired since', async () => {
+    const pilot = await pilotWith(LV8, { traits: ['C1_HARD_BARGAINER'] });
+    assert.equal((await retire(pilot)).statusCode, 200);
+    const [row] = await retiredRows(pilot);
+    await app.prisma.retiredCaptain.update({ where: { id: row.id }, data: { unlockedTraits: ['C1_HARD_BARGAINER', 'C3_COLD_RUNNING', 'BOGUS'] } });
+    const [retired] = json(await call(pilot, 'GET', '/game/captain/retired')).retiredCaptains;
+    assert.deepEqual(retired.unlockedTraits, ['C1_HARD_BARGAINER', 'C3_COLD_RUNNING']);
+    assert.deepEqual(retired.retiredTraits, [{ id: 'C3_COLD_RUNNING', name: 'Cold Running' }]);
+  });
+
   test('no standing above neutral means no primary faction', async () => {
     const pilot = await pilotWith(LV8);
     await app.prisma.playerReputation.create({ data: { playerId: pilot.id, factionId: 'beta', standing: -50 } });

@@ -43,7 +43,9 @@ import {
   SPARTAN_DAMAGED_WIN_MORALE_GAIN
 } from '../config/combat.js';
 import { QUIRKS } from '../config/crew.js';
-import { SETTLEMENT, moraleAfterGain, moraleAfterLoss, moraleBand } from '../config/crew-morale.js';
+import {
+  SETTLEMENT, moraleAfterGain, moraleAfterLoss, moraleBand, shoreContactsNote, withoutShoreContacts
+} from '../config/crew-morale.js';
 import { MIN_COMPONENT_HEALTH_PCT } from '../config/customs.js';
 import { FACTION_IDS, RIVALS } from '../config/factions.js';
 import { MERC_GUILD_ID } from '../config/guild.js';
@@ -74,7 +76,7 @@ import {
 } from './penalty-settlement.js';
 import { LEDGER_REASONS, adjustReputation, factionsClaim } from './reputation.js';
 import { SETTLEMENT_TRANSACTION } from '../config/database.js';
-import { quirkCredits } from '../config/pilot-quirks.js';
+import { quirkCredits, quirkSum } from '../config/pilot-quirks.js';
 import { CREDIT_REASONS, changeCredits } from './credits.js';
 
 export const COMBAT_OUTCOME_DOMAIN = Buffer.from('EOTHA_COMBAT_OUTCOME_V1', 'ascii'); // 23 bytes
@@ -621,8 +623,9 @@ async function applyCombatTrauma(tx, shipId, claim, nowMs) {
 
 // Inside `tx`: the defeat's morale shock. Every working member aboard (morale above 0, not held by customs) loses
 // DEFEAT_MORALE_SHOCK, or DEFEAT_MORALE_SHOCK_CARED while a working Doctor or Chef not traumatized is aboard; a member
-// with an immune quirk (COOL_HEADED) loses none. The captain's traits scale the loss as they scale any other.
-async function applyDefeatMoraleShock(tx, ship, nowMs) {
+// with an immune quirk (COOL_HEADED) loses none. The captain's traits scale the loss as they scale any other. `bare`
+// (crew id to morale) follows what each member's morale would be without Shore Contacts.
+async function applyDefeatMoraleShock(tx, ship, nowMs, bare) {
   const working = (await activeCrewOf(tx, ship.id)).filter((member) => member.morale > 0 && !member.detained);
   const cared = working.some((member) => DEFEAT_MORALE_CARE_CLASSES.includes(member.crewClass) && !isTraumatized(member, nowMs));
   const shock = cared ? DEFEAT_MORALE_SHOCK_CARED : DEFEAT_MORALE_SHOCK;
@@ -630,6 +633,7 @@ async function applyDefeatMoraleShock(tx, ship, nowMs) {
   for (const member of working) {
     if (DEFEAT_MORALE_SHOCK_IMMUNE_QUIRKS.includes(QUIRKS[member.quirkId]?.key)) continue;
     const morale = moraleAfterLoss(member, shock, ship.traits);
+    bare.set(member.id, moraleAfterLoss({ ...member, morale: bare.get(member.id) ?? member.morale }, shock, withoutShoreContacts(ship.traits)));
     await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({ crewId: member.id, crewClass: member.crewClass, moraleBefore: member.morale, morale, moraleShock: member.morale - morale });
   }
@@ -654,7 +658,7 @@ async function applyDefeatMoraleShock(tx, ship, nowMs) {
  * Returns `{ recoveryMode, settledLate, towFeeCredits, enginesOfflineStartedAtMs, enginesOfflineUntilMs, moraleShock }`,
  * the engines-offline times 0 for a towed ship.
  */
-export async function applyDefeatOutcome(tx, { playerId, ship, claim, nowMs }) {
+export async function applyDefeatOutcome(tx, { playerId, ship, claim, nowMs, bare = new Map() }) {
   const startedAtMs = claim.completedAtMs;
   const untilMs = startedAtMs + claim.restoreDurationMs;
   const settledLate = isLateDefeatSettlement(claim, nowMs);
@@ -679,7 +683,7 @@ export async function applyDefeatOutcome(tx, { playerId, ship, claim, nowMs }) {
     towFeeCredits: towed ? claim.penaltyCredits : 0,
     enginesOfflineStartedAtMs: towed ? 0 : startedAtMs,
     enginesOfflineUntilMs: towed ? 0 : untilMs,
-    moraleShock: await applyDefeatMoraleShock(tx, ship, nowMs)
+    moraleShock: await applyDefeatMoraleShock(tx, ship, nowMs, bare)
   };
 }
 
@@ -688,18 +692,24 @@ export async function applyDefeatOutcome(tx, { playerId, ship, claim, nowMs }) {
 // its quirk's reactions, a gain like any other and a loss scaled by the captain's traits like any other. A member the
 // first loss leaves at morale 0 stays resigned: none of its quirk's reactions apply or are reported. Returns
 // `[{ crewId, crewClass, moraleBefore, morale, civilianAttackLoss, quirkEffects }]`, `civilianAttackLoss` the morale
-// that loss took (0 for none).
-async function applyMoraleReactions(tx, ship, claim) {
+// that loss took (0 for none). `bare` follows the morale without Shore Contacts, as in applyDefeatMoraleShock.
+async function applyMoraleReactions(tx, ship, claim, bare) {
   const effects = [];
+  const bareTraits = withoutShoreContacts(ship.traits);
   for (const member of await activeCrewOf(tx, ship.id)) {
     if (member.morale <= 0 || member.detained) continue;
     const { civilianAttackLoss, quirkEffects } = combatMoraleReactions(member, claim);
     if (civilianAttackLoss === 0 && quirkEffects.length === 0) continue;
     const afterAttack = civilianAttackLoss > 0 ? moraleAfterLoss(member, civilianAttackLoss, ship.traits) : member.morale;
     const applied = afterAttack > 0 ? quirkEffects : [];
-    const morale = applied.reduce((current, { moraleGain, moraleLoss }) => (moraleGain
+    const react = (from, traits) => applied.reduce((current, { moraleGain, moraleLoss }) => (moraleGain
       ? moraleAfterGain({ ...member, morale: current }, moraleGain)
-      : moraleAfterLoss({ ...member, morale: current }, moraleLoss, ship.traits)), afterAttack);
+      : moraleAfterLoss({ ...member, morale: current }, moraleLoss, traits)), from);
+    const morale = react(afterAttack, ship.traits);
+    let without = bare.get(member.id) ?? member.morale;
+    if (civilianAttackLoss > 0) without = moraleAfterLoss({ ...member, morale: without }, civilianAttackLoss, bareTraits);
+    if (without > 0) without = react(without, bareTraits);
+    bare.set(member.id, without);
     if (morale !== member.morale) await tx.crewMember.update({ where: { id: member.id }, data: { morale } });
     effects.push({
       crewId: member.id,
@@ -711,6 +721,27 @@ async function applyMoraleReactions(tx, ship, claim) {
     });
   }
   return effects;
+}
+
+/**
+ * The faction whose patrol-beating standing `claim` earns (C4_FACTION_ENVOY), or null: for a won fight, whoever started
+ * it, whose primary enemy was a sentinel or border patrol of a faction with a rival, that rival. A guild warden is a
+ * PEACEKEEPER, no faction's patrol.
+ */
+export const rivalPatrolFaction = (claim) =>
+  (claim.primaryEnemyRole === NpcRole.NPC_ROLE_SENTINEL && isVictory(claim.outcome)
+    ? rivalFaction(claim.primaryEnemyFaction)
+    : null);
+
+// Inside `tx`, holding the pilot's lock: the standing the captain skill among `traits` earns with the rival of the
+// patrol `claim` beat. Returns `{ factionId, delta, standing }`, or null.
+async function applyRivalPatrol(tx, playerId, claim, traits) {
+  const factionId = rivalPatrolFaction(claim);
+  const gain = quirkSum(traits, 'rivalPatrolStanding');
+  if (!factionId || !gain) return null;
+  const before = await adjustReputation(tx, playerId, factionId, 0);
+  const standing = await adjustReputation(tx, playerId, factionId, gain, { reason: LEDGER_REASONS.COMBAT_RIVAL_PATROL });
+  return { factionId, delta: standing - before, standing };
 }
 
 // Inside `tx`, holding the pilot's lock: war privateering (PRIVATEERING_STANDING_GAIN) for a claim fought in a
@@ -728,7 +759,8 @@ async function applyPrivateering(tx, playerId, claim, contested) {
 
 // One entry per crew member a settlement changed, merging what each step did to it, with its morale as it is stored
 // after all of them (`crew`, the active crew now; a member on Harbor Standby keeps what its payout step reported).
-function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
+// `bare` is each member's morale without Shore Contacts after all of them.
+function crewUpdatesOf({ duty, traumas, moraleShock, reactions, bare }, crew) {
   const byId = new Map();
   const entry = ({ crewId, crewClass, moraleBefore }) => {
     if (!byId.has(crewId)) byId.set(crewId, { crewId, crewClass, moraleBefore });
@@ -750,7 +782,16 @@ function crewUpdatesOf({ duty, traumas, moraleShock, reactions }, crew) {
   return [...byId.values()].map((update) => {
     const member = crew.find((m) => m.id === update.crewId);
     if (!member) return update;
-    return { ...update, moraleBefore: update.moraleBefore ?? member.morale, morale: member.morale, moraleBand: moraleBand(member.morale, member.quirkId) };
+    // The payout step's own figure gives way to the one for every step together.
+    const { moraleLossWithoutShoreContacts: _, ...rest } = update;
+    const moraleBefore = update.moraleBefore ?? member.morale;
+    return {
+      ...rest,
+      ...shoreContactsNote(moraleBefore, member.morale, bare.get(member.id) ?? member.morale),
+      moraleBefore,
+      morale: member.morale,
+      moraleBand: moraleBand(member.morale, member.quirkId)
+    };
   });
 }
 
@@ -804,6 +845,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     reputation = { factionId, delta: standing - before, standing };
   }
   const privateering = await applyPrivateering(tx, playerId, claim, contested);
+  const rivalPatrol = await applyRivalPatrol(tx, playerId, claim, ship.traits);
 
   const componentHealth = await applyComponentWear(tx, ship, claim.componentWear);
 
@@ -815,11 +857,12 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   const duty = claim.rewardCredits > 0
     ? await recordCrewSettlement(tx, ship, payroll, { settlement, payout, deferred: false, captainXp: crewXp })
     : await recordCombatDuty(tx, ship, settlement, crewXp);
+  const bare = duty.bare ?? new Map();
 
   const traumas = await applyCombatTrauma(tx, ship.id, claim, nowMs);
 
   const defeat = claim.outcome === COMBAT_OUTCOME.DEFEAT_DISABLED
-    ? await applyDefeatOutcome(tx, { playerId, ship, claim, nowMs })
+    ? await applyDefeatOutcome(tx, { playerId, ship, claim, nowMs, bare })
     : null;
   // Any other outcome's penalty_credits (a fine, a parley buyout) is taken up to the balance, never beyond it.
   const penaltyCreditsCharged = defeat
@@ -834,7 +877,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     ? await takeCredits(tx, playerId, claim.fineCredits, { reason: CREDIT_REASONS.COMBAT_FINE, referenceId: combatId })
     : 0;
 
-  const reactions = await applyMoraleReactions(tx, ship, claim);
+  const reactions = await applyMoraleReactions(tx, ship, claim, bare);
 
   const crime = combatCrime(claim);
   await lockOutOfStations(tx, playerId, crime, nowMs);
@@ -845,7 +888,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   const guildYardLead = claim.revealedGuildYardId ? await revealGuildYard(tx, playerId, claim) : null;
 
   const crewUpdates = crewUpdatesOf(
-    { duty: duty.effects, traumas, moraleShock: defeat?.moraleShock ?? [], reactions },
+    { duty: duty.effects, traumas, moraleShock: defeat?.moraleShock ?? [], reactions, bare },
     await activeCrewOf(tx, ship.id)
   );
 
@@ -870,6 +913,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     captainLevel: captain.currentLevel,
     reputation,
     privateering,
+    rivalPatrol,
     crime,
     guildBan,
     guildYardLead,
