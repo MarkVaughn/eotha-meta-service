@@ -71,7 +71,7 @@ describe('AGY H1/M2: implicit docks never silently delete resigned crew', () => 
     assert.equal(await row(f.crew.id), null);
     assert.equal(await credits(f.pilot), 1000); // no stipend charged to a departing member
     assert.deepEqual(json(await shore(f.pilot, proof)).docking,
-      { applied: false, nextLeaveAtMs: proof.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS, leaveRefused: 'same_docking' });
+      { applied: false, nextLeaveAtMs: proof.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS });
   });
   test('rescue costs and the single +15 gain are identical whether shore leave or mission acceptance consumed the dock first', async () => {
     for (const implicitFirst of [false, true]) {

@@ -88,7 +88,7 @@ describe('a docking while customs hold a member', () => {
     assert.equal(await row(aboard), null);
     assert.notEqual(await row(held), null);
     assert.deepEqual((await shore(pilot, receipt)).docking,
-      { applied: false, nextLeaveAtMs: receipt.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS, leaveRefused: 'same_docking' });
+      { applied: false, nextLeaveAtMs: receipt.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS });
   });
 
   test('the inn and the free leave before it lift only the member aboard', async () => {

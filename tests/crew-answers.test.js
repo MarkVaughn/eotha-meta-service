@@ -500,7 +500,7 @@ describe('POST /game/crew/shore-leave', () => {
     assert.equal(first.docking.recovery, true);
     assert.equal(first.crew.length, 1);
     const again = await expectAnswer(await shoreLeave(pilot, receipt), 200, 'POST', '/game/crew/shore-leave');
-    assert.deepEqual(again.docking, { applied: false, nextLeaveAtMs: receipt.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS, leaveRefused: 'same_docking' });
+    assert.deepEqual(again.docking, { applied: false, nextLeaveAtMs: receipt.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS });
   });
 
   test('a resigned crew member leaves, or is rescued for twice their arrears', async () => {

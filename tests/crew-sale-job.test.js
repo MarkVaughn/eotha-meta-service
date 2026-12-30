@@ -3,7 +3,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, sign } from 'node:crypto';
-import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, rtseKey, setCredits } from './helpers.js';
+import { addCrew, app, call, closeApp, dockedReceipt, json, newPilot, rtseKey, setCredits, undockReceipt } from './helpers.js';
 import { canonicalSaleRecordPayload } from '../src/lib/cargo.js';
 import { SHORE_LEAVE_COOLDOWN_MS } from '../src/config/crew.js';
 import { SETTLEMENT, settleSaleJob } from '../src/config/crew-morale.js';
@@ -91,7 +91,7 @@ describe('the sales of one docking', () => {
     const receipt = dockedReceipt(chartFirst.pilot);
     await sellChart(chartFirst.pilot, await planetChart(chartFirst.pilot), receipt);
     assert.deepEqual(await stored(chartFirst.crew), [69, 3]);
-    await sellOre(chartFirst.pilot); // the ship's last recorded docking
+    await sellOre(chartFirst.pilot); // the same stop
     assert.deepEqual(await stored(chartFirst.crew), [79, 0]);
 
     const oreFirst = await pilotWith('QUARTERMASTER');
@@ -100,6 +100,26 @@ describe('the sales of one docking', () => {
     await sellChart(oreFirst.pilot, await planetChart(oreFirst.pilot), proof);
     await sellOre(oreFirst.pilot);
     assert.deepEqual(await stored(oreFirst.crew), [79, 0]);
+  });
+
+  test('ore sales after a recorded undock are a new job, not part of the docking left behind', async () => {
+    const { pilot, crew } = await pilotWith('NAVIGATOR');
+    const receipt = dockedReceipt(pilot, { dockedAtMs: Date.now() - 10_000 });
+    await sellChart(pilot, await planetChart(pilot), receipt);
+    assert.deepEqual(await stored(crew), [69, 3]);
+    const res = await call(pilot, 'POST', '/game/ship/undock', { undockReceipt: undockReceipt(pilot, {
+      stationEntityId: receipt.dockedEntityId, dockedAtMs: receipt.dockedAtMs, undockedAtMs: receipt.dockedAtMs + 1000
+    }) });
+    assert.equal(res.statusCode, 200, res.body);
+    await sellOre(pilot);
+    await sellOre(pilot);
+    assert.deepEqual(await stored(crew), [63, 4]);
+  });
+
+  test('ore sales with no docking or undock on record are one job', async () => {
+    const { pilot, crew } = await pilotWith('NAVIGATOR');
+    for (let i = 0; i < 3; i++) await sellOre(pilot);
+    assert.deepEqual(await stored(crew), [54, 3]);
   });
 
   test('an idle member counts once in each of two dockings', async () => {
@@ -144,9 +164,9 @@ describe('when a dock next gives free leave', () => {
     assert.equal(res.statusCode, 200, res.body);
     return json(res).docking;
   };
-  const leave = (docking) => [docking.applied, docking.nextLeaveAtMs, docking.leaveRefused];
+  const leave = (docking) => [docking.applied, docking.nextLeaveAtMs];
 
-  test('every answer names the time, and why no leave was given', async () => {
+  test('every answer names the time, applied or not', async () => {
     const pilot = await newPilot('NextLeave');
     await addCrew(pilot, { quirkId: NEUTRAL });
     const station = randomUUID();
@@ -154,10 +174,10 @@ describe('when a dock next gives free leave', () => {
     const first = Date.now() - 2 * MIN;
     const next = first + SHORE_LEAVE_COOLDOWN_MS;
 
-    assert.deepEqual(leave(await shore(pilot, at(first))), [true, next, undefined]);
-    assert.deepEqual(leave(await shore(pilot, at(first))), [false, next, 'same_docking']);
-    assert.deepEqual(leave(await shore(pilot, at(first + MIN))), [true, next, 'cooldown']);
-    assert.deepEqual(leave(await shore(pilot, at(first, randomUUID()))), [false, undefined, 'same_docking']);
+    assert.deepEqual(leave(await shore(pilot, at(first))), [true, next]);
+    assert.deepEqual(leave(await shore(pilot, at(first))), [false, next]);
+    assert.deepEqual(leave(await shore(pilot, at(first + MIN))), [true, next]);
+    assert.deepEqual(leave(await shore(pilot, at(first, randomUUID()))), [false, undefined]);
   });
 
   test('an inn stay counts as the last leave there', async () => {

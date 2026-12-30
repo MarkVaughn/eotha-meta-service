@@ -1010,11 +1010,11 @@
       },
       "CrewDocking": {
         "type": "object",
-        "description": "What docking did to the crew; nextLeaveAtMs and leaveRefused may be present either way, the other fields when applied is true.",
+        "description": "What docking did to the crew; nextLeaveAtMs may be present either way, the other fields when applied is true.",
         "properties": {
           "applied": {
             "type": "boolean",
-            "description": "False when the receipt was no new dock: only nextLeaveAtMs and leaveRefused are present then."
+            "description": "False when the receipt was no new dock: only nextLeaveAtMs may be present then."
           },
           "flightMs": {
             "type": "integer",
@@ -1031,14 +1031,6 @@
           "nextLeaveAtMs": {
             "type": "integer",
             "description": "The earliest Unix time in milliseconds at which a new docking at this dock gives free shore leave again: the last leave there plus the cooldown. Absent when no leave is on record there."
-          },
-          "leaveRefused": {
-            "type": "string",
-            "enum": [
-              "same_docking",
-              "cooldown"
-            ],
-            "description": "Why no free leave was given, absent when it was: this docking (or a later one) was already recorded (same_docking), or the dock's cooldown is still running (cooldown)."
           },
           "effects": {
             "type": "array",
@@ -16281,14 +16273,6 @@
                           "type": "integer",
                           "description": "The earliest Unix time in milliseconds at which a new docking at this dock gives free shore leave again: the last leave there plus the cooldown. Absent when no leave is on record there."
                         },
-                        "leaveRefused": {
-                          "type": "string",
-                          "enum": [
-                            "same_docking",
-                            "cooldown"
-                          ],
-                          "description": "Why no free leave was given, absent when it was: this docking (or a later one) was already recorded (same_docking), or the dock's cooldown is still running (cooldown)."
-                        },
                         "effects": {
                           "type": "array",
                           "items": {
@@ -16349,7 +16333,7 @@
                       "required": [
                         "applied"
                       ],
-                      "description": "How the receipt's docking was recorded before the stay; when it was not recorded, only applied, nextLeaveAtMs and leaveRefused are present. nextLeaveAtMs counts the stay itself."
+                      "description": "How the receipt's docking was recorded before the stay; when it was not recorded, only applied and nextLeaveAtMs are present. nextLeaveAtMs counts the stay itself."
                     },
                     "ship_attributes": {
                       "$ref": "#/components/schemas/ShipAttributes"

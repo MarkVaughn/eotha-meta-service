@@ -389,7 +389,7 @@ describe('chart and cargo sales', () => {
     await chart(pilot);
     assert.deepEqual(json(await sellChart(pilot)), {
       sold: true, rewardCredits: 500, newBalance: 500, grossCredits: 500, crewShareCredits: 0, netCredits: 500, crewPayouts: [],
-      docking: { applied: false, leaveRefused: 'same_docking' }
+      docking: { applied: false }
     });
   });
 

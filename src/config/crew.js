@@ -84,9 +84,6 @@ export const SHORE_LEAVE_DECAY_INTERVAL_MS = 900_000;
 export const SHORE_LEAVE_STATION_GAIN = 15;
 export const SHORE_LEAVE_OUTPOST_GAIN = 5;
 export const SHORE_LEAVE_COOLDOWN_MS = 900_000;
-// Why a docking answer gave no free leave: this docking (or a later one) was already recorded, or the dock's
-// cooldown is still running.
-export const LEAVE_REFUSALS = Object.freeze({ SAME_DOCKING: 'same_docking', COOLDOWN: 'cooldown' });
 // Shore pay (POST /game/crew/shore-pay, src/lib/shore-pay.js): a paid stipend for the crew aboard, on top of free leave
 // and the inn. SHORE_PAY_CREDITS by rank for each member who gains SHORE_PAY_MORALE_GAIN, up to SHORE_PAY_MORALE_CAP.
 // Sold only at docks of SHORE_PAY_WEALTHS, the contracts' Wealth names without their WEALTH_ prefix, and not within

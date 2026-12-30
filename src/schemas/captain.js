@@ -275,7 +275,7 @@ export const restResponses = {
           effects: array(restEffect, { description: 'What recording the docking did to each crew member.' }),
           departed: array(string, { description: 'The ids of the crew who resigned and left.' })
         }, { required: ['applied'] }),
-        description: "How the receipt's docking was recorded before the stay; when it was not recorded, only applied, nextLeaveAtMs and leaveRefused are present. nextLeaveAtMs counts the stay itself."
+        description: "How the receipt's docking was recorded before the stay; when it was not recorded, only applied and nextLeaveAtMs are present. nextLeaveAtMs counts the stay itself."
       },
       ship_attributes: shipAttributes,
       token
