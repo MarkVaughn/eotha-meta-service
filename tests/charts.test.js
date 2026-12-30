@@ -338,7 +338,7 @@ describe('cartography', () => {
     assert.deepEqual(json(res), { ...unmoved, rewardCredits: 500, newBalance: 500, grossCredits: 500, netCredits: 500 });
 
     res = await sell(pilot, { systemH3: SYSTEM });
-    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 3700, newBalance: 4200, grossCredits: 3700, netCredits: 3700 });
+    assert.deepEqual(json(res), { ...unmoved, rewardCredits: 900, newBalance: 1400, grossCredits: 900, netCredits: 900 });
 
     // No double payout, no unknown charts, exactly one target.
     res = await sell(pilot, { planetId: 'planet-1' });
@@ -348,23 +348,22 @@ describe('cartography', () => {
     res = await sell(pilot, { planetId: 'planet-1', systemH3: SYSTEM });
     assert.equal(res.statusCode, 400);
 
-    assert.equal(await credits(pilot), 4200);
+    assert.equal(await credits(pilot), 1400);
     const inv = json(await call(pilot, 'GET', '/game/charts/inventory'));
     assert.equal(inv.planetCharts[0].sold, true);
   });
 
-  test('a system chart pays 900 cr plus 400 cr per planet the stored chart counts', async () => {
-    for (const [planets, reward] of [[1, 1300], [4, 2500], [7, 3700]]) {
+  test('a system chart pays 900 cr whatever its planet count', async () => {
+    for (const planets of [1, 4, 7]) {
       const pilot = await newPilot(`Surveyor${planets}`);
       const claimed = await call(pilot, 'POST', '/game/charts/claim-system', {
         systemKey: systemKey(pilot, rtseKey, systemDigest, planets)
       });
       assert.equal(claimed.statusCode, 200, claimed.body);
-      // A count sent with the sale is not what prices it.
-      const res = await sell(pilot, { systemH3: SYSTEM, totalBodiesCharted: 99 });
+      const res = await sell(pilot, { systemH3: SYSTEM });
       assert.equal(res.statusCode, 200, res.body);
       const body = json(res);
-      assert.deepEqual([body.rewardCredits, body.grossCredits, body.newBalance], [reward, reward, reward], `${planets} planets`);
+      assert.deepEqual([body.rewardCredits, body.grossCredits, body.newBalance], [900, 900, 900], `${planets} planets`);
     }
   });
 
@@ -374,14 +373,14 @@ describe('cartography', () => {
     await app.prisma.captain.update({ where: { playerId: pilot.id }, data: { quirkId: 'PQ_CHART_KEEPER' } });
     const res = await sell(pilot, { systemH3: SYSTEM });
     assert.equal(res.statusCode, 200, res.body);
-    assert.equal(json(res).rewardCredits, 2875); // (900 + 4 x 400) x 1.15
+    assert.equal(json(res).rewardCredits, 1035); // 900 x 1.15
   });
 
   test('S4 Deep Surveyor pays 25% more for a chart sale, on top of Chart-Keeper', async () => {
     for (const [skills, quirkId, reward] of [
-      [[], null, 2500],
-      [['S4_DEEP_SURVEYOR'], null, 3125],
-      [['S4_DEEP_SURVEYOR'], 'PQ_CHART_KEEPER', 3594] // (900 + 4 x 400) x 1.25 x 1.15 = 3593.75
+      [[], null, 900],
+      [['S4_DEEP_SURVEYOR'], null, 1125],
+      [['S4_DEEP_SURVEYOR'], 'PQ_CHART_KEEPER', 1294] // 900 x 1.25 x 1.15 = 1293.75
     ]) {
       const pilot = await newPilot();
       await call(pilot, 'POST', '/game/charts/claim-system', { systemKey: systemKey(pilot, rtseKey, systemDigest, 4) });
