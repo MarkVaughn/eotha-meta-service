@@ -24,10 +24,13 @@ async function limitedServer(options = {}) {
   const server = Fastify({ trustProxy: TRUSTED });
   servers.push(server);
   await server.register(rateLimitPlugin, { addressLimit: 3, pilotLimit: 2, signInLimits: { 'POST /auth/guest': 1 }, ...options });
+  // These tokens name pilots that exist in no database: a read looks its pilot up, so this stands in for one.
+  server.decorate('prisma', { player: { findUnique: async () => ({ authorityRevision: 0 }) } });
   await server.register(securityPlugin, { keysDir });
   const ok = async () => ({ ok: true });
   for (const url of ['/health', '/ready', '/internal/v1/rtse/ping', '/open']) server.get(url, ok);
   server.post('/auth/guest', ok);
+  server.post('/auth/player/reset', ok);
   server.get('/game/ping', { onRequest: server.authenticate }, ok);
   await server.ready();
   return server;
@@ -107,6 +110,17 @@ describe('request limits', () => {
   test('disabled, nothing is limited', async () => {
     const server = await limitedServer({ enabled: false });
     assert.deepEqual(await statuses(server, 6, { method: 'POST', url: '/auth/guest' }), Array(6).fill(200));
+  });
+
+  test('a player reset is limited for each pilot, apart from its other requests', async () => {
+    const server = await limitedServer();
+    const reset = (sub) => ({
+      method: 'POST', url: '/auth/player/reset', headers: { authorization: `Bearer ${server.jwt.sign({ sub })}` }
+    });
+    assert.deepEqual(await statuses(server, 6, reset('pilot-a')), [200, 200, 200, 200, 200, 429]);
+    assert.equal((await server.inject(reset('pilot-b'))).statusCode, 200);
+    const ping = { url: '/game/ping', headers: reset('pilot-a').headers };
+    assert.equal((await server.inject(ping)).statusCode, 200);
   });
 
   test('the demo gateway stays the tighter limit on guest sign-in', () => {

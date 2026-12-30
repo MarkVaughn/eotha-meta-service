@@ -206,9 +206,9 @@ describe('harvester wear', () => {
     assert.equal(claimsOf(body.token).ship_attributes.harvester_health_pct, 100);
   });
 
-  test('asks for a retry while the pilot does not exist', async () => {
+  test('refuses one for a pilot who does not exist for good', async () => {
     const ack = await deliver(harvesterWear({ id: '00000000-0000-4000-8000-000000000000' }));
-    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_RETRYABLE);
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
   });
 
   test('rejects a forged, empty or mislabeled delivery and changes nothing', async () => {

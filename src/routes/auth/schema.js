@@ -2,7 +2,7 @@ import { DEFAULT_HARBOR } from '../../config/harbor.js';
 import { DEVICE_ID_MAX_LENGTH, DEVICE_ID_MIN_LENGTH } from '../../config/auth.js';
 import {
   appAttestKeyResponses, challengeResponses, devLoginResponses, googleCallbackResponses, nativeSignInResponses, googleExchangeResponses, googleStartResponses, guestResponses, linkEmailResponses,
-  loginResponses, logoutResponses, refreshResponses, registerResponses
+  loginResponses, logoutResponses, refreshResponses, registerResponses, resetResponses
 } from '../../schemas/auth.js';
 import { SECURITY } from '../../schemas/shared.js';
 
@@ -166,6 +166,15 @@ export const logoutSchema = {
     required: ['refreshToken'],
     properties: { refreshToken: { type: 'string', minLength: 1, maxLength: 256 } }
   }
+};
+
+export const resetSchema = {
+  tags: ['auth'],
+  summary: 'Reset the player',
+  description: 'Destroys the signed-in pilot\'s account and everything it owns, on every device; there is no undo. Takes no body: only the token\'s own pilot can be reset. Afterwards its access and refresh tokens are refused with 401, and the next sign-in with the same account, email or device creates a new pilot.',
+  security: SECURITY,
+  response: resetResponses,
+  body: { type: ['object', 'null'], maxProperties: 0 }
 };
 
 export const linkEmailSchema = {

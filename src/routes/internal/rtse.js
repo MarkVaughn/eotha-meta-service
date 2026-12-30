@@ -300,7 +300,7 @@ export default async function rtseInternalRoutes(fastify) {
       }[checked.kind];
       const outcome = await settle();
       if (outcome.failure) {
-        if (outcome.failure.body.code === 'pilot_not_found') return sendAck(reply, retry(delivery, proofHash));
+        // A pilot who does not exist never will: ids are made here, and a reset one is not reused. So it is final too.
         return sendAck(reply, reject(delivery, proofHash, PenaltyRejectionReason.PENALTY_REJECTION_REASON_KIND_PROOF_MISMATCH));
       }
       return sendAck(reply, {

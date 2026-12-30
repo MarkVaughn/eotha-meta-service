@@ -63,12 +63,12 @@ describe('GET /game/onboarding/pilot', () => {
     assert.deepEqual(answer, { needsPilotSetup: false, pilotName: 'Bob', gender: null, portrait: null });
   });
 
-  test('answers 404 player_not_found when the player row is gone, and 401 without a session', async () => {
+  test('answers 401 when the player row is gone, and without a session', async () => {
     const pilot = await newPilot('PilotGone');
     await app.prisma.player.delete({ where: { id: pilot.id } });
     const gone = await call(pilot, 'GET', '/game/onboarding/pilot');
-    assert.equal(gone.statusCode, 404, gone.body);
-    assert.equal((await expectConforms(gone, 'GET', '/game/onboarding/pilot')).error, 'player_not_found');
+    assert.equal(gone.statusCode, 401, gone.body);
+    assert.equal((await expectConforms(gone, 'GET', '/game/onboarding/pilot')).code, 'session_revoked');
 
     const anonymous = await app.inject({ method: 'GET', url: '/game/onboarding/pilot' });
     assert.equal(anonymous.statusCode, 401);

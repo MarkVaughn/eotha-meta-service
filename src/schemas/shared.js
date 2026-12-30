@@ -89,7 +89,7 @@ const VALIDATION = { description: 'The request failed validation (code FST_ERR_V
 /**
  * The refusals every route can give, to spread into `response` before its own statuses:
  *   validated  the route declares a body, querystring or params schema: 400 FST_ERR_VALIDATION;
- *   authed     the route runs fastify.authenticate: 401 (no or bad token, code session_revoked or token_stale on writes);
+ *   authed     the route runs fastify.authenticate: 401 (no or bad token or a deleted pilot; code session_revoked, or token_stale on writes);
  * and, for every route, 429 (rate_limited, or too_many_requests_in_flight on an authenticated one) and the 500 the
  * error handler gives (internal_error). A route that answers one of these with a body of its own declares that status
  * after the spread.

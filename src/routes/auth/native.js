@@ -35,6 +35,7 @@ export function registerNativeSignInRoutes(fastify, { issueSession, clientMeta, 
         return reply.code(err.status).send({ error: err.code });
       }
 
+      request.pilotId = result.playerId;
       const player = await prisma.player.findUnique({ where: { id: result.playerId }, include: { harbor: true } });
       const login = result.session
         ? await fastify.refreshTokens.adopt(result.session)

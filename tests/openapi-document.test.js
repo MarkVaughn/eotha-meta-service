@@ -14,6 +14,7 @@ after(closeApp);
 const GROUP_ROUTES = {
   auth: [
     'POST /auth/login', 'POST /auth/guest', 'POST /auth/refresh', 'POST /auth/logout', 'POST /auth/attestation/challenge',
+    'POST /auth/player/reset',
     'POST /auth/attestation/app-attest/keys'
   ],
   ship: ['GET /ship/loadout', 'POST /ship/dev/passengers', 'POST /ship/upgrade', 'POST /ship/repair'],

@@ -16,12 +16,13 @@ import { ACCOUNT_STARTING_CREDITS } from '../../config/auth.js';
 import { DEFAULT_HARBOR } from '../../config/harbor.js';
 import { ensureHarbor, spawnPointOf } from '../../lib/harbor.js';
 import { RefreshError } from '../../lib/refresh-tokens.js';
+import { deletePilot } from '../../lib/player-reset.js';
 import { registerAttestationRoutes } from './attestation.js';
 import { registerGoogleRoutes } from './google.js';
 import { registerNativeSignInRoutes } from './native.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import {
-  registerSchema, loginSchema, devLoginSchema, guestSchema, refreshSchema, logoutSchema, linkEmailSchema
+  registerSchema, loginSchema, devLoginSchema, guestSchema, refreshSchema, logoutSchema, linkEmailSchema, resetSchema
 } from './schema.js';
 import { CREDIT_REASONS, changeCredits, openingLedger } from '../../lib/credits.js';
 
@@ -160,6 +161,7 @@ export default async function authRoutes(fastify, opts) {
       return reply.code(401).send({ error: 'Invalid user credentials.' });
     }
     fastify.loginThrottle?.succeed(email, request.ip);
+    request.pilotId = player.id;
 
     if (upgradedHash) {
       // Guarded on the old hash so a concurrent password change is never overwritten.
@@ -180,7 +182,8 @@ export default async function authRoutes(fastify, opts) {
       include: { player: { include: { harbor: true } } }
     });
     const existing = await bound();
-    if (existing) return { player: existing.player, created: false };
+    // A player reset between the two reads of `bound` leaves a binding without its player.
+    if (existing?.player) return { player: existing.player, created: false };
 
     const { token, user } = await fastify.betterAuth.api.signInAnonymous({ headers: new Headers() });
     try {
@@ -201,6 +204,7 @@ export default async function authRoutes(fastify, opts) {
   fastify.post('/guest', { schema: guestSchema, preHandler: fastify.requireAttestation('guest') }, async (request, reply) => {
     const deviceHash = createHash('sha256').update(request.body.deviceId).digest('hex');
     const { player, created, session } = await resolveGuest(deviceHash);
+    request.pilotId = player.id;
     if (!player.isAnonymous) return reply.code(409).send({ error: 'device_account_linked' });
 
     const login = session
@@ -214,6 +218,7 @@ export default async function authRoutes(fastify, opts) {
   fastify.post('/refresh', { schema: refreshSchema }, async (request, reply) => {
     try {
       const login = await fastify.refreshTokens.rotate(request.body.refreshToken);
+      request.pilotId = login.playerId;
       const player = await prisma.player.findUnique({ where: { id: login.playerId }, include: { harbor: true } });
       if (!player) return reply.code(401).send({ error: 'invalid_refresh_token' });
       return issueSession(player, login);
@@ -229,7 +234,17 @@ export default async function authRoutes(fastify, opts) {
     return { success: true };
   });
 
-  // Endpoint 2e: Link an email and password to the calling guest (development only until email verification
+  // Endpoint 2e: Destroy the calling pilot's account. Its logins and refresh tokens go with it, so the pilot is signed
+  // out everywhere, and the next sign-in with the same identity creates a new pilot. The target is the token's `sub`;
+  // the request names nothing.
+  fastify.post('/player/reset', { schema: resetSchema, onRequest: fastify.authenticate }, async (request) => {
+    const pilotId = request.user.sub;
+    await deletePilot(prisma, pilotId);
+    request.log.info({ pilotId }, 'Player reset.');
+    return { reset: true };
+  });
+
+  // Endpoint 2f: Link an email and password to the calling guest (development only until email verification
   // exists). The player id is unchanged, so nothing is lost, and guest-only restrictions (such as locked hull
   // upgrades) lift.
   if (unverifiedEmailEnabled) {
@@ -260,13 +275,13 @@ export default async function authRoutes(fastify, opts) {
     });
   }
 
-  // Endpoint 2f: Sign in with Google (only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set).
+  // Endpoint 2g: Sign in with Google (only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set).
   if (fastify.googleSignIn) registerGoogleRoutes(fastify, { issueSession, clientMeta });
 
-  // Endpoint 2g: Attestation challenges and App Attest key registration.
+  // Endpoint 2h: Attestation challenges and App Attest key registration.
   registerAttestationRoutes(fastify);
 
-  // Endpoint 2h: Sign-in with the apps' own Google and Apple ID tokens, for each configured provider.
+  // Endpoint 2i: Sign-in with the apps' own Google and Apple ID tokens, for each configured provider.
   const providers = [...(fastify.googleSignIn ? ['google'] : []), ...(fastify.appleSignIn ? ['apple'] : [])];
   if (providers.length) registerNativeSignInRoutes(fastify, { issueSession, clientMeta, providers });
 
@@ -311,6 +326,7 @@ export default async function authRoutes(fastify, opts) {
         await applyDevSeed(tx, pilot, now);
         return pilot;
       });
+      request.pilotId = player.id;
 
       const { token, components, shipAttributes } = await signSession(player, { ttlSeconds: DEV_TOKEN_TTL_SECONDS });
 

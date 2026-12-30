@@ -1,5 +1,6 @@
 import { TRADE_RESOURCES, UNIT_PRICES, MAX_TRADE_QUANTITY } from '../../config/trade.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
+import { lockPilot } from '../../lib/pilot-lock.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import { pricesResponses, creditsResponses, tradesResponses, sellResponses } from '../../schemas/trade.js';
 import { SECURITY } from '../../schemas/shared.js';
@@ -80,6 +81,8 @@ export default async function tradeRoutes(fastify, opts) {
     const stockField = STOCK_FIELDS[resource];
 
     const result = await prisma.$transaction(async (tx) => {
+      // The harbor row is written before the player's, the reverse of a player reset: the lock keeps them apart.
+      await lockPilot(tx, playerId);
       // Guarded decrement: only succeeds while the stored stock still covers the sale.
       const { count } = await tx.spaceHarbor.updateMany({
         where: { playerId, [stockField]: { gte: quantity } },

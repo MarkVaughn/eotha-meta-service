@@ -22,6 +22,8 @@ describe('session token header', () => {
   let server;
   before(async () => {
     server = Fastify();
+    // These tokens name pilots that exist in no database: a read looks its pilot up, so this stands in for one.
+    server.decorate('prisma', { player: { findUnique: async () => ({ authorityRevision: 0 }) } });
     await server.register(securityPlugin, { keysDir });
     server.get('/whoami', { onRequest: server.authenticate }, async (request) => ({ sub: request.user.sub }));
     await server.ready();

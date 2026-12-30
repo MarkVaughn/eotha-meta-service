@@ -33,6 +33,8 @@ const servers = [];
 async function buildServer(options) {
   const server = Fastify();
   servers.push(server);
+  // These tokens name pilots that exist in no database: a read looks its pilot up, so this stands in for one.
+  server.decorate('prisma', { player: { findUnique: async () => ({ authorityRevision: 0 }) } });
   await server.register(securityPlugin, options);
   server.get('/whoami', { onRequest: server.authenticate }, async (request) => ({ sub: request.user.sub }));
   await server.ready();

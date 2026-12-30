@@ -244,9 +244,9 @@ describe('faction patrol fines', () => {
       }
     });
 
-    test('asks for a retry while the pilot does not exist', async () => {
+    test('refuses one for a pilot who does not exist for good', async () => {
       const ack = await deliver(patrolFine({ id: randomUUID() }));
-      assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_RETRYABLE);
+      assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
     });
   });
 

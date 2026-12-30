@@ -85,6 +85,11 @@ export const logoutResponses = {
   ...publicErrors
 };
 
+export const resetResponses = {
+  200: { ...object({ reset: boolean }, { required: ['reset'] }), description: 'The account is gone.' },
+  ...standardErrors({ validated: true, authed: true })
+};
+
 export const linkEmailResponses = {
   200: {
     ...object({

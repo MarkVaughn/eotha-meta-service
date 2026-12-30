@@ -348,9 +348,9 @@ describe('engine-delivered cargo losses', () => {
       assert.equal(row.leaseId, null);
     });
 
-    test('asks for a retry while the pilot does not exist', async () => {
+    test('refuses one for a pilot who does not exist for good', async () => {
       const ack = await deliver(cargoLoss({ id: randomUUID() }, { leaseId: randomUUID(), sessionId: randomUUID(), seq: 1 }));
-      assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_RETRYABLE);
+      assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_REJECTED);
     });
   });
 
