@@ -109,7 +109,8 @@ describe('the OpenAPI document', () => {
     for (const [group, keys] of Object.entries(GROUP_ROUTES)) {
       for (const key of keys) {
         const security = byKey.get(key).security;
-        const expectsToken = group !== 'auth';
+        // Player reset is the one auth route that acts on a signed-in pilot.
+        const expectsToken = group !== 'auth' || key === 'POST /auth/player/reset';
         assert.equal(Boolean(security?.some((requirement) => 'bearerAuth' in requirement)), expectsToken, key);
       }
     }
