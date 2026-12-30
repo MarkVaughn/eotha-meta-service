@@ -116,6 +116,22 @@ describe('the sales of one docking', () => {
     assert.deepEqual(await stored(crew), [63, 4]);
   });
 
+  test('ore sold before its docking is recorded is one job with the chart sold after it there', async () => {
+    const { pilot, crew } = await pilotWith('NAVIGATOR');
+    const left = dockedReceipt(pilot, { dockedAtMs: Date.now() - 10_000 });
+    await sellChart(pilot, await planetChart(pilot), left);
+    const res = await call(pilot, 'POST', '/game/ship/undock', { undockReceipt: undockReceipt(pilot, {
+      stationEntityId: left.dockedEntityId, dockedAtMs: left.dockedAtMs, undockedAtMs: left.dockedAtMs + 1000
+    }) });
+    assert.equal(res.statusCode, 200, res.body);
+    await sellOre(pilot);
+    assert.deepEqual(await stored(crew), [63, 4]);
+    // The first chart records the docking: nothing more for the idle member.
+    await sellChart(pilot, await planetChart(pilot), dockedReceipt(pilot));
+    assert.deepEqual((await stored(crew))[1], 4);
+    assert.equal((await row(crew)).saleIdleLoss, 6);
+  });
+
   test('ore sales with no docking or undock on record are one job', async () => {
     const { pilot, crew } = await pilotWith('NAVIGATOR');
     for (let i = 0; i < 3; i++) await sellOre(pilot);

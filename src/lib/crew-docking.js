@@ -19,6 +19,10 @@ export const fatigueIntervals = (ms, member = {}, controllingFactionId = '') => 
   return Math.floor(Math.max(0, flightMs - SHORE_LEAVE_GRACE_MS * (quirk?.enduranceMult ?? 1)) / SHORE_LEAVE_DECAY_INTERVAL_MS);
 };
 
+// The stop a sale without a receipt is filed under: the later of the last recorded docking and undock, else 0.
+const crewStopMs = (ship) => [ship.lastCrewDockedAtMs, ship.lastCrewUndockedAtMs]
+  .reduce((latest, at) => (at != null && at > latest ? at : latest), 0n);
+
 /** The kind of dock shore leave is taken at, from the `dockClass` the docked `receipt` signs; unknown is a station. */
 export const dockLeaveKind = (receipt) => (stationServices.isOutpost(receipt) ? 'OUTPOST' : 'STATION');
 
@@ -202,6 +206,11 @@ export async function recordCrewDock(tx, ship, receipt, {
     data = { lastCrewDockedAtMs: at, crewPayoutSinceDock: false, flightMsSinceLeave: recovery ? Math.floor(flight * flightMult) : flight,
       ...(recovery && { lastLeaveStationId: receipt.dockedEntityId, lastLeaveAt: new Date(receipt.dockedAtMs) }) };
     await tx.spaceship.update({ where: { id: ship.id }, data });
+    // Ore sold at this stop before anything recorded its docking is part of this docking's job.
+    const stop = crewStopMs(ship);
+    if (stop !== last && stop <= at) {
+      await tx.crewMember.updateMany({ where: { playerId: ship.playerId, saleDockedAtMs: stop }, data: { saleDockedAtMs: at } });
+    }
   }
   return { ship: { ...ship, ...data, crew: await activeCrewOf(tx, ship.id) }, docking: {
     applied: true, flightMs: elapsed, receiptGapMs: gap, recovery, ...nextLeave(recovery ? at : previous?.lastLeaveAtMs), effects, departed
@@ -212,7 +221,7 @@ export async function recordCrewDock(tx, ship, receipt, {
  * Inside the transaction selling a chart or ore, holding the pilot's lock: records the docking of `dockedReceipt`,
  * when the sale carries one, and then what the sale does to the crew (recordCrewSettlement). The docking comes
  * first so that its leave is the same whichever sale of the docking records it. A sale without a receipt belongs to
- * the stop the ship is at: the later of its last recorded docking and undock, or one shared stop with neither. `payroll` is who the sale's cut was split over, each settled as stored after the
+ * the stop the ship is at (crewStopMs), and joins that stop's docking when it is recorded later. `payroll` is who the sale's cut was split over, each settled as stored after the
  * docking. Returns `{ ship, docking, settled }`; `docking` is absent without a receipt.
  */
 export async function recordCrewSale(tx, ship, payroll, { dockedReceipt, settlement, payout, deferred }) {
@@ -223,8 +232,7 @@ export async function recordCrewSale(tx, ship, payroll, { dockedReceipt, settlem
     const stored = new Map(rows.map((row) => [row.id, row]));
     members = payroll.map((member) => ({ ...member, ...stored.get(member.id) }));
   }
-  const saleDockedAtMs = dockedReceipt ? BigInt(dockedReceipt.dockedAtMs)
-    : [ship.lastCrewDockedAtMs, ship.lastCrewUndockedAtMs].reduce((latest, at) => (at != null && at > latest ? at : latest), 0n);
+  const saleDockedAtMs = dockedReceipt ? BigInt(dockedReceipt.dockedAtMs) : crewStopMs(ship);
   const settled = await recordCrewSettlement(tx, dock.ship, members, { settlement, payout, deferred, saleDockedAtMs });
   return { ship: { ...dock.ship, crew: settled.crew }, docking: dock.docking, settled };
 }
