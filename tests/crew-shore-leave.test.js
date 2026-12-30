@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, spentDockReceipt, undockReceipt } from './helpers.js';
+import { addCrew, app, call, closeApp, credits, dockedReceipt, giveSkills, json, newPilot, receiptAtOrigin, setCredits, signedOffer, spentDockReceipt, undockReceipt } from './helpers.js';
 import { fatigueIntervals, flakyDeparture, shoreLeaveTerms } from '../src/lib/crew-docking.js';
 import { FLIGHT_STIPEND_CREDITS, SHORE_LEAVE_GRACE_MS, SHORE_LEAVE_DECAY_INTERVAL_MS } from '../src/config/crew.js';
 
@@ -167,6 +167,13 @@ describe('POST /game/crew/shore-leave', () => {
         assert.equal(res.credits, balance);
       }
     }
+  });
+  test('a rescued member whom Shore Contacts would not have spared any loss reports none saved', async () => {
+    const f = await flight({ minutes: 120, morale: 20 });
+    await giveSkills(f.pilot, ['C2_SHORE_CONTACTS']);
+    const [effect] = json(await shore(f.pilot, f.receipt, { payResignedArrears: true })).docking.effects;
+    // Five fatigue intervals empty 20 morale with or without the upgrade, and the rescue lifts both to 15.
+    assert.deepEqual([effect.fatigueIntervals, effect.morale, effect.moraleLossWithoutShoreContacts], [5, 15, undefined]);
   });
   test('a prior chart payout suppresses the long-flight stipend, and replaying the chart cannot mark the next flight paid', async () => {
     const f = await flight();

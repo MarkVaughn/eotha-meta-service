@@ -198,7 +198,10 @@ export async function recordCrewDock(tx, ship, receipt, {
     if (member.detained) continue;
     if (rescued.has(member.id)) {
       // Exactly one arrears recovery gain, never an additional station gain at the same dock.
-      member.morale = moraleAfterCappedGain(member, MORALE_GAIN_PAY_ARREARS, leaveTerms.get(member.id)?.cap ?? cap);
+      const arrearsCap = leaveTerms.get(member.id)?.cap ?? cap;
+      const without = bare.get(member.id);
+      if (without !== undefined) bare.set(member.id, moraleAfterCappedGain({ ...member, morale: without }, MORALE_GAIN_PAY_ARREARS, arrearsCap));
+      member.morale = moraleAfterCappedGain(member, MORALE_GAIN_PAY_ARREARS, arrearsCap);
     } else if (recovery && aboard.has(member.id) && member.morale > 0) {
       const terms = leaveTerms.get(member.id);
       const without = bare.get(member.id);
