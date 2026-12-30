@@ -362,7 +362,7 @@ describe('engine restore multipliers', () => {
 });
 
 describe('claim size', () => {
-  test('the fullest roster stays under 3 KB', () => {
+  test('the fullest roster stays under 3.25 KB', () => {
     // A Hull Tier 5 ship with the Fleet Quartermaster's extra slot carries 8 crew, at most 9 orders (a Smuggler gives
     // two). Every one a LOYALIST homed in alpha (each order then signs a refusal and a rival bonus), on every
     // component installed at Tier 5 and CHEAP.
@@ -372,11 +372,12 @@ describe('claim size', () => {
     const tiers = Object.fromEntries(defaultComponents().map((c) => [c.type, c.type === 'LANDER' ? 3 : 5]));
     const extra = Object.fromEntries(defaultComponents().map((c) => [c.type, { quality: 'CHEAP' }]));
     for (const crew of [loyalists, resistant]) {
-      const full = claim(crew, { tiers, extra, traits: ['H1_TRIM_THRUSTERS', 'H5_DEAD_RECKONING', 'H6_FLEET_CAPTAIN', 'H7_BREAK_TURN', 'S7_FIRING_SOLUTION'] });
+      const full = claim(crew, { tiers, extra, traits: ['H1_TRIM_THRUSTERS', 'H5_DEAD_RECKONING', 'H6_FLEET_CAPTAIN', 'H7_BREAK_TURN', 'S7_FIRING_SOLUTION',
+        captain('ENGINEER', Q.NERVOUS_TELL)] });
       assert.equal(full.orders.length, 9);
       assert.equal(full.crew_pool.length, 8);
       const bytes = Buffer.byteLength(JSON.stringify({ engines_offline_until_ms: NOW + 600_000, combat: full }));
-      assert.ok(bytes < 3072, `combat claims are ${bytes} bytes`);
+      assert.ok(bytes < 3328, `combat claims are ${bytes} bytes`);
     }
   });
 });

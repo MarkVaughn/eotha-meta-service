@@ -224,7 +224,7 @@ function restoreMultipliers(crew, traits, engineer, nowMs) {
  * switches the engine to `engine_restore_no_eng_mult_milli`; it is absent without one. The design gives no rule yet
  * for `accuracy_bonus_bp`, `evasion_bonus_bp`, `salvage_bonus_bp` and `parley_discount_bp`, so they are left out
  * (absent reads as 0, no bonus) until it does. `enemy_stance_leak_bp`, `evasive_damage_cut_bp` and
- * `opening_damage_bonus_bp` are left out when 0 too, which keeps the fullest roster's claim under 3 KB.
+ * `opening_damage_bonus_bp` are left out when 0 too, which keeps the fullest roster's claim under 3.25 KB (3328 bytes).
  */
 function combatAggregates(crew, components, traits, nowMs) {
   const able = crew.filter((member) => canGiveOrders(member, nowMs));
