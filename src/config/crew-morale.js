@@ -204,6 +204,41 @@ export function settleUtilization(member, settlement, ctx, { deferred, traits })
 }
 
 /**
+ * What a chart or cargo sale does to one active crew member, in the docking signed `dockedAtMs` (a BigInt): the
+ * sales of one docking are one job for morale and the idle streak, used if any of them used the member's class, in
+ * whatever order they come. `{ utilized, morale, unutilizedStreak, sale }`, `utilized` being this sale's own and
+ * `sale` the columns to store on the member. The first sale of a docking settles as settleUtilization does. A later
+ * one moves only what the job still owes: the first to use a member counted idle gives the idle loss back and clears
+ * the streak, and the first paid one that uses them gives the gain. A member who has resigned (morale 0) gets neither.
+ */
+export function settleSaleJob(member, settlement, ctx, { deferred, traits, dockedAtMs }) {
+  const first = settleUtilization(member, settlement, ctx, { deferred, traits });
+  const { utilized } = first;
+  if (member.saleDockedAtMs !== dockedAtMs) {
+    return { ...first, sale: {
+      saleDockedAtMs: dockedAtMs,
+      saleUsed: utilized,
+      saleGained: utilized && !deferred && member.morale > 0,
+      saleIdleLoss: utilized ? 0 : member.morale - first.morale
+    } };
+  }
+  const sale = { saleDockedAtMs: dockedAtMs, saleUsed: member.saleUsed, saleGained: member.saleGained, saleIdleLoss: member.saleIdleLoss };
+  let { morale, unutilizedStreak } = member;
+  if (utilized) {
+    if (!sale.saleUsed) {
+      if (morale > 0) morale = clampMorale(morale + sale.saleIdleLoss);
+      unutilizedStreak = 0;
+      Object.assign(sale, { saleUsed: true, saleIdleLoss: 0 });
+    }
+    if (!sale.saleGained && !deferred && morale > 0) {
+      morale = moraleAfterGain({ ...member, morale }, MORALE_GAIN_UTILIZED_PAID);
+      sale.saleGained = true;
+    }
+  }
+  return { utilized, morale, unutilizedStreak, sale };
+}
+
+/**
  * The seniority XP a member earns from a base of `captainXp` (the XP a mission awarded the Captain to a
  * utilized member, or the engine's `seniorityXpEarned` from an expedition): the quirk's multiplier, a
  * LOYALIST's `homeXpMult` on top when `settlement` is for its home faction, and the pilot quirk among the

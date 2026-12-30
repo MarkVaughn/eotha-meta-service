@@ -5,6 +5,7 @@ import {
   BERTH_UNPAID_CODE, DOCKED_RECEIPT_CODES, STATION_LOCKOUT_CODE, array, berthUnpaidProps, boolean, claimKeyUnavailable,
   dictionary, enumOf, errorBody, integer, nullable, number, object, standardErrors, stationLockoutProps, string
 } from './shared.js';
+import { leaveFields } from './crew.js';
 
 // Answer schemas of the captain routes (src/routes/game/captain.js; see src/schemas/shared.js for the rules). The captain view,
 // the retired-captain dossier and the refusal helpers are also used by src/schemas/captain-retirement.js.
@@ -270,10 +271,11 @@ export const restResponses = {
           flightMs: { type: 'integer', description: 'The flight time counted since the last leave.' },
           receiptGapMs: { type: 'integer' },
           recovery: { type: 'boolean', description: 'Whether the docking itself gave the crew shore leave.' },
+          ...leaveFields,
           effects: array(restEffect, { description: 'What recording the docking did to each crew member.' }),
           departed: array(string, { description: 'The ids of the crew who resigned and left.' })
         }, { required: ['applied'] }),
-        description: "How the receipt's docking was recorded before the stay; only applied is present when it was not recorded."
+        description: "How the receipt's docking was recorded before the stay; when it was not recorded, only applied, nextLeaveAtMs and leaveRefused are present. nextLeaveAtMs counts the stay itself."
       },
       ship_attributes: shipAttributes,
       token

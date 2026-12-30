@@ -45,6 +45,7 @@ import {
   partisanMoraleDelta,
   promotionTerms,
   seniorityXpGain,
+  settleSaleJob,
   abandonPenalty,
   covertAcceptPenalty,
   isUtilized,
@@ -524,8 +525,11 @@ export async function recordRescueGratitude(tx, ship, settled = []) {
  * berth of the crew aboard: mess-hall friction (`berthFriction`) or cohesion (`berthCohesion`), see
  * berthTension. Returns `{ crew, effects }`: the active crew as stored now (for the
  * token the caller reissues) and what happened to each member who changed.
+ *
+ * A chart or cargo sale made in a docking passes its `saleDockedAtMs`: the sales of that docking are then one job
+ * for morale and the idle streak (settleSaleJob), while arrears and the loss for deferred pay stay per sale.
  */
-export async function recordCrewSettlement(tx, ship, payroll, { settlement, payout, deferred, captainXp = 0, factionDeltas = [], cleanCovert = false }) {
+export async function recordCrewSettlement(tx, ship, payroll, { settlement, payout, deferred, captainXp = 0, factionDeltas = [], cleanCovert = false, saleDockedAtMs = null }) {
   // Preserve the payout time across dock consumption; a stale/pre-leg payout cannot waive a new leg.
   const lastCrewPayoutAtMs = BigInt(Date.now());
   await tx.spaceship.update({ where: { id: ship.id }, data: { crewPayoutSinceDock: true, lastCrewPayoutAtMs } });
@@ -541,9 +545,13 @@ export async function recordCrewSettlement(tx, ship, payroll, { settlement, payo
   for (const member of payroll) {
     let { morale, unutilizedStreak, seniorityXp, unpaidArrearsCredits } = member;
     const effect = { crewId: member.id, crewClass: member.crewClass, moraleBefore: morale };
+    let sale = {};
     if (aboard.has(member.id)) {
-      const used = settleUtilization(member, settlement, ctx, { deferred, traits: ship.traits });
+      const used = saleDockedAtMs == null
+        ? settleUtilization(member, settlement, ctx, { deferred, traits: ship.traits })
+        : settleSaleJob(member, settlement, ctx, { deferred, traits: ship.traits, dockedAtMs: saleDockedAtMs });
       ({ morale, unutilizedStreak } = used);
+      sale = used.sale ?? {};
       effect.utilized = used.utilized;
       effect.unutilizedStreak = unutilizedStreak;
       if (used.quirkEffects) effect.quirkEffects = used.quirkEffects;
@@ -573,9 +581,12 @@ export async function recordCrewSettlement(tx, ship, payroll, { settlement, payo
       effect.deferredCredits = deferredCredits;
       effect.unpaidArrearsCredits = unpaidArrearsCredits;
     }
-    if (morale === member.morale && unutilizedStreak === member.unutilizedStreak && seniorityXp === member.seniorityXp
-        && unpaidArrearsCredits === member.unpaidArrearsCredits) continue;
-    await tx.crewMember.update({ where: { id: member.id }, data: { morale, unutilizedStreak, seniorityXp, unpaidArrearsCredits } });
+    const moved = morale !== member.morale || unutilizedStreak !== member.unutilizedStreak || seniorityXp !== member.seniorityXp
+      || unpaidArrearsCredits !== member.unpaidArrearsCredits;
+    // What the docking's sales have counted is stored even when this sale moved nothing.
+    if (!moved && Object.entries(sale).every(([column, value]) => member[column] === value)) continue;
+    await tx.crewMember.update({ where: { id: member.id }, data: { morale, unutilizedStreak, seniorityXp, unpaidArrearsCredits, ...sale } });
+    if (!moved) continue;
     effects.push({ ...effect, morale, moraleBand: moraleBand(morale, member.quirkId) });
   }
   return { crew: await activeCrewOf(tx, ship.id), effects };

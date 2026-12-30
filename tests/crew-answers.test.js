@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { addCrew, app, call, closeApp, dockedReceipt, newPilot, pinCrewBoard, receiptAtOrigin, setCredits, signedOffer } from './helpers.js';
+import { SHORE_LEAVE_COOLDOWN_MS } from '../src/config/crew.js';
 import { expectConforms } from './schema-conformance.js';
 import { DockableKind } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 import { generateCrewBoard } from '../src/lib/crew-generator.js';
@@ -499,7 +500,7 @@ describe('POST /game/crew/shore-leave', () => {
     assert.equal(first.docking.recovery, true);
     assert.equal(first.crew.length, 1);
     const again = await expectAnswer(await shoreLeave(pilot, receipt), 200, 'POST', '/game/crew/shore-leave');
-    assert.deepEqual(again.docking, { applied: false });
+    assert.deepEqual(again.docking, { applied: false, nextLeaveAtMs: receipt.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS, leaveRefused: 'same_docking' });
   });
 
   test('a resigned crew member leaves, or is rescued for twice their arrears', async () => {

@@ -4,6 +4,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { addCrew, app, call, closeApp, credits, dockedReceipt, json, newPilot, receiptAtOrigin, setCredits, signedOffer, undockReceipt } from './helpers.js';
+import { SHORE_LEAVE_COOLDOWN_MS } from '../src/config/crew.js';
 import { flakyDeparture } from '../src/lib/crew-docking.js';
 import { DockClass } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 
@@ -86,7 +87,8 @@ describe('a docking while customs hold a member', () => {
     assert.deepEqual(body.docking.departed, [aboard.id]);
     assert.equal(await row(aboard), null);
     assert.notEqual(await row(held), null);
-    assert.deepEqual((await shore(pilot, receipt)).docking, { applied: false });
+    assert.deepEqual((await shore(pilot, receipt)).docking,
+      { applied: false, nextLeaveAtMs: receipt.dockedAtMs + SHORE_LEAVE_COOLDOWN_MS, leaveRefused: 'same_docking' });
   });
 
   test('the inn and the free leave before it lift only the member aboard', async () => {

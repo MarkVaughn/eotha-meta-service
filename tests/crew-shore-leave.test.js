@@ -93,7 +93,7 @@ describe('POST /game/crew/shore-leave', () => {
     const before = await row(f.crew.id);
     for (const at of [f.end, f.start, f.end - 1]) {
       const repeated = await shore(f.pilot, makeReceipt(f.pilot, f.station, at));
-      assert.deepEqual(json(repeated).docking, { applied: false });
+      assert.deepEqual(json(repeated).docking, { applied: false, nextLeaveAtMs: f.start + 15 * MIN, leaveRefused: 'same_docking' });
     }
     assert.equal((await row(f.crew.id)).morale, before.morale);
     assert.equal(await credits(f.pilot), 1000);

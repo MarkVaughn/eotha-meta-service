@@ -334,7 +334,7 @@ describe('cartography', () => {
 
     let res = await sell(pilot, { planetId: 'planet-1' });
     assert.equal(res.statusCode, 200);
-    const unmoved = { docking: { applied: false }, sold: true, crewShareCredits: 0, crewPayouts: [] };
+    const unmoved = { docking: { applied: false, leaveRefused: 'same_docking' }, sold: true, crewShareCredits: 0, crewPayouts: [] };
     assert.deepEqual(json(res), { ...unmoved, rewardCredits: 500, newBalance: 500, grossCredits: 500, netCredits: 500 });
 
     res = await sell(pilot, { systemH3: SYSTEM });

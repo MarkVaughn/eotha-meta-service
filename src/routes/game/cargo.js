@@ -16,12 +16,12 @@ import {
 } from '../../lib/cargo.js';
 import { SETTLEMENT } from '../../config/crew-morale.js';
 import { amnestyFee } from '../../config/regulation.js';
-import { deductCrewRevenueShare, oreSaleBonusCredits, payrollCrewOf, recordCrewSettlement } from '../../lib/crew.js';
+import { deductCrewRevenueShare, oreSaleBonusCredits, payrollCrewOf } from '../../lib/crew.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { dockedCargoRefusal, releaseHold } from '../../lib/docked-cargo.js';
 import { MAX_ORE_OFFERS, dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
-import { recordCrewDock } from '../../lib/crew-docking.js';
+import { recordCrewSale } from '../../lib/crew-docking.js';
 import { awardDomesticOre, domesticOre, needsStationProof } from '../../lib/domestic-sale.js';
 import { planExportClearance } from '../../lib/export-toll.js';
 import { runningMiningPermit } from '../../lib/mining-permits.js';
@@ -47,7 +47,7 @@ const manifestSchema = {
 const sellSchema = {
   tags: ['cargo'],
   summary: 'Sell cargo',
-  description: 'Credits a sale record the engine signed, once per nonce, less the crew\'s share, and stores what remains in the hold. A repeat answers the first sale with the current balance.',
+  description: 'Credits a sale record the engine signed, once per nonce, less the crew\'s share, and stores what remains in the hold. A repeat answers the first sale with the current balance. The chart and cargo sales of one docking are one job for the crew\'s morale and idle streak.',
   security: SECURITY,
   response: sellResponses,
   body: {
@@ -255,11 +255,9 @@ export default async function cargoRoutes(fastify) {
               soldAtMs: BigInt(saleRecord.soldAtMs)
             }
           });
-          settled = await recordCrewSettlement(tx, ship, payroll, {
-            settlement: { kind: SETTLEMENT.CARGO_SALE }, payout: split, deferred: deferCrewPay
-          });
-          ship = { ...ship, crew: settled.crew };
-          if (dockedReceipt) ({ ship, docking } = await recordCrewDock(tx, ship, dockedReceipt, { payoutSettled: true }));
+          ({ ship, docking, settled } = await recordCrewSale(tx, ship, payroll, {
+            dockedReceipt, settlement: { kind: SETTLEMENT.CARGO_SALE }, payout: split, deferred: deferCrewPay
+          }));
           // The token carries the standings, so it is reissued with them as they now stand.
           if (domesticReputation !== 0) ship = { ...ship, factions: await factionsClaim(tx, playerId) };
         } else {
