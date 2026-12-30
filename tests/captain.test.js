@@ -290,7 +290,7 @@ describe('captain over HTTP', () => {
   });
 
   test('H1, S1, S5 and C5 sign the docking, extraction, distress and inspection attributes', async () => {
-    const pilot = await captainWith(LEVEL_XP[6], ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'C1_HARD_BARGAINER', 'C2_SHORE_CONTACTS']);
+    const pilot = await captainWith(LEVEL_XP[7], ['S1_LONG_BASELINE', 'S2_PULSE_CYCLING', 'C1_HARD_BARGAINER', 'C2_SHORE_CONTACTS']);
     assert.equal((await unlockDocked(pilot, 'S5_PROSPECTOR_EYE')).statusCode, 200);
     assert.equal((await unlockDocked(pilot, 'H1_TRIM_THRUSTERS')).statusCode, 200);
     const res = await unlockDocked(pilot, 'C5_SMUGGLER_HOLD');

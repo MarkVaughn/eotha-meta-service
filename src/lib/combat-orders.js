@@ -223,7 +223,8 @@ function restoreMultipliers(crew, traits, engineer, nowMs) {
  * `traits` (effect ids: see effectIdsFor) and the components. `engineer_crew_id` names the Engineer whose injury
  * switches the engine to `engine_restore_no_eng_mult_milli`; it is absent without one. The design gives no rule yet
  * for `accuracy_bonus_bp`, `evasion_bonus_bp`, `salvage_bonus_bp` and `parley_discount_bp`, so they are left out
- * (absent reads as 0, no bonus) until it does, which keeps the fullest roster's claim under 3 KB.
+ * (absent reads as 0, no bonus) until it does. `enemy_stance_leak_bp`, `evasive_damage_cut_bp` and
+ * `opening_damage_bonus_bp` are left out when 0 too, which keeps the fullest roster's claim under 3 KB.
  */
 function combatAggregates(crew, components, traits, nowMs) {
   const able = crew.filter((member) => canGiveOrders(member, nowMs));
@@ -234,6 +235,10 @@ function combatAggregates(crew, components, traits, nowMs) {
   const engineer = able.find((member) => member.crewClass === 'ENGINEER') ?? null;
   const restore = restoreMultipliers(crew, traits, engineer, nowMs);
   const shieldedHold = workingTier(components, 'CARGO') >= SHIELDED_HOLD_MIN_CARGO_TIER ? SHIELDED_HOLD_CARGO_PROTECTION_BP : 0;
+  const stanceLeak = withCaptain(crew, traits).some((member) => !member.detained && quirkKey(member) === 'NERVOUS_TELL')
+    ? NERVOUS_TELL_STANCE_LEAK_BP : 0;
+  const evasiveCut = quirkSum(traits, 'evasiveDamageCutBp');
+  const openingBonus = quirkSum(traits, 'openingDamageBonusBp');
   return {
     max_orders_per_beat: hullTier <= SMALL_HULL_MAX_TIER ? MAX_ORDERS_PER_BEAT_SMALL_HULL : MAX_ORDERS_PER_BEAT,
     disengage_beat_delta: able.some((member) => member.crewClass === 'PILOT' && rankIndex(member.rank) >= rankIndex(DISENGAGE_PILOT_MIN_RANK))
@@ -245,10 +250,9 @@ function combatAggregates(crew, components, traits, nowMs) {
     wear_mult_milli: Math.max(WEAR_MULT_FLOOR_MILLI, toMilli(1 - classShare(able, 'ENGINEER', ENGINEER_WEAR_REDUCTION))),
     sentinel_response_mult_milli: toMilli(1 - classShare(able, 'COMMS_OFFICER', COMMS_SENTINEL_RESPONSE_REDUCTION)),
     first_strike_bonus_bp: Math.round(classShare(able, 'SMUGGLER', SMUGGLER_FIRST_STRIKE_BP)),
-    enemy_stance_leak_bp: withCaptain(crew, traits).some((member) => !member.detained && quirkKey(member) === 'NERVOUS_TELL')
-      ? NERVOUS_TELL_STANCE_LEAK_BP : 0,
-    evasive_damage_cut_bp: quirkSum(traits, 'evasiveDamageCutBp'),
-    opening_damage_bonus_bp: quirkSum(traits, 'openingDamageBonusBp'),
+    ...(stanceLeak > 0 && { enemy_stance_leak_bp: stanceLeak }),
+    ...(evasiveCut > 0 && { evasive_damage_cut_bp: evasiveCut }),
+    ...(openingBonus > 0 && { opening_damage_bonus_bp: openingBonus }),
     ...(engineer && { engineer_crew_id: engineer.id }),
     engine_restore_mult_milli: restore.withEngineer,
     engine_restore_no_eng_mult_milli: restore.withoutEngineer,
