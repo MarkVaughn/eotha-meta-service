@@ -313,6 +313,29 @@ describe('a mission past its last hand-in', () => {
     });
   }
 
+  for (const apart of [false, true]) {
+    test(`late claims for two missions closed ${apart ? 'one after the other' : 'together'} fly the colors again`, async () => {
+      const pilot = await newPilot('Late');
+      const held = [];
+      for (let i = 0; i < 2; i += 1) held.push(await hold(pilot, research(pilot, { reputation_change: 0 })));
+      // Each expiry charges 8: 505 falls to 489, and only both refunds bring it back to the 500 colors take.
+      await app.prisma.playerReputation.create({ data: { playerId: pilot.id, factionId: 'alpha', standing: 505 } });
+      await app.prisma.player.update({ where: { id: pilot.id }, data: { activeColorsFactionId: 'alpha' } });
+      const first = await age(pilot, held[0], 2 * MIN);
+      if (apart) await read(pilot);
+      const second = await age(pilot, held[1], MIN);
+      await read(pilot);
+      const colors = async () => (await app.prisma.player.findUnique({ where: { id: pilot.id } })).activeColorsFactionId;
+      assert.equal(await standing(pilot), 489);
+      assert.equal(await colors(), null);
+      for (const [active, flown] of [[first, null], [second, 'alpha']]) {
+        const res = await complete(pilot, active);
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(await colors(), flown);
+      }
+    });
+  }
+
   test('a late claim that is refused leaves the mission closed', async () => {
     const pilot = await newPilot('Late');
     const offer = OFFERS.MISSION_TYPE_GATHER(pilot);

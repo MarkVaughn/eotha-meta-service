@@ -56,8 +56,8 @@ export async function abandonHeldMission(tx, { playerId, ship, row, outcome, rea
       reputationLoss,
       reason,
       expiryUnread: expired,
-      // Kept to reopen it, and to undo colors the close stopped flying.
-      ...(expired && { acceptedAt: row.acceptedAt, colorsFactionId: colors && !(await colorsOf(tx, playerId)) ? colors : null }),
+      // Kept to reopen it.
+      ...(expired && { acceptedAt: row.acceptedAt }),
       ...((expired || offer.carries_contraband_or_operative) && { offer }),
       abandonedAt: new Date(abandonedAtMs),
       ...(hostage && {
@@ -68,6 +68,13 @@ export async function abandonHeldMission(tx, { playerId, ship, row, outcome, rea
       })
     }
   });
+  // Every expired row keeps the colors an expiry stopped flying, so whichever is reopened can fly them again.
+  if (expired && !(await colorsOf(tx, playerId))) {
+    const lost = colors ?? (await tx.abandonedMission.findFirst({
+      where: { playerId, reason: EXPIRED_REASON, colorsFactionId: { not: null } }
+    }))?.colorsFactionId;
+    if (lost) await tx.abandonedMission.updateMany({ where: { playerId, reason: EXPIRED_REASON }, data: { colorsFactionId: lost } });
+  }
   const passengersAboard = hostage ? ship.passengersAboard : unboarded(ship, offer.required_berths);
   await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
   return passengersAboard;

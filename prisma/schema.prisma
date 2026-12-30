@@ -406,7 +406,7 @@ model CompletedMission {
 // hostage state. A mission the server closed because it was too late to hand in has `reason` expired (a later
 // disembark or capture replaces it, as any reason); `expiryUnread` is true until GET /game/missions/active has told the
 // client of it. Such a row is dated when the mission expired, and keeps `offer`, `acceptedAt` and `colorsFactionId`
-// (the colors the close stopped flying) so that a claim completed in time can reopen it, deleting the row. The columns are additions only (existing rows have no hostages and nothing unread).
+// (the colors an expiry stopped flying, on every expired row) so that a claim completed in time can reopen it, deleting the row. The columns are additions only (existing rows have no hostages and nothing unread).
 model AbandonedMission {
   id              String   @id @default(uuid()) @db.Uuid
   playerId        String   @db.Uuid
