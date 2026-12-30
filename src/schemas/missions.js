@@ -285,7 +285,7 @@ export const completeResponses = {
     ]
   }),
   ...standardErrors({ validated: true }),
-  400: refused('The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired, has code mission_expired.',
+  400: refused('The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired that customs has since seized, has code mission_expired.',
     [VALIDATION_CODE, 'mission_expired']),
   402: gatePayment(),
   403: refused('The claim is another pilot\'s or badly signed (no code), or the docked receipt sent is not this pilot\'s or has expired.',

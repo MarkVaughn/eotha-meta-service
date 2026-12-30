@@ -6743,7 +6743,7 @@
         "tags": [
           "missions"
         ],
-        "description": "For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit; the reasons end at the loss that would make the member resign. Berth friction and cohesion, the same for every mission, are left out. Changes nothing, apart from closing an expired mission it comes across; no docked receipt is needed and no signature is checked.",
+        "description": "For each offer, in order, every working crew member aboard (morale above 0, not held by customs, not on standby): whether they like it, why, and the morale that accepting it and completing it on time, undetected, without a bribe and paid in full would move them by, before the 0 to 100 limit; the reasons end at the loss that would make the member resign. Berth friction and cohesion, the same for every mission, are left out. Changes nothing; no docked receipt is needed and no signature is checked.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9060,12 +9060,12 @@
             }
           },
           "400": {
-            "description": "The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired, has code mission_expired.",
+            "description": "The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired that customs has since seized, has code mission_expired.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired, has code mission_expired.",
+                  "description": "The request failed validation, or the claim does not match the mission. A claim past the late window, or for a mission closed as expired that customs has since seized, has code mission_expired.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",

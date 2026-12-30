@@ -2,11 +2,12 @@
 // hand in (expiresAtMs) is closed by no timer but by the next request that reads or changes the pilot's missions, as an
 // abandon away from its origin, less the cooldown and the crew's morale, and dated when it expired. A claim completed
 // in time reopens it (reopenExpiredMission).
+import { FLYING_COLORS_MIN_REP } from '../config/factions.js';
 import { expiresAtMs } from '../config/missions.js';
 import { abandonOutcome } from './abandon-terms.js';
 import { isLegacyRow } from './mission-offer.js';
 import { lockPilot } from './pilot-lock.js';
-import { LEDGER_REASONS, adjustReputation } from './reputation.js';
+import { LEDGER_REASONS, adjustReputation, standingsOf } from './reputation.js';
 
 /** The `AbandonedMission.reason` of a mission closed because it expired. */
 export const EXPIRED_REASON = 'expired';
@@ -124,7 +125,7 @@ export async function reopenExpiredMission(tx, playerId, missionId) {
   if (charge) {
     await adjustReputation(tx, playerId, row.factionId, -charge.factionDelta, { reason: LEDGER_REASONS.MISSION_ABANDONED, missionId });
   }
-  if (row.colorsFactionId) {
+  if (row.colorsFactionId && (await standingsOf(tx, playerId))[row.colorsFactionId] >= FLYING_COLORS_MIN_REP) {
     await tx.player.updateMany({ where: { id: playerId, activeColorsFactionId: null }, data: { activeColorsFactionId: row.colorsFactionId } });
   }
   // A hostage party never left.
