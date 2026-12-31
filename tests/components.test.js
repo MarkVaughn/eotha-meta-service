@@ -59,7 +59,7 @@ describe('computeShipAttributes', () => {
       max_shield_hp: 1000, shield_regen_rate: 50,
       radar_range_m: 4000, identification_range_m: 2000, cargo_capacity_m3: 320, stealth_rating: 0.8,
       signature_dissipation_rate: 2.2,
-      weapon_dps: 200, weapon_range_m: 1000, weapon_energy_draw: 75, shield_energy_draw: 45,
+      weapon_dps: 200, weapon_range_m: 1000, weapon_energy_draw: 75, shield_energy_draw: 45, shield_tier: 5,
       energy_capacity: 1500, energy_regen_rate: 56.25,
       comms_range_m: 25000, max_speed_mps: 343,
       passenger_capacity: 50,
@@ -102,7 +102,7 @@ describe('computeShipAttributes', () => {
 
   test('Tier 0 optional components yield 0 stats (baseline nominal for rate multipliers)', () => {
     const zeroedAttrsByType = {
-      SHIELDS: ['max_shield_hp', 'shield_regen_rate', 'shield_energy_draw'],
+      SHIELDS: ['max_shield_hp', 'shield_regen_rate', 'shield_energy_draw', 'shield_tier'],
       WEAPONS: ['weapon_dps', 'weapon_range_m', 'weapon_energy_draw'],
       CARGO: ['cargo_capacity_m3', 'cargo_tier'],
       STEALTH: ['stealth_rating'],
@@ -119,6 +119,18 @@ describe('computeShipAttributes', () => {
     const stealthOff = computeShipAttributes([{ type: 'STEALTH', tier: 0 }]);
     assert.equal(stealthOff.stealth_rating, 0);
     assert.equal(stealthOff.signature_dissipation_rate, 1.0);
+  });
+
+  test('reports the SHIELDS component tier as shield_tier for tiers 1 to 5, whatever the hull', () => {
+    for (let tier = 1; tier <= 5; tier++) {
+      assert.equal(computeShipAttributes([{ type: 'HULL', tier: 3 }, { type: 'SHIELDS', tier }]).shield_tier, tier);
+    }
+    assert.equal(computeShipAttributes([{ type: 'HULL', tier: 3 }]).shield_tier, 0);
+  });
+
+  test('quality, health and the captain do not change shield_tier', () => {
+    const components = [{ type: 'SHIELDS', tier: 4, quality: 'ARTISAN', healthPct: 30 }];
+    assert.equal(computeShipAttributes(components, 0, TRAIT_IDS).shield_tier, 4);
   });
 
   test('maps every energy tier to its recharge and every weapon and shield tier to its energy draw', () => {
@@ -145,6 +157,8 @@ describe('computeShipAttributes', () => {
     const components = [{ type: 'SHIELDS', tier: 2 }, { type: 'WEAPONS', tier: 2 }];
     const a = computeShipAttributes(components, 0, [], [engineer]);
     assert.deepEqual([a.weapon_energy_draw, a.shield_energy_draw], [10, 10]);
+    assert.equal(a.shield_tier, 3);
+    assert.equal(computeShipAttributes([{ type: 'SHIELDS', tier: 0 }], 0, [], [engineer]).shield_tier, 0);
   });
 
   test('maps every lander tier to its away-team capacity and tier', () => {

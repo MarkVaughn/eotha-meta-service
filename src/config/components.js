@@ -107,7 +107,10 @@ export const TIER_TABLE = {
     shield_regen_rate: [5, 10, 20, 35, 50],
     // The energy the shields add to a combat stance's cost each beat (ShipAttributes field 44), before the stance's own
     // share and cap, which are the engine's. Quality, health, captain and crew do not change it.
-    shield_energy_draw: [0, 6, 10, 25, 45]
+    shield_energy_draw: [0, 6, 10, 25, 45],
+    // The effective tier of the fitted shields, the one the values above are taken from (ShipAttributes field 45); 0
+    // without shields. Quality, health, captain and crew do not change it.
+    shield_tier: [1, 2, 3, 4, 5]
   },
   RADAR: {
     radar_range_m: [500, 1000, 1800, 2500, 4000],
