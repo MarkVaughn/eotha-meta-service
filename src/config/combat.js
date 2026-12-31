@@ -19,6 +19,11 @@ export const COMBAT_ORDER_ID = Object.freeze({
   FIELD_DRONE_PATCH: 13
 });
 
+// The simulated time of one combat beat, which a client needs to turn a rate per second into one per round. It has to
+// equal the engine's EXCHANGE_TIME_S in eotha-rtse (src/simulation/combat/mod.rs). It is not the 15 seconds a pilot has
+// to decide.
+export const COMBAT_BEAT_SECONDS = 4;
+
 // What each order costs from CombatState.player_energy, given by a Novice (see orderEnergyCost), and how many beats it
 // cools down for.
 const order = (energyCost, cooldownBeats) => Object.freeze({ energyCost, cooldownBeats });

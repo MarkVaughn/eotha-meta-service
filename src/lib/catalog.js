@@ -8,7 +8,7 @@ import {
   ATTRIBUTE_CEILINGS, ATTRIBUTE_FLOORS, BRANCHES, EARLY_DISCHARGE_FEE_CREDITS, HONORS_RETIRE_MIN_LEVEL, LEGACY_DOCTRINES,
   LEVEL_XP, MAX_ACTIVE_LEGACY_DOCTRINES, MAX_CAPTAIN_LEVEL, PROMOTE_CREW_MIN_MORALE, TIER_2_BRANCH_PREREQ, TIER_3_BRANCH_PREREQ, TRAITS
 } from '../config/captain.js';
-import { CLASS_ORDERS, COMBAT_ORDERS, orderEnergyCost } from '../config/combat.js';
+import { CLASS_ORDERS, COMBAT_BEAT_SECONDS, COMBAT_ORDERS, orderEnergyCost } from '../config/combat.js';
 import {
   ABSENT_BY_DEFAULT, BASE_ATTRIBUTES, COMPONENT_TYPES, ESSENTIAL_COMPONENTS, HULL_BUDGETS, HULL_TIER_COMPONENT_HEADROOM,
   LANDER_TIER_UPGRADE_COST, MAX_TIER, MIN_TIER, OPTIONAL_COMPONENTS, TIER_TABLE, TIER_UPGRADE_COST, ZERO_TIER_OVERRIDES,
@@ -199,10 +199,12 @@ function factionTables() {
   };
 }
 
-// The combat crew orders, one entry per class and order it grants, with what the order costs by the rank of the member
-// who gives it (before captain traits) and its cooldown: the values the session token's combat claim is signed from.
+// The length of a combat beat, and the combat crew orders, one entry per class and order it grants, with what the order
+// costs by the rank of the member who gives it (before captain traits) and its cooldown: the values the session token's
+// combat claim is signed from.
 function combatTables() {
   return {
+    beatSeconds: COMBAT_BEAT_SECONDS,
     orders: Object.entries(CLASS_ORDERS).flatMap(([crewClass, orderIds]) => orderIds.map((orderId) => ({
       orderId,
       crewClass,

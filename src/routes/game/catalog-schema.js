@@ -179,6 +179,8 @@ const crewTables = object({
 });
 
 const combatTables = object({
+  // The simulated time of one combat beat, in seconds.
+  beatSeconds: int,
   orders: array(object({
     // The eotha.rtse.v1.CombatOrderId number.
     orderId: int,
