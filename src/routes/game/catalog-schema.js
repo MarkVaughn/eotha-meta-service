@@ -178,6 +178,17 @@ const crewTables = object({
   }, ['ship', 'crew', 'terms', 'xpMult', 'inspectShield']))
 });
 
+const combatTables = object({
+  orders: array(object({
+    // The eotha.rtse.v1.CombatOrderId number.
+    orderId: int,
+    crewClass: str,
+    // Keyed by rank.
+    energyCost: mapOf(int),
+    cooldownBeats: int
+  }))
+});
+
 const factionTables = object({
   ids: strings,
   rivals: array(strings),
@@ -214,7 +225,7 @@ const portraitTables = object({ options: mapOf(strings) });
 export const catalogSchema = {
   tags: ['catalog'],
   summary: 'The game tables a client copies',
-  description: 'The ship, captain, crew, faction and portrait tables the service enforces, with a content hash. The answer carries the hash as its entity tag: send it back as `If-None-Match` and an unchanged catalog is answered 304 with no body.',
+  description: 'The ship, captain, crew, combat, faction and portrait tables the service enforces, with a content hash. The answer carries the hash as its entity tag: send it back as `If-None-Match` and an unchanged catalog is answered 304 with no body.',
   security: SECURITY,
   response: {
     ...standardErrors(),
@@ -225,6 +236,7 @@ export const catalogSchema = {
       ship: shipTables,
       captain: captainTables,
       crew: crewTables,
+      combat: combatTables,
       factions: factionTables,
       portrait: portraitTables
     }),

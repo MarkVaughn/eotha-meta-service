@@ -42,7 +42,8 @@ import {
   SMUGGLER_FIRST_STRIKE_BP,
   TRAUMA_CHANCE_MULT_FLOOR_MILLI,
   TRAUMA_RESIST_BP_BY_QUIRK,
-  WEAR_MULT_FLOOR_MILLI
+  WEAR_MULT_FLOOR_MILLI,
+  orderEnergyCost
 } from '../config/combat.js';
 import {
   CREW_CLASSES,
@@ -103,7 +104,7 @@ export { rivalFaction };
 
 /** The order `member` (who can give orders) carries for `orderId`, in the claim's shape. */
 function crewOrder(member, orderId) {
-  const { energyCost, cooldownBeats } = COMBAT_ORDERS[orderId];
+  const { cooldownBeats } = COMBAT_ORDERS[orderId];
   const key = quirkKey(member);
   const flaky = key === 'FLAKY' && effectiveMorale(member) < FLAKY_RELIABILITY_MORALE;
   const entry = {
@@ -111,7 +112,7 @@ function crewOrder(member, orderId) {
     crew_id: member.id,
     strength_milli: orderStrengthMilli(member),
     cooldown_beats: cooldownBeats,
-    energy_cost: energyCost,
+    energy_cost: orderEnergyCost(orderId, member.rank),
     reliability_bp: flaky ? FLAKY_RELIABILITY_BP : FULL_RELIABILITY_BP
   };
   // A LOYALIST will not fire on its home faction and fights its rival harder. Only a great faction is a home it
@@ -143,7 +144,8 @@ function workingTier(components, type) {
  * The bridge orders, in order of CombatOrderId. Each member who can give orders grants its class's orders. Two
  * members granting the same order (a Diplomat's and a Smuggler's parley) give one, the stronger (the earlier hired
  * on a tie), since the pilot names an order, not a crew member. A ship with a working STEALTH T3 or better carries
- * its own decoy flare (no crew member, full strength) when no Smuggler gives one at least that strong. The captain's `traits` may lower the
+ * its own decoy flare (no crew member, full strength) unless a Smuggler gives a stronger one, or one as strong that
+ * costs no more. The captain's `traits` may lower the
  * morale an order takes and what a crew order costs (C7_BATTLE_STATIONS), never the ship's own flare; a member whose
  * strength is 0 at its morale gives none.
  */
@@ -161,8 +163,10 @@ function combatOrders(crew, components, traits, nowMs) {
     }
   }
   const flare = byOrder.get(COMBAT_ORDER_ID.DECOY_FLARE);
-  if ((!flare || flare.strength_milli < SHIP_ORDER_STRENGTH_MILLI) && workingTier(components, 'STEALTH') >= SHIP_DECOY_FLARE_MIN_STEALTH_TIER) {
-    const { energyCost, cooldownBeats } = COMBAT_ORDERS[COMBAT_ORDER_ID.DECOY_FLARE];
+  const { energyCost, cooldownBeats } = COMBAT_ORDERS[COMBAT_ORDER_ID.DECOY_FLARE];
+  const shipFlarePreferred = !flare || flare.strength_milli < SHIP_ORDER_STRENGTH_MILLI
+    || (flare.strength_milli === SHIP_ORDER_STRENGTH_MILLI && energyCost < flare.energy_cost);
+  if (shipFlarePreferred && workingTier(components, 'STEALTH') >= SHIP_DECOY_FLARE_MIN_STEALTH_TIER) {
     byOrder.set(COMBAT_ORDER_ID.DECOY_FLARE, {
       order_id: COMBAT_ORDER_ID.DECOY_FLARE,
       crew_id: '',

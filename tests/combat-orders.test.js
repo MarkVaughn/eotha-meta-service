@@ -47,7 +47,10 @@ describe('crew orders', () => {
     const gunner = (overrides) => member('GUNNER', { morale: 40, ...overrides });
     assert.deepEqual(ordersOf([gunner()]), []);
     const [order] = ordersOf([gunner()], { traits });
-    assert.deepEqual([order.energy_cost, order.strength_milli], [26, 600]); // 30 x 0.85 = 25.5
+    assert.deepEqual([order.energy_cost, order.strength_milli], [34, 600]); // an Adept's 40 x 0.85
+    // The 15% comes off the cost rounded for the rank: a Novice's 30 x 0.85 = 25.5, a Master Engineer's 58 x 0.85 = 49.3.
+    assert.equal(ordersOf([gunner({ rank: 'NOVICE' })], { traits })[0].energy_cost, 26);
+    assert.equal(ordersOf([member('ENGINEER', { rank: 'MASTER' })], { traits })[0].energy_cost, 49);
     assert.deepEqual(ordersOf([gunner({ morale: 39 })], { traits }), []);
     // An EAGER member has no strength at all while Disgruntled.
     assert.deepEqual(ordersOf([gunner({ quirkId: Q.EAGER })], { traits }), []);
@@ -83,8 +86,15 @@ describe('crew orders', () => {
     const crew = CREW_CLASS_IDS.filter((c) => c !== 'DIPLOMAT').map((c) => member(c));
     const table = Object.fromEntries(ordersOf(crew).map((o) => [o.order_id, [o.energy_cost, o.cooldown_beats]]));
     assert.deepEqual(table, {
-      1: [30, 2], 2: [35, 2], 3: [25, 2], 4: [20, 2], 5: [25, 2], 6: [15, 2], 7: [10, 3], 8: [30, 2], 9: [15, 3], 10: [30, 3], 11: [10, 3]
+      1: [40, 2], 2: [47, 2], 3: [33, 2], 4: [27, 2], 5: [33, 2], 6: [20, 2], 7: [13, 3], 8: [40, 2], 9: [20, 3], 10: [40, 3], 11: [13, 3]
     });
+  });
+
+  test('an order costs more from a higher rank', () => {
+    const costs = (crewClass) => ['NOVICE', 'ADEPT', 'MASTER'].map((rank) => ordersOf([member(crewClass, { rank })])[0].energy_cost);
+    assert.deepEqual(costs('GUNNER'), [30, 40, 50]);
+    assert.deepEqual(costs('ENGINEER'), [35, 47, 58]);
+    assert.deepEqual(costs('CHEF'), [10, 13, 17]);
   });
 
   test('strength is 1000 x rank x (morale band + quirk class terms)', () => {
@@ -166,9 +176,14 @@ describe('crew orders', () => {
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 2 } }), []);
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 5 }, extra: { STEALTH: { healthPct: 40 } } }), []);
     const flareOf = (crew) => ordersOf(crew, { tiers: { STEALTH: 3 } }).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE);
-    const smuggler = member('SMUGGLER');
-    assert.equal(flareOf([smuggler]).crew_id, smuggler.id);
+    // An Adept's is as strong but costs 40, so the ship's own at 30 replaces it; a stronger one is kept.
+    assert.deepEqual([flareOf([member('SMUGGLER')]).crew_id, flareOf([member('SMUGGLER')]).energy_cost], ['', 30]);
+    const master = member('SMUGGLER', { rank: 'MASTER' });
+    assert.deepEqual([flareOf([master]).crew_id, flareOf([master]).energy_cost], [master.id, 50]);
     assert.equal(flareOf([member('SMUGGLER', { rank: 'NOVICE' })]).crew_id, '');
+    // Without the ship's own, the Smuggler's stays.
+    const adept = member('SMUGGLER');
+    assert.equal(ordersOf([adept]).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE).crew_id, adept.id);
   });
 });
 

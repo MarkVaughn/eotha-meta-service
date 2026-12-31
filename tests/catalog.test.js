@@ -6,11 +6,13 @@ import { LEGACY_DOCTRINES, LEVEL_XP, TOTAL_TRAITS_DEFINED, TRAITS } from '../src
 import {
   COMPONENT_TYPES, HULL_BUDGETS, LANDER_TIER_UPGRADE_COST, TIER_TABLE, TIER_UPGRADE_COST, ZERO_TIER_OVERRIDES, BASE_ATTRIBUTES, upgradeCost
 } from '../src/config/components.js';
+import { CLASS_ORDERS, COMBAT_ORDER_ID } from '../src/config/combat.js';
 import { CREW_CLASSES, CREW_CLASS_IDS, QUIRKS, QUIRK_IDS, QUIRK_WEIGHT_TOTAL } from '../src/config/crew.js';
 import { PILOT_QUIRKS } from '../src/config/pilot-quirks.js';
 import { QUALITY_EFFECTIVENESS, QUALITY_PRICE_MULT, STANDING_BANDS, STANDING_DISCOUNT, standingBand } from '../src/config/outfitting.js';
 import { PORTRAIT_OPTIONS } from '../src/config/pilot.js';
 import { MINING_PERMIT_COSTS, STANDING_TIERS, miningPermitCost, standingTier } from '../src/config/regulation.js';
+import { computeCombatClaim } from '../src/lib/combat-orders.js';
 import { CATALOG, buildCatalog, canonicalJson, catalogContent, catalogHash, etagMatches } from '../src/lib/catalog.js';
 
 before(async () => { await app.ready(); });
@@ -53,7 +55,7 @@ describe('GET /game/catalog', () => {
 
   test('answers every table the service builds, none dropped by the response schema', () => {
     assert.deepEqual(body, buildCatalog());
-    assert.deepEqual(Object.keys(body).sort(), ['captain', 'crew', 'factions', 'hash', 'portrait', 'schemaVersion', 'ship']);
+    assert.deepEqual(Object.keys(body).sort(), ['captain', 'combat', 'crew', 'factions', 'hash', 'portrait', 'schemaVersion', 'ship']);
     assert.deepEqual(CATALOG, buildCatalog());
   });
 
@@ -117,6 +119,22 @@ describe('GET /game/catalog', () => {
     // A quirk with a nested or boolean effect keeps it.
     assert.deepEqual(crew.quirks.find((q) => q.id === 'Q11').stat, [{ delta: 0.05, rank: 'MASTER' }]);
     assert.equal(crew.quirks.find((q) => q.id === 'Q09').zeroWhenDisgruntled, true);
+  });
+
+  test('has every crew order with its cost by rank and its cooldown, as the combat claim signs them', () => {
+    const { orders } = body.combat;
+    assert.deepEqual(orders.map((o) => [o.crewClass, o.orderId]),
+      Object.entries(CLASS_ORDERS).flatMap(([crewClass, ids]) => ids.map((id) => [crewClass, id])));
+    assert.deepEqual(orders.find((o) => o.crewClass === 'GUNNER'), {
+      orderId: COMBAT_ORDER_ID.PRECISION_VOLLEY, crewClass: 'GUNNER', energyCost: { NOVICE: 30, ADEPT: 40, MASTER: 50 }, cooldownBeats: 2
+    });
+    for (const { orderId, crewClass, energyCost, cooldownBeats } of orders) {
+      for (const [rank, cost] of Object.entries(energyCost)) {
+        const member = { id: 'm', crewClass, rank, quirkId: 'Q01', morale: 75, homeFactionId: 'independent' };
+        const signed = computeCombatClaim({ crew: [member] }).orders.find((o) => o.order_id === orderId);
+        assert.deepEqual([signed.energy_cost, signed.cooldown_beats], [cost, cooldownBeats], `${crewClass} ${rank} ${orderId}`);
+      }
+    }
   });
 
   test('has the faction standing bands of the config, the unbounded tier as null', () => {

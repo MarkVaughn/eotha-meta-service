@@ -24,6 +24,7 @@ import {
   maxComponentTierForHull,
   maxTierOf
 } from '../src/config/components.js';
+import { TRAIT_IDS } from '../src/config/captain.js';
 
 describe('computeShipAttributes', () => {
   test('defaults missing components to Tier 1', () => {
@@ -58,8 +59,8 @@ describe('computeShipAttributes', () => {
       max_shield_hp: 1000, shield_regen_rate: 50,
       radar_range_m: 4000, identification_range_m: 2000, cargo_capacity_m3: 320, stealth_rating: 0.8,
       signature_dissipation_rate: 2.2,
-      weapon_dps: 200, weapon_range_m: 1000,
-      energy_capacity: 1500, energy_regen_rate: 75,
+      weapon_dps: 200, weapon_range_m: 1000, weapon_energy_draw: 75, shield_energy_draw: 45,
+      energy_capacity: 1500, energy_regen_rate: 56.25,
       comms_range_m: 25000, max_speed_mps: 343,
       passenger_capacity: 50,
       sensor_range_m: 250, sensor_cooldown_mult: 0.4, sensor_tier: 5,
@@ -101,8 +102,8 @@ describe('computeShipAttributes', () => {
 
   test('Tier 0 optional components yield 0 stats (baseline nominal for rate multipliers)', () => {
     const zeroedAttrsByType = {
-      SHIELDS: ['max_shield_hp', 'shield_regen_rate'],
-      WEAPONS: ['weapon_dps', 'weapon_range_m'],
+      SHIELDS: ['max_shield_hp', 'shield_regen_rate', 'shield_energy_draw'],
+      WEAPONS: ['weapon_dps', 'weapon_range_m', 'weapon_energy_draw'],
       CARGO: ['cargo_capacity_m3', 'cargo_tier'],
       STEALTH: ['stealth_rating'],
       COMMS: ['comms_range_m'],
@@ -118,6 +119,32 @@ describe('computeShipAttributes', () => {
     const stealthOff = computeShipAttributes([{ type: 'STEALTH', tier: 0 }]);
     assert.equal(stealthOff.stealth_rating, 0);
     assert.equal(stealthOff.signature_dissipation_rate, 1.0);
+  });
+
+  test('maps every energy tier to its recharge and every weapon and shield tier to its energy draw', () => {
+    // The engine counts four seconds to a combat beat.
+    const recharge = [40, 60, 87.5, 125, 225];
+    const weaponDraw = [0, 10, 20, 40, 75];
+    const shieldDraw = [0, 6, 10, 25, 45];
+    for (let tier = 1; tier <= 5; tier++) {
+      const a = computeShipAttributes(['ENERGY', 'WEAPONS', 'SHIELDS'].map((type) => ({ type, tier })));
+      assert.equal(a.energy_regen_rate * 4, recharge[tier - 1], `tier ${tier}`);
+      assert.equal(a.weapon_energy_draw, weaponDraw[tier - 1], `tier ${tier}`);
+      assert.equal(a.shield_energy_draw, shieldDraw[tier - 1], `tier ${tier}`);
+    }
+  });
+
+  test('quality, health and the captain do not change the energy draws', () => {
+    const components = ['WEAPONS', 'SHIELDS'].map((type) => ({ type, tier: 4, quality: 'ARTISAN', healthPct: 30 }));
+    const a = computeShipAttributes(components, 0, TRAIT_IDS);
+    assert.deepEqual([a.weapon_energy_draw, a.shield_energy_draw], [40, 25]);
+  });
+
+  test('an Engineer\'s overdrive of the shields raises their energy draw', () => {
+    const engineer = { crewClass: 'ENGINEER', rank: 'MASTER', morale: 75, status: 'ACTIVE', quirkId: 'Q01', juryRigComponentTypes: ['SHIELDS'] };
+    const components = [{ type: 'SHIELDS', tier: 2 }, { type: 'WEAPONS', tier: 2 }];
+    const a = computeShipAttributes(components, 0, [], [engineer]);
+    assert.deepEqual([a.weapon_energy_draw, a.shield_energy_draw], [10, 10]);
   });
 
   test('maps every lander tier to its away-team capacity and tier', () => {
@@ -299,7 +326,9 @@ describe('ship components over HTTP', () => {
 
     // A bigger hull lifts the cap.
     assert.equal((await upgrade(pilot, 'HULL', 3)).statusCode, 200);
-    assert.equal((await upgrade(pilot, 'WEAPONS', 4)).statusCode, 200);
+    const tierFour = await upgrade(pilot, 'WEAPONS', 4);
+    assert.equal(tierFour.statusCode, 200);
+    assert.equal(json(tierFour).ship_attributes.weapon_energy_draw, 40);
     assert.equal(json(await upgrade(pilot, 'WEAPONS', 5)).code, 'tier_above_hull_cap');
   });
 
@@ -654,6 +683,9 @@ describe('ship components over HTTP', () => {
     const shieldsUp = await upgrade(pilot, 'SHIELDS', 1);
     assert.equal(shieldsUp.statusCode, 200);
     assert.equal(json(shieldsUp).ship_attributes.max_shield_hp, 50);
+    // The response schema keeps both energy draws.
+    assert.equal(json(shieldsUp).ship_attributes.shield_energy_draw, 0);
+    assert.equal(json(shieldsUp).ship_attributes.weapon_energy_draw, 0);
   });
 });
 

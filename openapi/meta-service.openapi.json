@@ -362,6 +362,12 @@
           "weapon_range_m": {
             "type": "number"
           },
+          "weapon_energy_draw": {
+            "type": "number"
+          },
+          "shield_energy_draw": {
+            "type": "number"
+          },
           "energy_capacity": {
             "type": "number"
           },
@@ -473,6 +479,8 @@
           "shield_regen_rate",
           "weapon_dps",
           "weapon_range_m",
+          "weapon_energy_draw",
+          "shield_energy_draw",
           "energy_capacity",
           "energy_regen_rate",
           "comms_range_m",
@@ -25798,7 +25806,7 @@
         "tags": [
           "catalog"
         ],
-        "description": "The ship, captain, crew, faction and portrait tables the service enforces, with a content hash. The answer carries the hash as its entity tag: send it back as `If-None-Match` and an unchanged catalog is answered 304 with no body.",
+        "description": "The ship, captain, crew, combat, faction and portrait tables the service enforces, with a content hash. The answer carries the hash as its entity tag: send it back as `If-None-Match` and an unchanged catalog is answered 304 with no body.",
         "security": [
           {
             "bearerAuth": []
@@ -26844,6 +26852,45 @@
                       ],
                       "additionalProperties": false
                     },
+                    "combat": {
+                      "type": "object",
+                      "properties": {
+                        "orders": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "orderId": {
+                                "type": "integer"
+                              },
+                              "crewClass": {
+                                "type": "string"
+                              },
+                              "energyCost": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "integer"
+                                }
+                              },
+                              "cooldownBeats": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "orderId",
+                              "crewClass",
+                              "energyCost",
+                              "cooldownBeats"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "orders"
+                      ],
+                      "additionalProperties": false
+                    },
                     "factions": {
                       "type": "object",
                       "properties": {
@@ -27038,6 +27085,7 @@
                     "ship",
                     "captain",
                     "crew",
+                    "combat",
                     "factions",
                     "portrait"
                   ],
