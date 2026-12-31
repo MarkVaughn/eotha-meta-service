@@ -18,8 +18,7 @@ export const MAX_OFFER_FUTURE_SKEW_MS = 5_000;
 
 // Most missions of each type (the offer's `type`) a pilot may hold at once. The types are
 // independent, so a pilot may hold one passage, three research, one gather, one charting, one convoy
-// escort, one bounty, one survivor passage and one assault mission together. The two assault types (eotha-contracts
-// 1.83.0) are the exception: they share one place, so at most one assault mission of either type is held.
+// escort, one bounty, one survivor passage, one border skirmish and one open assault mission together.
 // A held passage owns its own `required_berths` passengers; the passengers of an abandoned one stay
 // aboard as hostages until dropped (HOSTAGE_*), so a pilot may hold a passage beside them.
 export const MISSION_LIMITS = Object.freeze({
@@ -44,21 +43,16 @@ const SHARED_SLOT_TYPES = ['MISSION_TYPE_RESEARCH', 'MISSION_TYPE_GATHER'];
 const heldOfType = (offers, type) => offers.filter((offer) => offer.type === type).length;
 
 // The most of each type a pilot with `sharedSlots` extra slots and holding `offers` may hold: a shared type's limit
-// counts the extra slots the other shared types are not already using, and an assault type's is taken up by a held
-// mission of the other.
+// counts the extra slots the other shared types are not already using.
 export function missionLimits(offers = [], sharedSlots = 0) {
-  const assaults = offers.filter((offer) => isAssault(offer.type));
-  if (sharedSlots <= 0 && assaults.length === 0) return MISSION_LIMITS;
+  if (sharedSlots <= 0) return MISSION_LIMITS;
   const overBase = (type) => Math.max(0, heldOfType(offers, type) - MISSION_LIMITS[type]);
   return Object.freeze({
     ...MISSION_LIMITS,
-    ...Object.fromEntries(ASSAULT_MISSION_TYPES.map((type) => [
-      type, Math.max(0, MISSION_LIMITS[type] - assaults.filter((offer) => offer.type !== type).length)
-    ])),
-    ...(sharedSlots > 0 && Object.fromEntries(SHARED_SLOT_TYPES.map((type) => {
+    ...Object.fromEntries(SHARED_SLOT_TYPES.map((type) => {
       const usedByOthers = SHARED_SLOT_TYPES.filter((other) => other !== type).reduce((sum, other) => sum + overBase(other), 0);
       return [type, MISSION_LIMITS[type] + Math.max(0, sharedSlots - usedByOthers)];
-    })))
+    }))
   });
 }
 

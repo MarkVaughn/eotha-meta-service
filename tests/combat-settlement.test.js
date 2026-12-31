@@ -1525,7 +1525,8 @@ describe('rival patrols (Faction Envoy)', () => {
       { primaryEnemyFaction: 'gamma' },
       { primaryEnemyFaction: 'independent' },
       { outcome: OUTCOME.DISENGAGED },
-      { outcome: OUTCOME.DEFEAT_DISABLED }
+      { outcome: OUTCOME.DEFEAT_DISABLED },
+      { assaultMissionId: '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c' }
     ]) assert.equal(rivalPatrolFaction({ ...won, ...other }), null, JSON.stringify(other));
   });
 

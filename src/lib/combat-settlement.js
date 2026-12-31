@@ -738,10 +738,11 @@ async function applyMoraleReactions(tx, ship, claim, bare) {
 /**
  * The faction whose patrol-beating standing `claim` earns (C4_FACTION_ENVOY), or null: for a won fight, whoever started
  * it, whose primary enemy was a sentinel or border patrol of a faction with a rival, that rival. A guild warden is a
- * PEACEKEEPER, no faction's patrol.
+ * PEACEKEEPER, no faction's patrol. A fight of an assault run (assault_mission_id) earns none: the mission pays the
+ * standing.
  */
 export const rivalPatrolFaction = (claim) =>
-  (claim.primaryEnemyRole === NpcRole.NPC_ROLE_SENTINEL && isVictory(claim.outcome)
+  (!claim.assaultMissionId && claim.primaryEnemyRole === NpcRole.NPC_ROLE_SENTINEL && isVictory(claim.outcome)
     ? rivalFaction(claim.primaryEnemyFaction)
     : null);
 

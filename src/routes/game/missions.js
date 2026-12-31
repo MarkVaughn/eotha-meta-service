@@ -512,11 +512,6 @@ export default async function missionsRoutes(fastify) {
         });
       }
       const heldOffers = held.map((row) => row.offer);
-      if (isAssault(offer.type) && heldOffers.some((other) => isAssault(other.type))) {
-        return fail(409, 'At most one assault mission can be held at once. Complete or abandon it first.', {
-          code: 'mission_limit_reached', type: offer.type, limit: 1
-        });
-      }
       const sharedSlots = quirkSum(ship.traits, 'sharedMissionSlots');
       if (!underMissionLimit(heldOffers, offer.type, sharedSlots)) {
         const limit = missionLimits(heldOffers, sharedSlots)[offer.type];
@@ -847,8 +842,6 @@ export default async function missionsRoutes(fastify) {
     const stationId = active.offer.origin_station_id;
     const missionId = active.mission_id;
     const bribe = claim.bribePaidCredits;
-    // A withdrawn assault run: its claim signs part of the pay and standing, which are settled as any claim's.
-    const withdrawnAfterWave = claim.withdrawnAfterWave;
 
     try {
       return await prisma.$transaction(async (tx) => {
@@ -895,7 +888,7 @@ export default async function missionsRoutes(fastify) {
         await tx.completedMission.create({
           data: {
             playerId, missionId, factionId: factionId ?? '', rewardCredits, reputationChange: factionId ? claim.reputationChange : 0,
-            bribePaidCredits: bribe, withdrawnAfterWave
+            bribePaidCredits: bribe
           }
         });
         if (active.offer.type === 'MISSION_TYPE_CHARTING') await recordOnboardingCharting(tx, playerId);
@@ -905,9 +898,7 @@ export default async function missionsRoutes(fastify) {
         const payout = deductCrewRevenueShare(payroll, ship.traits, rewardCredits, { deferred });
         const { credits: creditsBefore } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
         const credited = await changeCredits(tx, playerId, payout.netCredits, {
-          reason: bribe > 0 ? CREDIT_REASONS.MISSION_BRIBED
-            : withdrawnAfterWave > 0 ? CREDIT_REASONS.MISSION_WITHDRAWN : CREDIT_REASONS.MISSION,
-          referenceId: missionId,
+          reason: bribe > 0 ? CREDIT_REASONS.MISSION_BRIBED : CREDIT_REASONS.MISSION, referenceId: missionId,
           where: { credits: { lte: MAX_REWARD_CREDITS - payout.netCredits } }
         });
         if (credited === null) throw OVERFLOW;
@@ -935,7 +926,6 @@ export default async function missionsRoutes(fastify) {
         // A pilot quirk raises only an overt mission's gain, a captain skill every mission's.
         const reputationChange = covert ? withSkillReputationBonus(crewed, ship.traits) : withQuirkReputationBonus(crewed, ship.traits);
         const reason = bribe > 0 ? LEDGER_REASONS.COMPLETE_BRIBED
-          : withdrawnAfterWave > 0 ? LEDGER_REASONS.MISSION_WITHDRAWN
           : covert
             ? (claim.wasDetected ? LEDGER_REASONS.COMPLETE_COVERT_DETECTED : LEDGER_REASONS.COMPLETE_COVERT_CLEAN)
             : LEDGER_REASONS.MISSION_COMPLETED;
