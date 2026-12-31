@@ -28366,6 +28366,25 @@
                       "additionalProperties": true,
                       "description": "The standing Faction Envoy earned for beating a patrol of that faction's rival, or null."
                     },
+                    "strikeWing": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "factionId": {
+                          "type": "string"
+                        },
+                        "delta": {
+                          "type": "integer"
+                        },
+                        "standing": {
+                          "type": "integer"
+                        }
+                      },
+                      "additionalProperties": true,
+                      "description": "The standing earned for beating a strike wing of that faction's rival, or null."
+                    },
                     "crime": {
                       "type": [
                         "null",
