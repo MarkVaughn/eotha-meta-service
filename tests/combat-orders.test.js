@@ -169,19 +169,31 @@ describe('crew orders', () => {
     assert.equal(ordersOf([first, member('SMUGGLER')]).find((o) => o.order_id === COMBAT_ORDER_ID.PARLEY_STANDDOWN).crew_id, first.id);
   });
 
-  test('a working STEALTH T3 hull carries its own decoy flare unless a Smuggler\'s is as strong', () => {
+  test('a working STEALTH T3 hull carries its own decoy flare unless a Smuggler\'s is better', () => {
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 3 } }), [{
       order_id: COMBAT_ORDER_ID.DECOY_FLARE, crew_id: '', strength_milli: 1000, cooldown_beats: 3, energy_cost: 30, reliability_bp: 10_000
     }]);
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 2 } }), []);
     assert.deepEqual(ordersOf([], { tiers: { STEALTH: 5 }, extra: { STEALTH: { healthPct: 40 } } }), []);
     const flareOf = (crew) => ordersOf(crew, { tiers: { STEALTH: 3 } }).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE);
-    // An Adept's is as strong, so it is kept at its own cost, with what a LOYALIST adds to it.
+    const flareBy = (overrides) => {
+      const flare = flareOf([member('SMUGGLER', overrides)]);
+      return [flare.crew_id === '' ? 'ship' : 'smuggler', flare.energy_cost];
+    };
+    // An Adept's is only as strong and costs more, so the ship's is used; the Smuggler keeps the parley.
     const smuggler = member('SMUGGLER');
-    assert.deepEqual([flareOf([smuggler]).crew_id, flareOf([smuggler]).energy_cost], [smuggler.id, 40]);
+    assert.deepEqual(ordersOf([smuggler], { tiers: { STEALTH: 3 } }).map((o) => [o.order_id, o.crew_id, o.energy_cost]), [
+      [COMBAT_ORDER_ID.PARLEY_STANDDOWN, smuggler.id, 20], [COMBAT_ORDER_ID.DECOY_FLARE, '', 30]
+    ]);
+    // Without the stealth unit the Adept's is the only one.
+    const alone = ordersOf([smuggler]).find((o) => o.order_id === COMBAT_ORDER_ID.DECOY_FLARE);
+    assert.deepEqual([alone.crew_id, alone.energy_cost], [smuggler.id, 40]);
+    // A LOYALIST's rival bonus keeps it on a tie, with its refusal; without a rival there is no bonus to keep.
     const loyalist = flareOf([member('SMUGGLER', { quirkId: Q.LOYALIST, homeFactionId: 'alpha' })]);
     assert.deepEqual([loyalist.refuse_faction, loyalist.bonus_faction, loyalist.bonus_strength_milli, loyalist.energy_cost], ['alpha', 'beta', 1150, 40]);
-    assert.equal(flareOf([member('SMUGGLER', { rank: 'NOVICE' })]).crew_id, '');
+    assert.deepEqual(flareBy({ quirkId: Q.LOYALIST, homeFactionId: 'gamma' }), ['ship', 30]);
+    assert.deepEqual(flareBy({ rank: 'MASTER' }), ['smuggler', 50]);
+    assert.deepEqual(flareBy({ rank: 'NOVICE' }), ['ship', 30]);
   });
 });
 
