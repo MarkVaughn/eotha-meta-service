@@ -26859,6 +26859,9 @@
                     "combat": {
                       "type": "object",
                       "properties": {
+                        "beatSeconds": {
+                          "type": "integer"
+                        },
                         "orders": {
                           "type": "array",
                           "items": {
@@ -26891,6 +26894,7 @@
                         }
                       },
                       "required": [
+                        "beatSeconds",
                         "orders"
                       ],
                       "additionalProperties": false

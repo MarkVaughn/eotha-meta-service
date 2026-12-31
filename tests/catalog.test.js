@@ -121,6 +121,10 @@ describe('GET /game/catalog', () => {
     assert.equal(crew.quirks.find((q) => q.id === 'Q09').zeroWhenDisgruntled, true);
   });
 
+  test('has the length of a combat beat', () => {
+    assert.equal(body.combat.beatSeconds, 4);
+  });
+
   test('has every crew order with its cost by rank and its cooldown, as the combat claim signs them', () => {
     const { orders } = body.combat;
     assert.deepEqual(orders.map((o) => [o.crewClass, o.orderId]),
