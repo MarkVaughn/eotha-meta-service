@@ -237,6 +237,10 @@ export const CIVILIAN_ATTACK_MORALE_LOSS = 5;
 // include both rivals), gains this much standing with the faction whose colors it flies.
 export const PRIVATEERING_STANDING_GAIN = 10;
 
+// Strike wings (eotha-contracts 1.82.0): a pilot who wins a fight a faction's strike wing opened on it gains this much
+// standing with that faction's rival, once per fight however many ships the wing had.
+export const STRIKE_WING_RIVAL_STANDING_GAIN = 25;
+
 // Crimes (design 6, phase 2B): a pilot who attacks a merchant, a mining barge or a Sentinel in a faction's space is
 // punished by the faction whose standing the claim changes (rep_target_faction, the faction controlling the system),
 // on top of that standing change. Only a great faction (alpha, beta, gamma) punishes; a claim naming no great faction

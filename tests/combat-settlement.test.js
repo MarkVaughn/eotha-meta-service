@@ -22,6 +22,7 @@ import {
   isLateDefeatSettlement,
   privateeringFaction,
   rivalPatrolFaction,
+  strikeWingRivalFaction,
   verifyCombatOutcomeClaim
 } from '../src/lib/combat-settlement.js';
 import { CombatOutcomeClaim } from '../src/lib/contracts/combat.js';
@@ -47,7 +48,7 @@ after(async () => {
 });
 
 const OUTCOME = Object.freeze({ VICTORY_CLEAR: 1, VICTORY_ROUTED: 2, DEFEAT_DISABLED: 3, DISENGAGED: 4, PARLEY_ENDED: 5 });
-const ROLE = Object.freeze({ MERCHANT: 1, SENTINEL: 2, PIRATE: 3, RAIDER: 4, MINER: 5 });
+const ROLE = Object.freeze({ MERCHANT: 1, SENTINEL: 2, PIRATE: 3, RAIDER: 4, MINER: 5, STRIKE_SHIP: 8 });
 const COMPONENT = Object.freeze({ HULL: 1, SHIELDS: 5, WEAPONS: 6, ENGINES: 9 });
 const MODEST = 'Q02'; // moves neither morale nor seniority XP, so the numbers below are exact
 const COOL_HEADED = 'Q04';
@@ -1543,3 +1544,47 @@ describe('rival patrols (Faction Envoy)', () => {
     }
   });
 });
+
+describe('strike wings (eotha-contracts 1.82.0)', () => {
+  const won = (overrides = {}) => ({
+    outcome: OUTCOME.VICTORY_CLEAR, primaryEnemyRole: ROLE.STRIKE_SHIP, primaryEnemyFaction: 'beta', playerInitiated: false,
+    ...overrides
+  });
+
+  test('a victory the pilot did not open over a wing of a faction with a rival', () => {
+    assert.equal(strikeWingRivalFaction(won()), 'alpha');
+    assert.equal(strikeWingRivalFaction(won({ primaryEnemyFaction: 'alpha', outcome: OUTCOME.VICTORY_ROUTED })), 'beta');
+    for (const other of [
+      { playerInitiated: true },
+      { primaryEnemyRole: ROLE.SENTINEL },
+      { primaryEnemyFaction: 'gamma' },
+      { primaryEnemyFaction: 'independent' },
+      { primaryEnemyFaction: '' },
+      { outcome: OUTCOME.DISENGAGED },
+      { outcome: OUTCOME.DEFEAT_DISABLED }
+    ]) assert.equal(strikeWingRivalFaction(won(other)), null, JSON.stringify(other));
+  });
+
+  test('pays +25 with the rival once, whatever the number of ships, beside the signed loss', async () => {
+    const pilot = await newPilot('WingBreaker');
+    const claim = combatClaim(pilot, won({ enemiesDisabled: 2, factionRepDelta: -100, repTargetFaction: 'beta' }));
+    const body = await settled(pilot, claim);
+    assert.deepEqual(body.reputation, { factionId: 'beta', delta: -100, standing: -100 });
+    assert.deepEqual(body.strikeWing, { factionId: 'alpha', delta: 25, standing: 25 });
+    assert.equal(body.rivalPatrol, null);
+    assert.equal(body.crime, null);
+    await deliver(deliveryOf(claim));
+    const entries = await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: 'COMBAT_STRIKE_WING' } });
+    assert.equal(entries.length, 1);
+  });
+
+  test('a gamma wing costs its standing and earns none', async () => {
+    const pilot = await newPilot('VeilBreaker');
+    const body = await settled(pilot, combatClaim(pilot, won({
+      primaryEnemyFaction: 'gamma', enemiesDisabled: 1, factionRepDelta: -50, repTargetFaction: 'gamma'
+    })));
+    assert.deepEqual(body.reputation, { factionId: 'gamma', delta: -50, standing: -50 });
+    assert.equal(body.strikeWing, null);
+  });
+});
+

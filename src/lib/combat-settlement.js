@@ -36,6 +36,7 @@ import {
   LOYALIST_RIVAL_WIN_MORALE_GAIN,
   PERFECTIONIST_DISENGAGE_MORALE_LOSS,
   PRIVATEERING_STANDING_GAIN,
+  STRIKE_WING_RIVAL_STANDING_GAIN,
   RECOVERY_MODE,
   RESTORE_DURATION_MAX_MS,
   RESTORE_DURATION_MIN_MS,
@@ -733,6 +734,26 @@ export const rivalPatrolFaction = (claim) =>
     ? rivalFaction(claim.primaryEnemyFaction)
     : null);
 
+/**
+ * The faction a victory over a strike wing earns standing with for `claim` (see STRIKE_WING_RIVAL_STANDING_GAIN), or
+ * null: for a won fight the pilot did not open whose primary enemy was a strike ship of a faction with a rival, that
+ * rival.
+ */
+export const strikeWingRivalFaction = (claim) =>
+  (claim.primaryEnemyRole === NpcRole.NPC_ROLE_STRIKE_SHIP && !claim.playerInitiated && isVictory(claim.outcome)
+    ? rivalFaction(claim.primaryEnemyFaction)
+    : null);
+
+// Inside `tx`, holding the pilot's lock: the standing earned with the rival of the faction whose strike wing `claim`
+// beat. Returns `{ factionId, delta, standing }`, or null.
+async function applyStrikeWing(tx, playerId, claim) {
+  const factionId = strikeWingRivalFaction(claim);
+  if (!factionId) return null;
+  const before = await adjustReputation(tx, playerId, factionId, 0);
+  const standing = await adjustReputation(tx, playerId, factionId, STRIKE_WING_RIVAL_STANDING_GAIN, { reason: LEDGER_REASONS.COMBAT_STRIKE_WING });
+  return { factionId, delta: standing - before, standing };
+}
+
 // Inside `tx`, holding the pilot's lock: the standing the captain skill among `traits` earns with the rival of the
 // patrol `claim` beat. Returns `{ factionId, delta, standing }`, or null.
 async function applyRivalPatrol(tx, playerId, claim, traits) {
@@ -846,6 +867,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
   }
   const privateering = await applyPrivateering(tx, playerId, claim, contested);
   const rivalPatrol = await applyRivalPatrol(tx, playerId, claim, ship.traits);
+  const strikeWing = await applyStrikeWing(tx, playerId, claim);
 
   const componentHealth = await applyComponentWear(tx, ship, claim.componentWear);
 
@@ -914,6 +936,7 @@ async function applyCombatOutcome(tx, { playerId, ship, claim, nowMs, contested 
     reputation,
     privateering,
     rivalPatrol,
+    strikeWing,
     crime,
     guildBan,
     guildYardLead,
