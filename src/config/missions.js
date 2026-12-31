@@ -18,7 +18,8 @@ export const MAX_OFFER_FUTURE_SKEW_MS = 5_000;
 
 // Most missions of each type (the offer's `type`) a pilot may hold at once. The types are
 // independent, so a pilot may hold one passage, three research, one gather, one charting, one convoy
-// escort, one bounty and one survivor passage mission together.
+// escort, one bounty, one survivor passage and one assault mission together. The two assault types (eotha-contracts
+// 1.83.0) are the exception: they share one place, so at most one assault mission of either type is held.
 // A held passage owns its own `required_berths` passengers; the passengers of an abandoned one stay
 // aboard as hostages until dropped (HOSTAGE_*), so a pilot may hold a passage beside them.
 export const MISSION_LIMITS = Object.freeze({
@@ -28,24 +29,36 @@ export const MISSION_LIMITS = Object.freeze({
   MISSION_TYPE_CHARTING: 1,
   MISSION_TYPE_CONVOY_ESCORT: 1,
   MISSION_TYPE_BOUNTY: 1,
-  MISSION_TYPE_RESCUE_PASSAGE: 1
+  MISSION_TYPE_RESCUE_PASSAGE: 1,
+  MISSION_TYPE_BORDER_SKIRMISH: 1,
+  MISSION_TYPE_OPEN_ASSAULT: 1
 });
+
+// The assault missions into contested zones: the engine runs their waves and signs the completion claim of a run that
+// was won or withdrawn from (`withdrawn_after_wave`, the only claims that carry it).
+export const ASSAULT_MISSION_TYPES = Object.freeze(['MISSION_TYPE_BORDER_SKIRMISH', 'MISSION_TYPE_OPEN_ASSAULT']);
+export const isAssault = (type) => ASSAULT_MISSION_TYPES.includes(type);
 
 // The types a shared extra slot (S6_ASTROGATOR_PRIME) can be used by: one slot in all, not one for each.
 const SHARED_SLOT_TYPES = ['MISSION_TYPE_RESEARCH', 'MISSION_TYPE_GATHER'];
 const heldOfType = (offers, type) => offers.filter((offer) => offer.type === type).length;
 
 // The most of each type a pilot with `sharedSlots` extra slots and holding `offers` may hold: a shared type's limit
-// counts the extra slots the other shared types are not already using.
+// counts the extra slots the other shared types are not already using, and an assault type's is taken up by a held
+// mission of the other.
 export function missionLimits(offers = [], sharedSlots = 0) {
-  if (sharedSlots <= 0) return MISSION_LIMITS;
+  const assaults = offers.filter((offer) => isAssault(offer.type));
+  if (sharedSlots <= 0 && assaults.length === 0) return MISSION_LIMITS;
   const overBase = (type) => Math.max(0, heldOfType(offers, type) - MISSION_LIMITS[type]);
   return Object.freeze({
     ...MISSION_LIMITS,
-    ...Object.fromEntries(SHARED_SLOT_TYPES.map((type) => {
+    ...Object.fromEntries(ASSAULT_MISSION_TYPES.map((type) => [
+      type, Math.max(0, MISSION_LIMITS[type] - assaults.filter((offer) => offer.type !== type).length)
+    ])),
+    ...(sharedSlots > 0 && Object.fromEntries(SHARED_SLOT_TYPES.map((type) => {
       const usedByOthers = SHARED_SLOT_TYPES.filter((other) => other !== type).reduce((sum, other) => sum + overBase(other), 0);
       return [type, MISSION_LIMITS[type] + Math.max(0, sharedSlots - usedByOthers)];
-    }))
+    })))
   });
 }
 
@@ -61,26 +74,28 @@ export const RESCUE_PASSAGE_ACCEPT_WINDOW_MS = 120_000;
 const ACCEPTED_IN_FLIGHT_TYPES = new Set(['MISSION_TYPE_RESCUE_PASSAGE']);
 export const isAcceptedInFlight = (type) => ACCEPTED_IN_FLIGHT_TYPES.has(type);
 
-// A convoy escort is flown to defend the convoy and a bounty's fugitive is taken by disabling it in a fight, so only an
-// armed ship may accept either: its working weapon damage, the
+// A convoy escort is flown to defend the convoy, a bounty's fugitive is taken by disabling it in a fight and an assault
+// is a fight, so only an armed ship may accept any of them: its working weapon damage, the
 // `weapon_dps` computeShipAttributes derives from the WEAPONS tier, quality and health with the crew and captain effects
 // in force (the attribute the session token signs for the engine's combat), must be above 0. No WEAPONS fitted, or a
 // WEAPONS component at 0 % health, leaves it at 0. The other types need no weapons.
-const ARMED_SHIP_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY']);
+const ARMED_SHIP_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY', ...ASSAULT_MISSION_TYPES]);
 export const requiresArmedShip = (type) => ARMED_SHIP_TYPES.has(type);
 export const isArmed = (attributes) => attributes.weapon_dps > 0;
 
 // The most a claim may pay over its offer's signed reward, for a type whose early completion earns the
 // engine's speed bonus (a clean covert completion's clandestine bonus comes on top). A convoy escort has
-// none, as the convoy sets the pace, and nor does a bounty or a survivor passage.
+// none, as the convoy sets the pace, and nor does a bounty, a survivor passage or an assault.
 export const SPEED_BONUS_MAX_MULTIPLIER = 1.25;
-const NO_SPEED_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY', 'MISSION_TYPE_RESCUE_PASSAGE']);
+const NO_SPEED_BONUS_TYPES = new Set([
+  'MISSION_TYPE_CONVOY_ESCORT', 'MISSION_TYPE_BOUNTY', 'MISSION_TYPE_RESCUE_PASSAGE', ...ASSAULT_MISSION_TYPES
+]);
 export const hasSpeedBonus = (type) => !NO_SPEED_BONUS_TYPES.has(type);
 // A convoy escort whose pilot beat off a pirate ambush on the route (combat design 5, phase 2B) is paid a bonus on
 // top of the offer: the engine signs the escort's claim at up to this multiple of the offered reward. It is the
 // engine's to grant (behind its own escort-ambush switch), so this service only lets a signed claim be paid that
-// much; a claim above it is refused like any other overpaid claim. A bounty and a survivor passage never pay above
-// their offer.
+// much; a claim above it is refused like any other overpaid claim. A bounty, a survivor passage and an assault never
+// pay above their offer.
 export const ESCORT_AMBUSH_BONUS_MAX_MULTIPLIER = 1.25;
 const ESCORT_AMBUSH_BONUS_TYPES = new Set(['MISSION_TYPE_CONVOY_ESCORT']);
 export const hasEscortAmbushBonus = (type) => ESCORT_AMBUSH_BONUS_TYPES.has(type);
@@ -116,7 +131,10 @@ export const ABANDON_TERMS = Object.freeze({
   MISSION_TYPE_CONVOY_ESCORT: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
   // The design gives a bounty no figures of its own: the convoy escort's, tunable.
   MISSION_TYPE_BOUNTY: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
-  MISSION_TYPE_RESCUE_PASSAGE: Object.freeze({ reputation: 0, cooldownMs: 0 })
+  MISSION_TYPE_RESCUE_PASSAGE: Object.freeze({ reputation: 0, cooldownMs: 0 }),
+  // An assault is abandoned on a bounty's terms.
+  MISSION_TYPE_BORDER_SKIRMISH: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 }),
+  MISSION_TYPE_OPEN_ASSAULT: Object.freeze({ reputation: -8, cooldownMs: 15 * 60 * 1000 })
 });
 
 // The free cancel, for a mistake: abandoned while docked at its origin no later than FREE_CANCEL_WINDOW_MS after it was

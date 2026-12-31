@@ -2342,7 +2342,9 @@
               "MISSION_TYPE_CHARTING",
               "MISSION_TYPE_CONVOY_ESCORT",
               "MISSION_TYPE_BOUNTY",
-              "MISSION_TYPE_RESCUE_PASSAGE"
+              "MISSION_TYPE_RESCUE_PASSAGE",
+              "MISSION_TYPE_BORDER_SKIRMISH",
+              "MISSION_TYPE_OPEN_ASSAULT"
             ]
           },
           "title": {
@@ -2458,6 +2460,14 @@
           },
           "intel_lead_id": {
             "type": "string"
+          },
+          "required_standing_score": {
+            "type": "integer",
+            "description": "Assault offers only: the standing with faction_id the mission needs."
+          },
+          "recommended_ship_tier": {
+            "type": "integer",
+            "description": "Assault offers only: the hull tier the mission is meant for, 0 for none. Advice, not signed."
           }
         },
         "required": [
@@ -6064,7 +6074,9 @@
                           "MISSION_TYPE_CHARTING",
                           "MISSION_TYPE_CONVOY_ESCORT",
                           "MISSION_TYPE_BOUNTY",
-                          "MISSION_TYPE_RESCUE_PASSAGE"
+                          "MISSION_TYPE_RESCUE_PASSAGE",
+                          "MISSION_TYPE_BORDER_SKIRMISH",
+                          "MISSION_TYPE_OPEN_ASSAULT"
                         ]
                       },
                       "title": {
@@ -6274,6 +6286,16 @@
                       "intel_lead_id": {
                         "type": "string",
                         "maxLength": 256
+                      },
+                      "required_standing_score": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "recommended_ship_tier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5
                       }
                     }
                   },
@@ -6585,12 +6607,12 @@
             }
           },
           "403": {
-            "description": "The offer, the receipt, the intel unlock or the ship does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The offer, the receipt, the intel unlock, the ship or the pilot's standing does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The offer, the receipt, the intel unlock or the ship does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The offer, the receipt, the intel unlock, the ship or the pilot's standing does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -6610,6 +6632,7 @@
                         "not_docked_at_origin",
                         "intel_unlock_required",
                         "armed_ship_required",
+                        "mission_standing_too_low",
                         "station_locked_out"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
@@ -6617,6 +6640,18 @@
                     "message": {
                       "type": "string",
                       "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "factionId": {
+                      "type": "string",
+                      "description": "The mission's sponsor (mission_standing_too_low)."
+                    },
+                    "requiredStanding": {
+                      "type": "integer",
+                      "description": "The standing the mission needs (mission_standing_too_low)."
+                    },
+                    "standing": {
+                      "type": "integer",
+                      "description": "The pilot's standing with the sponsor (mission_standing_too_low)."
                     },
                     "station_id": {
                       "type": "string",
@@ -6824,7 +6859,9 @@
                             "MISSION_TYPE_CHARTING",
                             "MISSION_TYPE_CONVOY_ESCORT",
                             "MISSION_TYPE_BOUNTY",
-                            "MISSION_TYPE_RESCUE_PASSAGE"
+                            "MISSION_TYPE_RESCUE_PASSAGE",
+                            "MISSION_TYPE_BORDER_SKIRMISH",
+                            "MISSION_TYPE_OPEN_ASSAULT"
                           ]
                         },
                         "title": {
@@ -7034,6 +7071,16 @@
                         "intel_lead_id": {
                           "type": "string",
                           "maxLength": 256
+                        },
+                        "required_standing_score": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "recommended_ship_tier": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
                         }
                       }
                     }
@@ -8894,6 +8941,12 @@
                         "default": 0
                       },
                       "bribePaidCredits": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647,
+                        "default": 0
+                      },
+                      "withdrawnAfterWave": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 2147483647,

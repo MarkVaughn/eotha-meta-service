@@ -54,7 +54,9 @@ export const MissionOffer = {
     carries_contraband_or_operative: boolean,
     required_flying_colors_faction_id: string,
     unlock_voucher_nonce: string,
-    intel_lead_id: string
+    intel_lead_id: string,
+    required_standing_score: { type: 'integer', description: 'Assault offers only: the standing with faction_id the mission needs.' },
+    recommended_ship_tier: { type: 'integer', description: 'Assault offers only: the hull tier the mission is meant for, 0 for none. Advice, not signed.' }
   }, { required: ['mission_id', 'type'], additionalProperties: true, description: 'The engine\'s signed offer of the mission.' })
 };
 
@@ -180,9 +182,14 @@ export const acceptResponses = {
   400: refused('The request failed validation, or the ship has too few free berths (code insufficient_berths).',
     [VALIDATION_CODE, 'insufficient_berths'], { available_berths: integer }),
   402: gatePayment(),
-  403: gateForbidden('The offer, the receipt, the intel unlock or the ship does not allow it.', [
-    'mission_offer_invalid', ...DOCKED_RECEIPT_CODES, 'not_docked_at_origin', 'intel_unlock_required', 'armed_ship_required'
-  ]),
+  403: gateForbidden('The offer, the receipt, the intel unlock, the ship or the pilot\'s standing does not allow it.', [
+    'mission_offer_invalid', ...DOCKED_RECEIPT_CODES, 'not_docked_at_origin', 'intel_unlock_required', 'armed_ship_required',
+    'mission_standing_too_low'
+  ], {
+    factionId: { type: 'string', description: 'The mission\'s sponsor (mission_standing_too_low).' },
+    requiredStanding: { type: 'integer', description: 'The standing the mission needs (mission_standing_too_low).' },
+    standing: { type: 'integer', description: 'The pilot\'s standing with the sponsor (mission_standing_too_low).' }
+  }),
   409: refused('The mission cannot be taken now.', [
     'mission_already_active', 'intel_unlock_used', 'mission_already_unlocked', 'covert_mission_limit_reached', 'mission_limit_reached',
     'origin_on_cooldown', 'mission_already_completed', 'mission_failed_inspection', 'mission_abandoned'

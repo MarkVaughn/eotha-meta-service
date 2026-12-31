@@ -388,6 +388,8 @@ model CompletedMission {
   rewardCredits    Int
   reputationChange Int      @default(0)
   bribePaidCredits Int      @default(0)
+  // Above 0 for an assault mission the pilot withdrew from after this wave, paid in part.
+  withdrawnAfterWave Int    @default(0)
   completedAt      DateTime @default(now())
 
   @@unique([playerId, missionId])
@@ -414,7 +416,7 @@ model AbandonedMission {
   missionId       String
   originStationId String
   factionId       String
-  missionType     String   // PASSAGE, RESEARCH, GATHER, CHARTING, CONVOY_ESCORT, BOUNTY, RESCUE_PASSAGE
+  missionType     String   // PASSAGE, RESEARCH, GATHER, CHARTING, CONVOY_ESCORT, BOUNTY, RESCUE_PASSAGE, BORDER_SKIRMISH, OPEN_ASSAULT
   reputationLoss  Int
   hostageMinutes  Int      @default(0)
   hostageBerths   Int      @default(0)
@@ -523,7 +525,7 @@ model CreditLedger {
 // event was for and `factionDelta` its change; `alphaDelta`, `betaDelta` and `gammaDelta` are the
 // changes to the three factions, including those their caps made. `reason`: MISSION_COMPLETED,
 // COMPLETE_COVERT_CLEAN, COMPLETE_COVERT_DETECTED,
-// MISSION_ABANDONED, RENOUNCE_PARAGON, COMPLETE_BRIBED, CUSTOMS_CAUGHT, DOMESTIC_ORE_SALE or MINING_VIOLATION. `bribePaidCredits` is the customs
+// MISSION_ABANDONED, MISSION_WITHDRAWN, RENOUNCE_PARAGON, COMPLETE_BRIBED, CUSTOMS_CAUGHT, DOMESTIC_ORE_SALE or MINING_VIOLATION. `bribePaidCredits` is the customs
 // bribe a COMPLETE_BRIBED settlement deducted.
 model ReputationLedger {
   id               String   @id @default(uuid()) @db.Uuid

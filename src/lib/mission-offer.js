@@ -1,4 +1,5 @@
 import { verify } from 'node:crypto';
+import { isAssault } from '../config/missions.js';
 import { UUID_PATTERN } from '../config/patterns.js';
 
 export const MISSION_OFFER_DOMAIN = Buffer.from('EOTHA_MISSION_OFFER_V1', 'utf8'); // 22 bytes
@@ -11,7 +12,9 @@ export const MISSION_TYPES = {
   MISSION_TYPE_CHARTING: 4,
   MISSION_TYPE_CONVOY_ESCORT: 5,
   MISSION_TYPE_BOUNTY: 6,
-  MISSION_TYPE_RESCUE_PASSAGE: 7
+  MISSION_TYPE_RESCUE_PASSAGE: 7,
+  MISSION_TYPE_BORDER_SKIRMISH: 8,
+  MISSION_TYPE_OPEN_ASSAULT: 9
 };
 export const MISSION_VISIBILITIES = {
   MISSION_VISIBILITY_UNSPECIFIED: 0, MISSION_VISIBILITY_OVERT: 1, MISSION_VISIBILITY_COVERT: 2
@@ -126,6 +129,11 @@ export function canonicalMissionOfferPayload(offer) {
     lenPrefixed(offer.faction_id),
     u64(offer.expires_at_ms)
   ];
+  // The assault types alone sign the standing they need; `recommended_ship_tier` is never signed.
+  if (!isAssault(offer.type) && (offer.required_standing_score ?? 0) !== 0) {
+    throw new Error('Only an assault offer can require a standing.');
+  }
+  const assault = isAssault(offer.type) ? [i32(offer.required_standing_score ?? 0)] : [];
   // Only GATHER appends the suffix, so the other types' payloads are unchanged.
   const gather = offer.type === 'MISSION_TYPE_GATHER'
     ? [
@@ -149,7 +157,7 @@ export function canonicalMissionOfferPayload(offer) {
     lenPrefixed(offer.required_flying_colors_faction_id ?? '')
   ] : [];
   // The classified suffix comes last, after the gather and V2 suffixes, and signs the offer's domain unchanged.
-  return Buffer.concat([...v1, ...gather, ...v2, ...classifiedSuffix(offer)]);
+  return Buffer.concat([...v1, ...assault, ...gather, ...v2, ...classifiedSuffix(offer)]);
 }
 
 // `offer.signature` is the base64-encoded 64-byte Ed25519 signature. Never throws.

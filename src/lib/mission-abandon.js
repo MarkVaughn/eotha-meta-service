@@ -16,7 +16,7 @@ const typeName = (offer) => offer.type.replace(/^MISSION_TYPE_/, '');
 
 // Passengers the ship carries once a mission's `berths` disembark (never below zero). A passage
 // boards its party, a survivor passage its survivors and a survey its one surveyor; a gather, charting,
-// convoy escort or bounty mission boards no one.
+// convoy escort, bounty or assault mission boards no one.
 export const unboarded = (ship, berths) => Math.max(0, ship.passengersAboard - berths);
 
 const expiryOf = (row) => expiresAtMs(row.acceptedAt.getTime(), row.offer.duration_limit_ms);

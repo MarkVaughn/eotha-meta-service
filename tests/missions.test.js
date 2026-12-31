@@ -141,7 +141,7 @@ async function acceptOk(pilot, offer = signedOffer(pilot)) {
 // Written out rather than imported, so a cap removed or changed in the table fails these tests.
 const LIMITS = {
   MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 3, MISSION_TYPE_GATHER: 1, MISSION_TYPE_CHARTING: 1, MISSION_TYPE_CONVOY_ESCORT: 1,
-  MISSION_TYPE_BOUNTY: 1, MISSION_TYPE_RESCUE_PASSAGE: 1
+  MISSION_TYPE_BOUNTY: 1, MISSION_TYPE_RESCUE_PASSAGE: 1, MISSION_TYPE_BORDER_SKIRMISH: 1, MISSION_TYPE_OPEN_ASSAULT: 1
 };
 // The abandon terms GET /missions/active states, written out for the same reason.
 const MIN_MS = 60_000;
@@ -153,7 +153,9 @@ const ABANDON_TABLE = {
     MISSION_TYPE_CHARTING: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
     MISSION_TYPE_CONVOY_ESCORT: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
     MISSION_TYPE_BOUNTY: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
-    MISSION_TYPE_RESCUE_PASSAGE: { reputation_change: 0, cooldown_ms: 0 }
+    MISSION_TYPE_RESCUE_PASSAGE: { reputation_change: 0, cooldown_ms: 0 },
+    MISSION_TYPE_BORDER_SKIRMISH: { reputation_change: -8, cooldown_ms: 15 * MIN_MS },
+    MISSION_TYPE_OPEN_ASSAULT: { reputation_change: -8, cooldown_ms: 15 * MIN_MS }
   },
   passage_away_from_origin: { outcome: 'MISSION_ABANDON_OUTCOME_HOSTAGE', reputation_change: 0, cooldown_ms: 0 },
   hostage_penalty: {
