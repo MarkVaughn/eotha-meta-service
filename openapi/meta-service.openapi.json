@@ -425,6 +425,9 @@
           "cargo_tier": {
             "type": "integer"
           },
+          "shield_tier": {
+            "type": "integer"
+          },
           "sensor_tier": {
             "type": "integer"
           },
@@ -500,6 +503,7 @@
           "citadel_inspection_mult",
           "hull_tier",
           "cargo_tier",
+          "shield_tier",
           "sensor_tier",
           "lander_tier",
           "harvester_tier",

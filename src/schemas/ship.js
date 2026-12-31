@@ -17,7 +17,7 @@ const SHIP_ATTRIBUTE_NUMBERS = [
   'citadel_inspection_mult'
 ];
 const SHIP_ATTRIBUTE_INTEGERS = [
-  'hull_tier', 'cargo_tier', 'sensor_tier', 'lander_tier', 'harvester_tier', 'crew_capability_flags', 'harvester_health_pct',
+  'hull_tier', 'cargo_tier', 'shield_tier', 'sensor_tier', 'lander_tier', 'harvester_tier', 'crew_capability_flags', 'harvester_health_pct',
   'crew_aboard', 'passengers_aboard'
 ];
 
