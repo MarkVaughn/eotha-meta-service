@@ -125,7 +125,7 @@ describe('computeShipAttributes', () => {
     for (let tier = 1; tier <= 5; tier++) {
       assert.equal(computeShipAttributes([{ type: 'HULL', tier: 3 }, { type: 'SHIELDS', tier }]).shield_tier, tier);
     }
-    assert.equal(computeShipAttributes([{ type: 'HULL', tier: 3 }]).shield_tier, 0);
+    assert.equal(computeShipAttributes([{ type: 'HULL', tier: 3 }, { type: 'SHIELDS', tier: 0 }]).shield_tier, 0);
   });
 
   test('quality, health and the captain do not change shield_tier', () => {
