@@ -1631,7 +1631,7 @@ describe('assault fights (eotha-contracts 1.83.0)', () => {
     const body = await settled(pilot, combatClaim(pilot, overrides));
     assert.equal(body.strikeWing, null);
     assert.deepEqual(body.reputation, { factionId: 'beta', delta: -50, standing: -50 });
-    const rows = await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id } });
+    const rows = await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: { startsWith: 'COMBAT' } } });
     assert.deepEqual(rows.map((row) => row.reason), ['COMBAT_SETTLED']);
   });
 

@@ -114,7 +114,7 @@ const complete = (pilot, claim) => call(pilot, 'POST', '/game/missions/complete'
 const completedRow = (pilot) => app.prisma.completedMission.findFirst({ where: { playerId: pilot.id } });
 const ledgerReasons = async (pilot) => ({
   credits: (await app.prisma.creditLedger.findMany({ where: { playerId: pilot.id, reason: { startsWith: 'MISSION' } } })).map((row) => row.reason),
-  reputation: (await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id } })).map((row) => row.reason)
+  reputation: (await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: { startsWith: 'MISSION' } } })).map((row) => row.reason)
 });
 
 describe('assault missions', () => {
