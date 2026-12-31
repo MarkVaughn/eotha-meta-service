@@ -42,6 +42,8 @@ const uuidBytes = (uuid) => Buffer.from(uuid.replaceAll('-', ''), 'hex');
 // lp(origin_faction_id) || lp(customs_status), see lotsPayload). The claim then carries { leaseId, sessionId (UUID
 // spellings), cargoSeq, remaining }. There is no fallback: a gather claim is never verified under V1 or V2, nor any
 // other claim under V3.
+// The claim of a withdrawn assault run (`withdrawnAfterWave` above 0, a V1 offer's) appends u32le(withdrawn_after_wave)
+// to the V1 layout; a won run's claim, as every other, adds nothing.
 // `version` is selected from the stored signed offer, not inferred from claim contents. V2 (a faction mission) swaps
 // the domain of a non-gather claim and appends attribution AFTER any cargo suffix; omitted zero fields stay zero.
 export function canonicalClaimPayload(claim, gather = false, version = 1) {
@@ -73,7 +75,9 @@ export function canonicalClaimPayload(claim, gather = false, version = 1) {
     i32(claim.opposedReputationChange ?? 0),
     u64(claim.bribePaidCredits ?? 0)
   ] : [];
-  return Buffer.concat([...v1, ...cargo, ...v2]);
+  const withdrawn = claim.withdrawnAfterWave ?? 0;
+  if (withdrawn !== 0 && (gather || version !== 1)) throw new Error('Only a V1 assault claim can carry a withdrawal.');
+  return Buffer.concat([...v1, ...cargo, ...v2, ...(withdrawn ? [u32(withdrawn)] : [])]);
 }
 
 // `signature` is the base64-encoded 64-byte Ed25519 signature. Never throws.

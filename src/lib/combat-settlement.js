@@ -1,5 +1,5 @@
 // Combat settlement (eotha-contracts 1.33.0, a defeat's fine_credits 1.36.0, lockout_station_ids 1.37.0, crime_guild_id
-// 1.47.0, revealed_guild_yard_id and revealed_guild_yard_h3 1.48.0; design 7 and 8.4): what this service does with the
+// 1.47.0, revealed_guild_yard_id and revealed_guild_yard_h3 1.48.0, assault_mission_id 1.83.0; design 7 and 8.4): what this service does with the
 // engine's signed `CombatOutcomeClaim`. The claim reaches it on two paths, the engine's own penalty delivery
 // (PENALTY_KIND_COMBAT_OUTCOME, POST /internal/v1/rtse/penalty-events) and the client's relay (POST /game/combat/settle), and settleCombatOutcome is the
 // one transaction both share: whichever arrives first commits every effect, keyed by the claim's nonce in
@@ -81,6 +81,8 @@ import { quirkCredits, quirkSum } from '../config/pilot-quirks.js';
 import { CREDIT_REASONS, changeCredits } from './credits.js';
 
 export const COMBAT_OUTCOME_DOMAIN = Buffer.from('EOTHA_COMBAT_OUTCOME_V1', 'ascii'); // 23 bytes
+// The domain of a claim from an assault run (a non-empty assault_mission_id), 23 bytes too.
+export const ASSAULT_COMBAT_OUTCOME_DOMAIN = Buffer.from('EOTHA_COMBAT_OUTCOME_V2', 'ascii');
 
 const U32_MAX = 0xffff_ffff;
 // The factions a claim's faction_rep_delta may name (CombatOutcomeClaim.rep_target_faction).
@@ -128,12 +130,13 @@ const bytes16 = (value, field) => {
  * claim without a fine signs as it did before, a non-empty lockout_station_ids (1.37.0) as a suffix after it, so a
  * claim naming no station signs as it did before, a non-empty crime_guild_id (1.47.0) as a suffix after that, so a
  * claim naming no guild signs as it did before, and a non-empty revealed_guild_yard_id with its revealed_guild_yard_h3
- * (1.48.0) as a last suffix, so a claim revealing no shipyard signs as it did before. Throws on a malformed field;
- * verifyCombatOutcomeClaim never does.
+ * (1.48.0) as a suffix after that, so a claim revealing no shipyard signs as it did before. A non-empty
+ * assault_mission_id (1.83.0) signs under EOTHA_COMBAT_OUTCOME_V2 instead and is the last suffix. Throws on a malformed
+ * field; verifyCombatOutcomeClaim never does.
  */
 export function canonicalCombatOutcomePayload(claim) {
   return Buffer.concat([
-    COMBAT_OUTCOME_DOMAIN,
+    claim.assaultMissionId ? ASSAULT_COMBAT_OUTCOME_DOMAIN : COMBAT_OUTCOME_DOMAIN,
     lenPrefixed(claim.pilotId),
     lenPrefixed(claim.shipId),
     bytes16(claim.combatId, 'combatId'),
@@ -169,7 +172,8 @@ export function canonicalCombatOutcomePayload(claim) {
       ? [u32(claim.lockoutStationIds.length), ...claim.lockoutStationIds.map(lenPrefixed)]
       : []),
     ...(claim.crimeGuildId ? [lenPrefixed(claim.crimeGuildId)] : []),
-    ...(claim.revealedGuildYardId ? [lenPrefixed(claim.revealedGuildYardId), lenPrefixed(claim.revealedGuildYardH3)] : [])
+    ...(claim.revealedGuildYardId ? [lenPrefixed(claim.revealedGuildYardId), lenPrefixed(claim.revealedGuildYardH3)] : []),
+    ...(claim.assaultMissionId ? [lenPrefixed(claim.assaultMissionId)] : [])
   ]);
 }
 
@@ -183,8 +187,9 @@ export function verifyCombatOutcomeClaim(claim, publicKey) {
   }
 }
 
-// A station or outpost entity id as lockout_station_ids names it: a lowercase hyphenated UUID.
-const STATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// A station or outpost entity id as lockout_station_ids names it, and a mission id as assault_mission_id names it: a
+// lowercase hyphenated UUID.
+const LOWERCASE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Why `claim` can never be settled at `nowMs`, or null: the verifier rules of the contract (a 16-byte combat_id and
@@ -193,7 +198,8 @@ const STATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * UUID and none at all without a station_lockout_min, and a crime_guild_id (1.47.0) that is empty or "merc-guild" and,
  * when set, on a fight the pilot opened with no standing change, no citation and a station named, and a revealed
  * shipyard (1.48.0) with both of its fields or neither, a lowercase hyphenated UUID and a 15 character lowercase hex
- * cell, only on a victory over pirates), at most one wear
+ * cell, only on a victory over pirates), an assault_mission_id (1.83.0) that is empty or a lowercase hyphenated UUID,
+ * at most one wear
  * entry per known component type, each at most 100 points, and an end no further ahead of this service's clock than COMBAT_CLAIM_MAX_FUTURE_SKEW_MS.
  */
 export function combatClaimProblem(claim, nowMs) {
@@ -210,7 +216,7 @@ export function combatClaimProblem(claim, nowMs) {
   } else if (claim.fineCredits !== 0) {
     return 'fine_credits is set on an outcome other than a defeat';
   }
-  if (claim.lockoutStationIds.some((id) => !STATION_ID.test(id))) {
+  if (claim.lockoutStationIds.some((id) => !LOWERCASE_UUID.test(id))) {
     return 'lockout_station_ids names a station that is not a lowercase hyphenated UUID';
   }
   if (claim.lockoutStationIds.length > 0 && claim.stationLockoutMin === 0) {
@@ -230,6 +236,9 @@ export function combatClaimProblem(claim, nowMs) {
     if (!isVictory(claim.outcome) || claim.primaryEnemyRole !== NpcRole.NPC_ROLE_PIRATE) {
       return 'a revealed shipyard is set on a fight other than a victory over pirates';
     }
+  }
+  if (claim.assaultMissionId && !LOWERCASE_UUID.test(claim.assaultMissionId)) {
+    return 'assault_mission_id is not a lowercase hyphenated UUID';
   }
   const types = claim.componentWear.map((wear) => wear.componentType);
   if (types.some((type) => !COMPONENT_TYPE_KEYS[type]) || new Set(types).size !== types.length) {
@@ -280,7 +289,8 @@ export function claimFromProto(message) {
     crimeGuildId: message.crimeGuildId ?? '',
     revealedGuildYardId: message.revealedGuildYardId ?? '',
     revealedGuildYardH3: message.revealedGuildYardH3 ?? '',
-    revealedGuildYardTargetTag: targetTagOf(message.revealedGuildYardTargetTag)
+    revealedGuildYardTargetTag: targetTagOf(message.revealedGuildYardTargetTag),
+    assaultMissionId: message.assaultMissionId ?? ''
   };
 }
 
@@ -383,7 +393,8 @@ export function claimFromJson(raw) {
       revealedGuildYardId: jsonString(claim.revealedGuildYardId),
       revealedGuildYardH3: jsonString(claim.revealedGuildYardH3),
       // Not signed, so a malformed one is empty rather than a malformed claim.
-      revealedGuildYardTargetTag: targetTagFromJson(claim.revealedGuildYardTargetTag)
+      revealedGuildYardTargetTag: targetTagFromJson(claim.revealedGuildYardTargetTag),
+      assaultMissionId: jsonString(claim.assaultMissionId)
     };
   } catch (err) {
     if (err instanceof Malformed) return null;
@@ -727,20 +738,22 @@ async function applyMoraleReactions(tx, ship, claim, bare) {
 /**
  * The faction whose patrol-beating standing `claim` earns (C4_FACTION_ENVOY), or null: for a won fight, whoever started
  * it, whose primary enemy was a sentinel or border patrol of a faction with a rival, that rival. A guild warden is a
- * PEACEKEEPER, no faction's patrol.
+ * PEACEKEEPER, no faction's patrol. A fight of an assault run (assault_mission_id) earns none: the mission pays the
+ * standing.
  */
 export const rivalPatrolFaction = (claim) =>
-  (claim.primaryEnemyRole === NpcRole.NPC_ROLE_SENTINEL && isVictory(claim.outcome)
+  (!claim.assaultMissionId && claim.primaryEnemyRole === NpcRole.NPC_ROLE_SENTINEL && isVictory(claim.outcome)
     ? rivalFaction(claim.primaryEnemyFaction)
     : null);
 
 /**
  * The faction a victory over a strike wing earns standing with for `claim` (see STRIKE_WING_RIVAL_STANDING_GAIN), or
  * null: for a won fight the pilot did not open whose primary enemy was a strike ship of a faction with a rival, that
- * rival.
+ * rival. A fight of an assault run (assault_mission_id) is no wing fight: its commander is a strike ship too.
  */
 export const strikeWingRivalFaction = (claim) =>
-  (claim.primaryEnemyRole === NpcRole.NPC_ROLE_STRIKE_SHIP && !claim.playerInitiated && isVictory(claim.outcome)
+  (!claim.assaultMissionId
+    && claim.primaryEnemyRole === NpcRole.NPC_ROLE_STRIKE_SHIP && !claim.playerInitiated && isVictory(claim.outcome)
     ? rivalFaction(claim.primaryEnemyFaction)
     : null);
 

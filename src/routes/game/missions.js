@@ -10,6 +10,7 @@ import {
   RESCUE_PASSAGE_ACCEPT_WINDOW_MS,
   isAcceptedInFlight,
   isArmed,
+  isAssault,
   lateCutoffMs,
   maxRewardCredits,
   missionLimits,
@@ -142,7 +143,11 @@ const offerSchema = {
     // A classified offer, issued for a mission unlock voucher (see POST /game/intel/gather): both or neither, and the
     // signature covers them. The route redeems the voucher with them.
     unlock_voucher_nonce: { type: 'string', pattern: '^([A-Za-z0-9+/]{22}==)?$' },
-    intel_lead_id: { type: 'string', maxLength: 256 }
+    intel_lead_id: { type: 'string', maxLength: 256 },
+    // Assault offers only: the standing the engine signed, and the hull tier it recommends, which it does not sign and
+    // which decides nothing here.
+    required_standing_score: int32,
+    recommended_ship_tier: { type: 'integer', minimum: 0, maximum: 5 }
   }
 };
 
@@ -256,6 +261,8 @@ const completeSchema = {
           exposureScoreMilli: { type: 'integer', minimum: 0, maximum: 100_000, default: 0 },
           opposedReputationChange: { ...int32, default: 0 },
           bribePaidCredits: { type: 'integer', minimum: 0, maximum: MAX_REWARD_CREDITS, default: 0 },
+          // Above 0 on a withdrawn assault run's claim only (see the route): the wave the pilot withdrew after.
+          withdrawnAfterWave: { type: 'integer', minimum: 0, maximum: 2_147_483_647, default: 0 },
           // The cargo suffix of a GATHER claim, and of no other (see `settle`): the engine's position
           // in the pilot's cargo history and the whole hold after the delivered ore left it.
           leaseId: { type: 'string', pattern: DOCKED_ENTITY_ID_PATTERN },
@@ -308,7 +315,9 @@ const PAYOUT_TERMS = Object.freeze({
   MISSION_TYPE_CHARTING: 'chartingPayoutMult',
   MISSION_TYPE_GATHER: 'gatherPayoutMult',
   MISSION_TYPE_CONVOY_ESCORT: 'combatPayoutMult',
-  MISSION_TYPE_BOUNTY: 'combatPayoutMult'
+  MISSION_TYPE_BOUNTY: 'combatPayoutMult',
+  MISSION_TYPE_BORDER_SKIRMISH: 'combatPayoutMult',
+  MISSION_TYPE_OPEN_ASSAULT: 'combatPayoutMult'
 });
 const payoutTermOf = (type) => PAYOUT_TERMS[type] ?? null;
 const CARGO_SUFFIX = ['leaseId', 'sessionId', 'cargoSeq', 'remaining'];
@@ -527,11 +536,23 @@ export default async function missionsRoutes(fastify) {
       });
       if (abandoned) return fail(409, 'This mission was abandoned and cannot be accepted again.', { code: 'mission_abandoned' });
 
+      // An assault is given only to a pilot who stands high enough with its sponsor, by the score the engine signed.
+      if (isAssault(offer.type)) {
+        const required = offer.required_standing_score ?? 0;
+        const standing = (await standingsOf(tx, playerId))[offer.faction_id] ?? 0;
+        if (standing < required) {
+          return fail(403, `This mission needs a standing of ${required} with its sponsor (yours is ${standing}).`, {
+            code: 'mission_standing_too_low', factionId: offer.faction_id, requiredStanding: required, standing
+          });
+        }
+      }
+
       // Active crew occupy berths too, as the engine counts them.
       const attributes = computeShipAttributes(ship.components, ship.passengersAboard, ship.traits, ship.crew);
-      // A convoy escort and a bounty need working weapons, read from the ship as it stands now, never from the offer.
+      // A convoy escort, a bounty and an assault need working weapons, read from the ship as it stands now, never from
+      // the offer.
       if (requiresArmedShip(offer.type) && !isArmed(attributes)) {
-        const what = offer.type === 'MISSION_TYPE_BOUNTY' ? 'Bounty' : 'Escort';
+        const what = isAssault(offer.type) ? 'Assault' : offer.type === 'MISSION_TYPE_BOUNTY' ? 'Bounty' : 'Escort';
         return fail(403, `${what} missions need an armed ship.`, { code: 'armed_ship_required' });
       }
       const available = freeBerths(attributes);
@@ -1010,6 +1031,9 @@ export default async function missionsRoutes(fastify) {
     const cleanBonus = covert && !claim.wasDetected && !bribed ? (active.offer.clandestine_bonus_credits ?? 0) : 0;
     if (claim.rewardCredits > maxRewardCredits(active.offer) + cleanBonus) {
       return reply.code(400).send({ error: 'Claim reward exceeds the most this mission can pay.' });
+    }
+    if (claim.withdrawnAfterWave > 0 && !isAssault(active.offer.type)) {
+      return reply.code(400).send({ error: 'Only an assault mission can be withdrawn from.' });
     }
     // Lateness only lowers reputation, so a claim never gains more than the offer.
     if (claim.reputationChange > Math.max(0, active.offer.reputation_change)) {

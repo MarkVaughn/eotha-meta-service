@@ -27,6 +27,7 @@ import {
   effectiveMorale,
   loyaltyTo
 } from './crew.js';
+import { isAssault } from './missions.js';
 import { quirkCredits, quirkMult } from './pilot-quirks.js';
 
 export const MORALE_BANDS = Object.freeze({
@@ -125,7 +126,8 @@ const UTILIZED_BY = Object.freeze({
   CHEF: (s, ctx) => berths(s) >= 1 || ctx.activeCrew >= 2,
   DOCTOR: (s) => berths(s) >= 1 || (isMission(s) && s.covert),
   GUNNER: (s, ctx) => (missionTypeIs(s, 'MISSION_TYPE_GATHER') || missionTypeIs(s, 'MISSION_TYPE_CONVOY_ESCORT')
-    || missionTypeIs(s, 'MISSION_TYPE_BOUNTY') || s.kind === SETTLEMENT.CARGO_SALE || isCombat(s)) && ctx.weaponsTier >= 1,
+    || missionTypeIs(s, 'MISSION_TYPE_BOUNTY') || (isMission(s) && isAssault(s.type))
+    || s.kind === SETTLEMENT.CARGO_SALE || isCombat(s)) && ctx.weaponsTier >= 1,
   QUARTERMASTER: (s) => missionTypeIs(s, 'MISSION_TYPE_GATHER') || s.kind === SETTLEMENT.CARGO_SALE || berths(s) >= 1,
   COMMS_OFFICER: (s) => isMission(s) && s.covert,
   DIPLOMAT: (s) => missionTypeIs(s, 'MISSION_TYPE_PASSAGE') || (isMission(s) && s.reputationChange !== 0),

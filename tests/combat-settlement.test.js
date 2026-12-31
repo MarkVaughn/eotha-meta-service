@@ -518,7 +518,7 @@ const flag = (value) => Buffer.from([value ? 1 : 0]);
 
 // The signed bytes, assembled here independently of src/lib/combat-settlement.js (the contract script's encoder).
 const signingBytes = (c) => Buffer.concat([
-  Buffer.from('EOTHA_COMBAT_OUTCOME_V1', 'ascii'), lp(c.pilotId), lp(c.shipId), Buffer.from(c.combatId), lp(c.systemH3),
+  Buffer.from(`EOTHA_COMBAT_OUTCOME_V${c.assaultMissionId ? 2 : 1}`, 'ascii'), lp(c.pilotId), lp(c.shipId), Buffer.from(c.combatId), lp(c.systemH3),
   u32(c.outcome), u32(c.primaryEnemyRole), lp(c.primaryEnemyFaction), flag(c.playerInitiated), u32(c.enemiesDisabled),
   u32(c.beatsElapsed), u32(c.rewardCredits), u32(c.captainXp), u32(c.penaltyCredits), i32(c.factionRepDelta),
   lp(c.repTargetFaction), u32(c.stationLockoutMin), flag(c.issueCustomsCitation), u32(c.hullEndPct),
@@ -532,7 +532,8 @@ const signingBytes = (c) => Buffer.concat([
   lp(c.bountyMissionId), u32(c.restoreDurationMs), u64(c.completedAtMs), Buffer.from(c.nonce),
   ...(c.fineCredits ? [u32(c.fineCredits)] : []),
   ...(c.lockoutStationIds.length ? [u32(c.lockoutStationIds.length), ...c.lockoutStationIds.map(lp)] : []),
-  ...(c.crimeGuildId ? [lp(c.crimeGuildId)] : [])
+  ...(c.crimeGuildId ? [lp(c.crimeGuildId)] : []),
+  ...(c.assaultMissionId ? [lp(c.assaultMissionId)] : [])
 ]);
 
 const RESTORE_MS = 300_000;
@@ -1524,7 +1525,8 @@ describe('rival patrols (Faction Envoy)', () => {
       { primaryEnemyFaction: 'gamma' },
       { primaryEnemyFaction: 'independent' },
       { outcome: OUTCOME.DISENGAGED },
-      { outcome: OUTCOME.DEFEAT_DISABLED }
+      { outcome: OUTCOME.DEFEAT_DISABLED },
+      { assaultMissionId: '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c' }
     ]) assert.equal(rivalPatrolFaction({ ...won, ...other }), null, JSON.stringify(other));
   });
 
@@ -1588,3 +1590,56 @@ describe('strike wings (eotha-contracts 1.82.0)', () => {
   });
 });
 
+describe('assault fights (eotha-contracts 1.83.0)', () => {
+  const MISSION = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c';
+  // The "assault-commander" vector of eotha-contracts testdata/relay/combat_outcome_claim_golden.json.
+  const SIGNATURE = '5Bz97dS1iazFG/tMxpBg1bhLzgO/A4otyWKeftcOCaZZ75tnrI4vHTHlGqX3/faLs0isNEeAej3cafkhmFQXBw==';
+  const commanderVector = () => CombatOutcomeClaim.decode(CombatOutcomeClaim.encode(CombatOutcomeClaim.fromPartial({
+    ...vectorBase,
+    outcome: OUTCOME.VICTORY_CLEAR,
+    primaryEnemyRole: ROLE.STRIKE_SHIP,
+    primaryEnemyFaction: 'beta',
+    playerInitiated: true,
+    enemiesDisabled: 2,
+    beatsElapsed: 8,
+    captainXp: 300,
+    hullEndPct: 40,
+    assaultMissionId: MISSION,
+    signature: Buffer.from(SIGNATURE, 'base64')
+  })).finish());
+
+  test('a claim with an assault mission signs under V2 with the mission last', () => {
+    const claim = claimFromProto(commanderVector());
+    const bytes = canonicalCombatOutcomePayload(claim);
+    assert.equal(bytes.length, 221);
+    assert.equal(bytes.subarray(0, 23).toString('ascii'), 'EOTHA_COMBAT_OUTCOME_V2');
+    assert.equal(bytes.subarray(-36).toString('utf8'), MISSION);
+    assert.equal(verifyCombatOutcomeClaim(claim, vectorKey), true);
+    assert.equal(verifyCombatOutcomeClaim(claimFromJson(CombatOutcomeClaim.toJSON(commanderVector())), vectorKey), true);
+    // Stripping the mission would pass the fight off as a strike wing's.
+    assert.equal(verifyCombatOutcomeClaim({ ...claim, assaultMissionId: '' }, vectorKey), false);
+    assert.equal(combatClaimProblem(claim, claim.completedAtMs), null);
+    assert.match(combatClaimProblem({ ...claim, assaultMissionId: 'mission-1' }, claim.completedAtMs), /assault_mission_id/);
+  });
+
+  test('a victory over a strike ship in an assault gives no wing standing, and the signed loss is all it moves', async () => {
+    const pilot = await newPilot('Assaulter');
+    const overrides = {
+      primaryEnemyRole: ROLE.STRIKE_SHIP, primaryEnemyFaction: 'beta', playerInitiated: false, assaultMissionId: MISSION,
+      factionRepDelta: -50, repTargetFaction: 'beta'
+    };
+    assert.equal(strikeWingRivalFaction({ ...overrides, outcome: OUTCOME.VICTORY_CLEAR }), null);
+    const body = await settled(pilot, combatClaim(pilot, overrides));
+    assert.equal(body.strikeWing, null);
+    assert.deepEqual(body.reputation, { factionId: 'beta', delta: -50, standing: -50 });
+    const rows = await app.prisma.reputationLedger.findMany({ where: { playerId: pilot.id, reason: { startsWith: 'COMBAT' } } });
+    assert.deepEqual(rows.map((row) => row.reason), ['COMBAT_SETTLED']);
+  });
+
+  test('the engine delivers an assault claim as it delivers any other', async () => {
+    const pilot = await newPilot('Delivered');
+    const claim = combatClaim(pilot, { assaultMissionId: MISSION, factionRepDelta: -50, repTargetFaction: 'beta' });
+    const ack = await deliver(deliveryOf(claim));
+    assert.equal(ack.status, PenaltyAckStatus.PENALTY_ACK_STATUS_APPLIED);
+  });
+});

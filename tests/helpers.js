@@ -350,7 +350,7 @@ export function undockReceipt(pilot, overrides = {}, signer = rtseKey) {
   return { ...receipt, signature: overrides.signature ?? sign(null, payload, signer).toString('base64') };
 }
 
-const MISSION_TYPE_NUMBERS = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 2, MISSION_TYPE_GATHER: 3, MISSION_TYPE_CHARTING: 4, MISSION_TYPE_CONVOY_ESCORT: 5, MISSION_TYPE_BOUNTY: 6, MISSION_TYPE_RESCUE_PASSAGE: 7 };
+const MISSION_TYPE_NUMBERS = { MISSION_TYPE_PASSAGE: 1, MISSION_TYPE_RESEARCH: 2, MISSION_TYPE_GATHER: 3, MISSION_TYPE_CHARTING: 4, MISSION_TYPE_CONVOY_ESCORT: 5, MISSION_TYPE_BOUNTY: 6, MISSION_TYPE_RESCUE_PASSAGE: 7, MISSION_TYPE_BORDER_SKIRMISH: 8, MISSION_TYPE_OPEN_ASSAULT: 9 };
 const OFFER_WINDOW_MS = 30 * 60_000;
 const VISIBILITY_NUMBERS = { MISSION_VISIBILITY_UNSPECIFIED: 0, MISSION_VISIBILITY_OVERT: 1, MISSION_VISIBILITY_COVERT: 2 };
 const ARCHETYPE_NUMBERS = Object.fromEntries([
@@ -431,6 +431,10 @@ export function signedOffer(pilot, overrides = {}, signer = rtseKey) {
     i32(offer.reputation_change),
     str(offer.faction_id),
     u64(offer.expires_at_ms),
+    // Only an assault offer signs the standing it needs.
+    ...(['MISSION_TYPE_BORDER_SKIRMISH', 'MISSION_TYPE_OPEN_ASSAULT'].includes(offer.type)
+      ? [i32(offer.required_standing_score ?? 0)]
+      : []),
     // Only a gather offer signs the suffix.
     ...(offer.type === 'MISSION_TYPE_GATHER'
       ? [
