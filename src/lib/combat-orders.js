@@ -42,7 +42,8 @@ import {
   SMUGGLER_FIRST_STRIKE_BP,
   TRAUMA_CHANCE_MULT_FLOOR_MILLI,
   TRAUMA_RESIST_BP_BY_QUIRK,
-  WEAR_MULT_FLOOR_MILLI
+  WEAR_MULT_FLOOR_MILLI,
+  orderEnergyCost
 } from '../config/combat.js';
 import {
   CREW_CLASSES,
@@ -103,7 +104,7 @@ export { rivalFaction };
 
 /** The order `member` (who can give orders) carries for `orderId`, in the claim's shape. */
 function crewOrder(member, orderId) {
-  const { energyCost, cooldownBeats } = COMBAT_ORDERS[orderId];
+  const { cooldownBeats } = COMBAT_ORDERS[orderId];
   const key = quirkKey(member);
   const flaky = key === 'FLAKY' && effectiveMorale(member) < FLAKY_RELIABILITY_MORALE;
   const entry = {
@@ -111,7 +112,7 @@ function crewOrder(member, orderId) {
     crew_id: member.id,
     strength_milli: orderStrengthMilli(member),
     cooldown_beats: cooldownBeats,
-    energy_cost: energyCost,
+    energy_cost: orderEnergyCost(orderId, member.rank),
     reliability_bp: flaky ? FLAKY_RELIABILITY_BP : FULL_RELIABILITY_BP
   };
   // A LOYALIST will not fire on its home faction and fights its rival harder. Only a great faction is a home it

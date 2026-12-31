@@ -9,7 +9,8 @@ import {
 
 const SHIP_ATTRIBUTE_NUMBERS = [
   'max_hull_hp', 'dry_mass_kg', 'radar_range_m', 'identification_range_m', 'cargo_capacity_m3', 'stealth_rating',
-  'signature_dissipation_rate', 'max_shield_hp', 'shield_regen_rate', 'weapon_dps', 'weapon_range_m', 'energy_capacity',
+  'signature_dissipation_rate', 'max_shield_hp', 'shield_regen_rate', 'weapon_dps', 'weapon_range_m', 'weapon_energy_draw',
+  'shield_energy_draw', 'energy_capacity',
   'energy_regen_rate', 'comms_range_m', 'max_speed_mps', 'passenger_capacity', 'sensor_range_m', 'sensor_cooldown_mult',
   'lander_capacity', 'docking_time_mult', 'extraction_rate_mult', 'tuning_tolerance_hz', 'ion_fog_shield_resist',
   'node_interference_resist', 'covert_exposure_mult', 'customs_evasion_mult', 'bribe_cost_mult',

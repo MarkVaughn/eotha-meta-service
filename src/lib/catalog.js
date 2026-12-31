@@ -1,13 +1,14 @@
 // The game catalog: the tables a client would otherwise copy out of src/config (ship and part prices and the inputs of
-// the derived ship statistics, the captain trait catalog, the crew classes and quirks with their effects, the faction
-// standing bands and the portrait vocabulary), served by GET /game/catalog. This module only reads the config modules
-// and never states a value of its own: a value changes in src/config and the catalog follows. The route is
+// the derived ship statistics, the captain trait catalog, the crew classes and quirks with their effects, the combat
+// crew orders, the faction standing bands and the portrait vocabulary), served by GET /game/catalog. This module only
+// reads the config modules and never states a value of its own: a value changes in src/config and the catalog follows. The route is
 // src/routes/game/catalog.js and its response schema src/routes/game/catalog-schema.js.
 import { createHash } from 'node:crypto';
 import {
   ATTRIBUTE_CEILINGS, ATTRIBUTE_FLOORS, BRANCHES, EARLY_DISCHARGE_FEE_CREDITS, HONORS_RETIRE_MIN_LEVEL, LEGACY_DOCTRINES,
   LEVEL_XP, MAX_ACTIVE_LEGACY_DOCTRINES, MAX_CAPTAIN_LEVEL, PROMOTE_CREW_MIN_MORALE, TIER_2_BRANCH_PREREQ, TIER_3_BRANCH_PREREQ, TRAITS
 } from '../config/captain.js';
+import { CLASS_ORDERS, COMBAT_ORDERS, orderEnergyCost } from '../config/combat.js';
 import {
   ABSENT_BY_DEFAULT, BASE_ATTRIBUTES, COMPONENT_TYPES, ESSENTIAL_COMPONENTS, HULL_BUDGETS, HULL_TIER_COMPONENT_HEADROOM,
   LANDER_TIER_UPGRADE_COST, MAX_TIER, MIN_TIER, OPTIONAL_COMPONENTS, TIER_TABLE, TIER_UPGRADE_COST, ZERO_TIER_OVERRIDES,
@@ -38,7 +39,7 @@ import { MOTIVATIONS, PILOT_QUIRKS } from '../config/pilot-quirks.js';
 import { EXPORT_TOLL_BP, HOSTILE_STANDING_MAX, MINING_PERMIT_COSTS, MINING_PERMIT_TTL_MS, STANDING_TIERS } from '../config/regulation.js';
 
 // Bumped when the shape of the catalog changes, not when a value in it does (the hash follows the values).
-export const CATALOG_SCHEMA_VERSION = 3;
+export const CATALOG_SCHEMA_VERSION = 4;
 
 // Ship and part prices, and what the derived ship statistics are computed from (computeShipAttributes in
 // src/config/components.js): the attribute each tier of each component sets, the attributes no component sets, the
@@ -198,6 +199,19 @@ function factionTables() {
   };
 }
 
+// The combat crew orders, one entry per class and order it grants, with what the order costs by the rank of the member
+// who gives it (before captain traits) and its cooldown: the values the session token's combat claim is signed from.
+function combatTables() {
+  return {
+    orders: Object.entries(CLASS_ORDERS).flatMap(([crewClass, orderIds]) => orderIds.map((orderId) => ({
+      orderId,
+      crewClass,
+      energyCost: Object.fromEntries(RANKS.map((rank) => [rank, orderEnergyCost(orderId, rank)])),
+      cooldownBeats: COMBAT_ORDERS[orderId].cooldownBeats
+    })))
+  };
+}
+
 /** The tables of the catalog, as the plain JSON the route answers with (no hash yet). */
 export function catalogContent() {
   const content = {
@@ -205,6 +219,7 @@ export function catalogContent() {
     ship: shipTables(),
     captain: captainTables(),
     crew: crewTables(),
+    combat: combatTables(),
     factions: factionTables(),
     portrait: { options: PORTRAIT_OPTIONS }
   };

@@ -19,7 +19,8 @@ export const COMBAT_ORDER_ID = Object.freeze({
   FIELD_DRONE_PATCH: 13
 });
 
-// What each order costs from CombatState.player_energy and how many beats it cools down for.
+// What each order costs from CombatState.player_energy, given by a Novice (see orderEnergyCost), and how many beats it
+// cools down for.
 const order = (energyCost, cooldownBeats) => Object.freeze({ energyCost, cooldownBeats });
 export const COMBAT_ORDERS = Object.freeze({
   [COMBAT_ORDER_ID.PRECISION_VOLLEY]: order(30, 2),
@@ -36,6 +37,12 @@ export const COMBAT_ORDERS = Object.freeze({
   [COMBAT_ORDER_ID.BOARDING_COUNTER]: order(20, 2),
   [COMBAT_ORDER_ID.FIELD_DRONE_PATCH]: order(25, 3)
 });
+
+// What the rank of the crew member who gives an order does to its energy cost.
+export const ORDER_COST_RANK_MULT = Object.freeze({ NOVICE: 1, ADEPT: 4 / 3, MASTER: 5 / 3 });
+
+/** The energy `orderId` costs when a crew member of `rank` gives it, whole. */
+export const orderEnergyCost = (orderId, rank) => Math.round(COMBAT_ORDERS[orderId].energyCost * ORDER_COST_RANK_MULT[rank]);
 
 // The orders each crew class grants, in the order the claim lists them. Every live class grants one; a Smuggler
 // also grants a parley (as a Diplomat does). BOARDING_COUNTER and FIELD_DRONE_PATCH belong to the Security and
@@ -55,7 +62,8 @@ export const CLASS_ORDERS = Object.freeze({
 });
 
 // A ship with a STEALTH component of this tier or better (working: see advancedMechanicsActive) carries a decoy
-// flare of its own when no Smuggler gives one at least as strong. A ship order has no crew member (`crew_id` "") and full strength.
+// flare of its own when no Smuggler gives one at least as strong. A ship order has no crew
+// member (`crew_id` ""), full strength and the order's Novice cost.
 export const SHIP_DECOY_FLARE_MIN_STEALTH_TIER = 3;
 export const SHIP_ORDER_STRENGTH_MILLI = 1000;
 

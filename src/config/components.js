@@ -104,7 +104,10 @@ export const TIER_TABLE = {
   },
   SHIELDS: {
     max_shield_hp: [50, 120, 250, 500, 1000],
-    shield_regen_rate: [5, 10, 20, 35, 50]
+    shield_regen_rate: [5, 10, 20, 35, 50],
+    // The energy the shields add to a combat stance's cost each beat (ShipAttributes field 44), before the stance's own
+    // share and cap, which are the engine's. Quality, health, captain and crew do not change it.
+    shield_energy_draw: [0, 6, 10, 25, 45]
   },
   RADAR: {
     radar_range_m: [500, 1000, 1800, 2500, 4000],
@@ -118,11 +121,14 @@ export const TIER_TABLE = {
   },
   WEAPONS: {
     weapon_dps: [10, 25, 50, 100, 200],
-    weapon_range_m: [300, 450, 600, 800, 1000]
+    weapon_range_m: [300, 450, 600, 800, 1000],
+    // As shield_energy_draw, for the weapons (ShipAttributes field 43).
+    weapon_energy_draw: [0, 10, 20, 40, 75]
   },
   ENERGY: {
     energy_capacity: [100, 200, 400, 800, 1500],
-    energy_regen_rate: [10, 20, 35, 50, 75]
+    // Per second; the engine counts four seconds to a combat beat.
+    energy_regen_rate: [10, 15, 21.875, 31.25, 56.25]
   },
   COMMS: { comms_range_m: [1000, 2500, 5000, 10000, 25000] },
   ENGINES: { max_speed_mps: [20, 40, 85, 170, 343] },
