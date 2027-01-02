@@ -4,7 +4,7 @@ import { COMPONENT_TYPES, ESSENTIAL_COMPONENTS, MIN_TIER, upgradeCost } from '..
 import { EXOTIC_PRICED_RESULTS, EXOTIC_RESULT } from '../config/exotic.js';
 import {
   EXOTIC_BONUS_PCT, EXOTIC_LABOUR_PCT, EXOTIC_QUALITY, EXOTIC_WEAR_PCT, STANDING_GATED_MIN_STANDING, STANDING_GATED_TIER,
-  exoticLabour, normalizeQuality, outfitPrice
+  exoticLabourPrice, normalizeQuality
 } from '../config/outfitting.js';
 import { quirkSum } from '../config/pilot-quirks.js';
 import { ComponentType } from './contracts/penalty/eotha/common/v1/ship.js';
@@ -50,9 +50,7 @@ export function exoticWork({ ship, type, receipt, terms, held, credits }) {
   if (part.tier === 0) return { ...none, result: EXOTIC_RESULT.NOT_FITTED };
   if (part.quality === EXOTIC_QUALITY) return { ...none, result: EXOTIC_RESULT.NO_EFFECT };
 
-  const list = exoticLabour(upgradeCost(0, part.tier, type));
-  const labour = outfitPrice({
-    qualityBase: list,
+  const labour = exoticLabourPrice(upgradeCost(0, part.tier, type), {
     discount: terms.discount + quirkSum(ship.traits, 'outfitDiscount'),
     hostileMult: terms.hostileMult
   });

@@ -150,6 +150,28 @@ describe('raising an exotic part', () => {
     assert.deepEqual([await credits(early), await credits(late)], [9100, 9100]);
   });
 
+  test('costs the same in either order at a faction dock that gives a standing discount', async () => {
+    const alpha = { controllingFactionId: 'alpha' };
+    const spent = async (blueprintFirst) => {
+      const pilot = await owner(100_000);
+      await fit(pilot, 'HULL', { tier: 3 });
+      await app.prisma.playerReputation.upsert({
+        where: { playerId_factionId: { playerId: pilot.id, factionId: 'alpha' } },
+        update: { standing: 500 }, create: { playerId: pilot.id, factionId: 'alpha', standing: 500 }
+      });
+      const raise = async (qualityGrade) => {
+        const res = await call(pilot, 'POST', '/ship/upgrade',
+          { componentType: 'HULL', targetTier: 5, qualityGrade, dockedReceipt: dockedReceipt(pilot, alpha) });
+        assert.equal(res.statusCode, 200, res.body);
+      };
+      if (blueprintFirst) await work(pilot, 'HULL', dockedReceipt(pilot, alpha));
+      await raise(blueprintFirst ? 'EXOTIC' : 'BASIC');
+      if (!blueprintFirst) await work(pilot, 'HULL', dockedReceipt(pilot, alpha));
+      return 100_000 - await credits(pilot);
+    };
+    assert.equal(await spent(true), await spent(false));
+  });
+
   test('takes EXOTIC only on an exotic part, which no lower grade replaces', async () => {
     const pilot = await engineerOf();
     const refused = await upgrade(pilot, 'EXOTIC');

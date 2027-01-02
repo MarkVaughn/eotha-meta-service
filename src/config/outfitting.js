@@ -227,6 +227,9 @@ export function outfitPrice({ qualityBase, basePrice = qualityBase, wealthMult =
   return Math.max(Math.round(floor), priced);
 }
 
+/** What the labour on a part of Basic list value `listValue` is charged: exoticLabour after the modifiers. */
+export const exoticLabourPrice = (listValue, modifiers) => outfitPrice({ ...modifiers, qualityBase: exoticLabour(listValue) });
+
 /**
  * Prices taking a component from `from` ({ tier, quality }) to `to`, where `tierCost(fromTier, toTier)` is
  * the Basic list price of the tiers between. The new part is worth `M_quality(to) x list(0..to.tier)` and the
@@ -236,17 +239,19 @@ export function outfitPrice({ qualityBase, basePrice = qualityBase, wealthMult =
  * old part's value (a Basic part regraded to Artisan: 15% of its Basic value). A lower grade is never quoted
  * (the caller refuses it), with one exception: `starter`, an essential component's free tier-1 Basic part,
  * moving to a Cheap part is valued as a Cheap part, so the Cheap tier steps cost 0.6x like any other. A `to` of
- * EXOTIC is a tier step of a part that is already exotic (the caller refuses any other): the Basic price of the
- * steps plus the labour they add (exoticLabour), both before the modifiers.
+ * EXOTIC is a tier step of a part that is already exotic (the caller refuses any other): the price of the Basic
+ * steps plus the labour they add (exoticLabourPrice at the new tier less that at the old), each after the modifiers.
  * Returns `{ price, listPrice, qualityBase, surcharge }`.
  */
 export function quoteOutfit({ from, to, tierCost, starter = false, ...modifiers }) {
   if (normalizeQuality(to.quality) === EXOTIC_QUALITY) {
     const listPrice = tierCost(from.tier, to.tier);
-    // The labour is taken as the difference between the two parts' labour, so raising and then using a blueprint
-    // on a Basic part comes to the same credits as using it first.
+    // The labour is the difference between what using a blueprint costs at the two tiers, each priced and rounded as
+    // that charge is, so raising and then using a blueprint on a Basic part comes to the same credits as using it first.
+    const labourAt = (tier) => exoticLabourPrice(tierCost(0, tier), modifiers);
     const qualityBase = listPrice + exoticLabour(tierCost(0, to.tier)) - exoticLabour(tierCost(0, from.tier));
-    return { price: outfitPrice({ qualityBase, basePrice: listPrice, ...modifiers }), listPrice, qualityBase, surcharge: 0 };
+    const price = outfitPrice({ qualityBase: listPrice, ...modifiers }) + labourAt(to.tier) - labourAt(from.tier);
+    return { price, listPrice, qualityBase, surcharge: 0 };
   }
   const fromMult = QUALITY_PRICE_MULT[normalizeQuality(from.quality)];
   const toMult = QUALITY_PRICE_MULT[normalizeQuality(to.quality)];
