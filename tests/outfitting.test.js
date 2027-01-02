@@ -241,7 +241,7 @@ describe('computeShipAttributes: quality effectiveness', () => {
   });
 
   test('life support berths follow the grade, at least one apart at every tier', () => {
-    const berths = { CHEAP: [2, 5, 10, 18, 42], BASIC: [3, 6, 12, 22, 50], ARTISAN: [4, 7, 14, 26, 59] };
+    const berths = { CHEAP: [2, 5, 10, 18, 42], BASIC: [3, 6, 12, 22, 50], ARTISAN: [4, 7, 14, 26, 59], EXOTIC: [5, 8, 16, 29, 67] };
     for (const [quality, byTier] of Object.entries(berths)) {
       byTier.forEach((expected, i) => {
         const a = computeShipAttributes([{ type: 'LIFE_SUPPORT', tier: i + 1, quality, healthPct: 40 }]);
@@ -251,6 +251,7 @@ describe('computeShipAttributes: quality effectiveness', () => {
     for (const [i, basic] of berths.BASIC.entries()) {
       assert.equal(berths.ARTISAN[i], Math.round(1.18 * basic));
       assert.equal(berths.CHEAP[i], Math.floor(0.85 * basic));
+      assert.ok(berths.EXOTIC[i] > berths.ARTISAN[i]);
     }
   });
 

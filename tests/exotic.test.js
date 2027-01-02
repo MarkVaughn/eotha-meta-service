@@ -20,7 +20,7 @@ describe('what an exotic part does', () => {
   });
 
   test('has its own values on the four parts', () => {
-    assert.deepEqual([1, 2, 3, 4, 5].map((tier) => attributes('LIFE_SUPPORT', tier).passenger_capacity), [4, 8, 16, 29, 67]);
+    assert.deepEqual([1, 2, 3, 4, 5].map((tier) => attributes('LIFE_SUPPORT', tier).passenger_capacity), [5, 8, 16, 29, 67]);
     assert.deepEqual([1, 2, 3].map((tier) => attributes('LANDER', tier).lander_capacity), [4, 6, 8]);
     assert.equal(attributes('HARVESTER', 3).extraction_rate_mult, 1.35);
     assert.equal(attributes('ENGINES', 5).hyper_jump_return_ms, 28_800_000);
@@ -91,15 +91,18 @@ describe('exotic work', () => {
   test('quotes every fitted component in ComponentType order and changes nothing', async () => {
     const pilot = await owner(0, 1);
     await fit(pilot, 'LIFE_SUPPORT', { quality: 'ARTISAN' });
+    await fit(pilot, 'ENERGY', { quality: 'EXOTIC' });
     const { blueprints, components } = await quote(pilot);
     assert.deepEqual(blueprints, { held: 1, bonus_pct: 35, wear_pct: 50, labour_pct: 15 });
     const numbers = components.map((c) => ComponentType[c.component_type]);
     assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b));
     const of = (type) => components.find((c) => c.component_type === `COMPONENT_TYPE_${type}`);
     assert.equal(of('LANDER'), undefined);
-    // Artisan life support at tier 1 has the 4 berths an exotic one would.
-    assert.deepEqual([of('LIFE_SUPPORT').result, of('LIFE_SUPPORT').labour_credits, of('LIFE_SUPPORT').attributes_after],
+    assert.deepEqual([of('ENERGY').result, of('ENERGY').labour_credits, of('ENERGY').attributes_after],
       [result('NO_EFFECT'), 0, undefined]);
+    // A blueprint is worth something on Artisan life support at every tier, tier 1 included.
+    assert.deepEqual([of('LIFE_SUPPORT').result, of('LIFE_SUPPORT').attributes_after.passenger_capacity],
+      [result('INSUFFICIENT_CREDITS'), 5]);
     assert.deepEqual([of('HULL').result, of('HULL').labour_credits], [result('INSUFFICIENT_CREDITS'), 38]);
     assert.ok(of('HULL').attributes_after.max_hull_hp > 100);
     assert.equal(await held(pilot), 1);

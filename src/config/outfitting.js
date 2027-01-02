@@ -58,12 +58,12 @@ export const QUALITY_ATTRIBUTE_CEILINGS = Object.freeze({ max_speed_mps: 343, st
 
 // Life support berths by tier (index 0 is tier 1): Cheap is 0.85x Basic rounded down, Artisan 1.18x Basic rounded to
 // the nearest, so those grades are at least one berth apart at every tier. Exotic is 1.35x Basic rounded down (67 at
-// tier 5), which at tier 1 is the Artisan 4: a blueprint is refused there as changing nothing.
+// tier 5), except at tier 1, where it has 5 berths to stay above Artisan's 4.
 export const QUALITY_BERTHS_BY_TIER = Object.freeze({
   CHEAP: Object.freeze([2, 5, 10, 18, 42]),
   BASIC: LIFE_SUPPORT_BERTHS_BY_TIER,
   ARTISAN: Object.freeze([4, 7, 14, 26, 59]),
-  EXOTIC: Object.freeze([4, 8, 16, 29, 67])
+  EXOTIC: Object.freeze([5, 8, 16, 29, 67])
 });
 // Away-team seats by lander tier. CHEAP is for the Cheap landers bought while they were sold.
 export const QUALITY_LANDER_SEATS_BY_TIER = Object.freeze({

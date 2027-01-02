@@ -1025,7 +1025,7 @@ Each installed component has a quality grade (`ShipComponentRecord.quality`: `CH
 
   | Effect | `CHEAP` | `BASIC` | `ARTISAN` | `EXOTIC` |
   |---|---|---|---|---|
-  | Life support berths, Tiers 1 to 5 | 2, 5, 10, 18, 42 | 3, 6, 12, 22, 50 | 4, 7, 14, 26, 59 | 4, 8, 16, 29, 67 |
+  | Life support berths, Tiers 1 to 5 | 2, 5, 10, 18, 42 | 3, 6, 12, 22, 50 | 4, 7, 14, 26, 59 | 5, 8, 16, 29, 67 |
   | Lander seats, Tiers 1 to 3 (`CHEAP` is no longer sold) | 2, 4, 6 | 2, 4, 6 | 3, 5, 7 | 4, 6, 8 |
   | Harvester: `extraction_rate_mult` times, on top of captain and crew | 0.85 | 1.0 | 1.18 | 1.35 |
   | A used hyper jump comes back after, with a Tier 5 engine (`hyper_jump_return_ms`, unset for 12 h; by the engine's own tier and grade, never the tier an overdrive lifts it to) | 12 h | 12 h | 10 h | 8 h |
@@ -1042,8 +1042,8 @@ The grade above Artisan (eotha-contracts 1.88.0). No dock stocks or sells it: on
 
 - **Where.** At a dock whose signed stock handles that component at that tier (the lander by its lander stock); the grades the dock sells do not matter.
 - **Labour.** 15% of the part's Basic list value (its tier prices from tier 0), then the standing and pilot quirk discounts and the black-market multiplier, with the usual floor on that labour. Hostile pilots and the Tier 5 standing rule are as for a purchase.
-- **Answer.** `result` is the first that applies of `EXOTIC_WORK_RESULT_NOT_FITTED`, `NO_EFFECT` (nothing would change: an exotic part, or Artisan life support at Tier 1), `DOCK_CANNOT`, `TERMINAL_BARRED`, `STANDING_TOO_LOW`, `NO_BLUEPRINT`, `INSUFFICIENT_CREDITS`, else `OK`. Only `OK` changes anything: the labour, one blueprint and the grade, in one transaction under the pilot's lock. A repeat is `NO_EFFECT`. The work does not repair.
-- **Raising.** An exotic part stays exotic when `POST /ship/upgrade` raises its tier with `qualityGrade` `EXOTIC`: each step costs the Basic price plus the 15% labour, and the dock only has to handle the component at the new tier. Any lower grade on an exotic part is `400 quality_downgrade_refused`.
+- **Answer.** `result` is the first that applies of `EXOTIC_WORK_RESULT_NOT_FITTED`, `NO_EFFECT` (nothing would change: a part that is already exotic), `DOCK_CANNOT`, `TERMINAL_BARRED`, `STANDING_TOO_LOW`, `NO_BLUEPRINT`, `INSUFFICIENT_CREDITS`, else `OK`. Only `OK` changes anything: the labour, one blueprint and the grade, in one transaction under the pilot's lock. A repeat is `NO_EFFECT`. The work does not repair.
+- **Raising.** An exotic part stays exotic when `POST /ship/upgrade` raises its tier with `qualityGrade` `EXOTIC`: each step costs the Basic price plus the 15% labour, and the dock only has to handle the component at the new tier. Any lower grade on an exotic part is `400 quality_downgrade_refused`. For a Basic part, raising it before using the blueprint costs the same as using the blueprint first; for a Cheap or an Artisan part it does not, because its steps before the blueprint are priced at its own grade.
 
 ## Captain progression
 
