@@ -120,8 +120,8 @@ export const HOME_FACTION_WEIGHTS = Object.freeze([
 ]);
 
 // Factions Stage F6, crew loyalty. Every candidate and crew member carries an integer loyalty in
-// [0, MAX_CREW_LOYALTY] to each great faction (alpha Aegis Directorate, beta Vanguard Freeholds, gamma
-// Veil Syndicate); 50 is neutral, and rows that predate loyalty hold it. The REST API sends the exact
+// [0, MAX_CREW_LOYALTY] to each great faction (alpha Navy Standard, beta Redweld Union, gamma
+// Velvet Tithe); 50 is neutral, and rows that predate loyalty hold it. The REST API sends the exact
 // integers; the client shows only qualitative bands.
 export const CREW_LOYALTY_FACTIONS = Object.freeze(['alpha', 'beta', 'gamma']);
 export const MIN_CREW_LOYALTY = 0;
@@ -140,7 +140,7 @@ export const AVERAGE_CREW_LUCK = 50;
 export const CREW_LUCK_DEVIATION = 8;
 
 // The inclusive range each loyalty facet of a candidate is rolled in, by the faction governing the
-// station that offers them (`''` or `independent` is a Free Port). Aegis, Freehold and Syndicate
+// station that offers them (`''` or `independent` is a Free Port). Navy, Union and Velvet
 // stations lean their recruits towards themselves and away from their rival.
 export const CREW_LOYALTY_ALPHA_ORIGIN = Object.freeze({
   alpha: Object.freeze([50, 100]), beta: Object.freeze([0, 49]), gamma: Object.freeze([40, 60])

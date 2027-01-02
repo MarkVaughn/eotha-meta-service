@@ -117,6 +117,33 @@ describe('POST /game/onboarding/pilot', () => {
   });
 });
 
+describe('POST /game/onboarding/pilot/species', () => {
+  test('answers the pilot with the species and a token, and its refusals', async () => {
+    const { pilot } = await named('SpeciesAnswer');
+    const res = await post(pilot, 'pilot/species', { species: 'reef' });
+    assert.equal(res.statusCode, 200, res.body);
+    const answer = await expectConforms(res, 'POST', '/game/onboarding/pilot/species');
+    assert.equal(answer.portrait.species, 'reef');
+    assert.equal(typeof answer.token, 'string');
+
+    const other = await post(pilot, 'pilot/species', { species: 'plume' });
+    assert.equal(other.statusCode, 409, other.body);
+    assert.equal((await expectConforms(other, 'POST', '/game/onboarding/pilot/species')).error, 'pilot_species_already_set');
+
+    const unnamed = await post(await newPilot('SpeciesUnnamed'), 'pilot/species', { species: 'reef' });
+    assert.equal(unnamed.statusCode, 409, unnamed.body);
+    assert.equal((await expectConforms(unnamed, 'POST', '/game/onboarding/pilot/species')).error, 'pilot_portrait_missing');
+
+    const malformed = await post(pilot, 'pilot/species', { species: 'gorn' });
+    assert.equal(malformed.statusCode, 400, malformed.body);
+    assert.equal((await expectConforms(malformed, 'POST', '/game/onboarding/pilot/species')).code, 'FST_ERR_VALIDATION');
+
+    const anonymous = await app.inject({ method: 'POST', url: '/game/onboarding/pilot/species', payload: { species: 'reef' } });
+    assert.equal(anonymous.statusCode, 401);
+    await expectConforms(anonymous, 'POST', '/game/onboarding/pilot/species');
+  });
+});
+
 describe('GET /game/onboarding', () => {
   test('answers each stage of the story', async () => {
     const pilot = await newPilot('ViewStages');

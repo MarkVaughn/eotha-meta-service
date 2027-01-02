@@ -18,7 +18,7 @@ const working = (member) => member.morale > 0 && !member.detained;
 /**
  * The standing band of a pilot at a dock (report 2.3): `standing` is the pilot's standing with the faction governing the
  * dock (0 at an independent one), `flyingColors` whether the pilot flies that faction's colors, and `lowSec` whether the
- * dock is low-security. Flying Colors count as Paragon. A Hostile pilot only gets the Syndicate backchannel at a low-security
+ * dock is low-security. Flying Colors count as Paragon. A Hostile pilot only gets the Velvet backchannel at a low-security
  * dock, and nothing anywhere else, as a Nemesis gets nothing at all. Returns the band's name, a key of CLEARANCES.
  */
 export function clearanceFor({ standing, flyingColors = false, lowSec = false }) {

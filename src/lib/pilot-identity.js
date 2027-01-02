@@ -41,7 +41,7 @@ export function pilotNameRefusal(name) {
  * scene. `portrait` has passed the route schema.
  */
 export function frozenPortrait(portrait) {
-  const { gender, bodyType, age, skin, eyes, hair, accessories, clothes } = portrait;
+  const { gender, bodyType, age, skin, eyes, hair, accessories, clothes, species } = portrait;
   return {
     gender,
     bodyType,
@@ -50,6 +50,7 @@ export function frozenPortrait(portrait) {
     eyes,
     hair: { style: hair.style, color: hair.color, facial: hair.facial },
     accessories: PORTRAIT_OPTIONS.accessories.filter((accessory) => accessories.includes(accessory)),
-    clothes: { ...(clothes.style && { style: clothes.style }), color: clothes.color }
+    clothes: { ...(clothes.style && { style: clothes.style }), color: clothes.color },
+    ...(species && { species })
   };
 }

@@ -12,7 +12,7 @@ export const IDENTITY_CLAIM_KEYS = Object.freeze([
 ]);
 
 /** A stored portrait (frozenPortrait) as the contracts' `PortraitAttributes`, snake_case. Never the seed. */
-export const portraitClaim = ({ bodyType, age, skin, eyes, hair, accessories, clothes }) => ({
+export const portraitClaim = ({ bodyType, age, skin, eyes, hair, accessories, clothes, species }) => ({
   kit_version: PORTRAIT_KIT_VERSION,
   body_type: bodyType,
   age,
@@ -22,7 +22,8 @@ export const portraitClaim = ({ bodyType, age, skin, eyes, hair, accessories, cl
   hair_color: hair.color,
   facial_hair: hair.facial,
   accessories,
-  clothes_color: clothes.color
+  clothes_color: clothes.color,
+  ...(species && { species })
 });
 
 // When the new pilot protection ends, in Unix ms, or null: it runs while the onboarding is under way, and never past
