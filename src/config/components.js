@@ -4,6 +4,7 @@ import {
   QUALITY_ATTRIBUTE_CEILINGS,
   QUALITY_BASE_ATTRIBUTE_MULTS,
   QUALITY_EFFECTIVENESS,
+  QUALITY_HYPER_JUMP_RETURN_MS_BY_TIER,
   QUALITY_INVERSE_ATTRIBUTES,
   QUALITY_LANDER_SEATS_BY_TIER,
   QUALITY_SCALED_ATTRIBUTES,
@@ -98,6 +99,9 @@ export const ZERO_TIER_OVERRIDES = {
   sensor_cooldown_mult: 1.0
 };
 
+// Attributes that follow the fitted part's own tier, never the one an overdrive lifts it to.
+const FITTED_TIER_ATTRIBUTES = ['hyper_jump_return_ms'];
+
 // Attribute values indexed by tier (index 0 = Tier 1), of a Basic part where the grade has its own table
 // (QUALITY_TIER_ATTRIBUTES).
 export const TIER_TABLE = {
@@ -138,7 +142,8 @@ export const TIER_TABLE = {
     energy_regen_rate: [10, 15, 21.875, 31.25, 56.25]
   },
   COMMS: { comms_range_m: [1000, 2500, 5000, 10000, 25000] },
-  ENGINES: { max_speed_mps: [20, 40, 85, 170, 343] },
+  // hyper_jump_return_ms is set by grade and tier together, and left out of the attributes while it is 0.
+  ENGINES: { max_speed_mps: [20, 40, 85, 170, 343], hyper_jump_return_ms: QUALITY_HYPER_JUMP_RETURN_MS_BY_TIER.BASIC },
   LIFE_SUPPORT: { passenger_capacity: LIFE_SUPPORT_BERTHS_BY_TIER },
   SENSORS: {
     // sensor_range_m is the effective planet scan range: this table at the final (health-capped) sensor_tier, times the
@@ -267,7 +272,8 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     const tier = storedTier > 0 && overdrive.has(type) ? Math.min(storedTier + 1, MAX_TIER) : storedTier;
     for (const [attr, basicValues] of Object.entries(TIER_TABLE[type])) {
       const values = QUALITY_TIER_ATTRIBUTES[type]?.[attr]?.[quality[type] ?? DEFAULT_QUALITY] ?? basicValues;
-      attributes[attr] = tier === 0 ? (ZERO_TIER_OVERRIDES[attr] ?? 0) : values[tier - 1];
+      const attrTier = FITTED_TIER_ATTRIBUTES.includes(attr) ? storedTier : tier;
+      attributes[attr] = attrTier === 0 ? (ZERO_TIER_OVERRIDES[attr] ?? 0) : values[attrTier - 1];
       if (tier > 0) {
         const effectiveness = QUALITY_EFFECTIVENESS[quality[type] ?? 'BASIC'];
         if (QUALITY_SCALED_ATTRIBUTES[type]?.includes(attr)) attributes[attr] *= effectiveness;
@@ -283,6 +289,8 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     attributes.sensor_tier = MIN_TIER;
     attributes.sensor_range_m = TIER_TABLE.SENSORS.sensor_range_m[MIN_TIER - 1] * QUALITY_EFFECTIVENESS[quality.SENSORS];
   }
+  // Absent reads as 0 on the wire: the engine's own time.
+  if (!attributes.hyper_jump_return_ms) delete attributes.hyper_jump_return_ms;
   Object.assign(attributes, BASE_ATTRIBUTES);
   for (const [type, byAttribute] of Object.entries(QUALITY_BASE_ATTRIBUTE_MULTS)) {
     for (const [attr, byGrade] of Object.entries(byAttribute)) attributes[attr] *= byGrade[quality[type] ?? DEFAULT_QUALITY];

@@ -49,7 +49,7 @@ import {
 } from '../config/crew-morale.js';
 import { MIN_COMPONENT_HEALTH_PCT } from '../config/customs.js';
 import { FACTION_IDS, RIVALS } from '../config/factions.js';
-import { MERC_GUILD_ID } from '../config/guild.js';
+import { CRIME_GUILD_IDS } from '../config/guild.js';
 import { MAX_REWARD_CREDITS } from '../config/missions.js';
 import { awardCaptainXp } from './captain.js';
 import { lotsPayload } from './cargo.js';
@@ -223,7 +223,7 @@ export function combatClaimProblem(claim, nowMs) {
     return 'lockout_station_ids is set without a station_lockout_min';
   }
   if (claim.crimeGuildId) {
-    if (claim.crimeGuildId !== MERC_GUILD_ID) return 'crime_guild_id names a guild other than merc-guild';
+    if (!CRIME_GUILD_IDS.includes(claim.crimeGuildId)) return 'crime_guild_id names a guild other than merc-guild or casino-house';
     if (!claim.playerInitiated) return 'crime_guild_id is set on a fight the pilot did not open';
     if (claim.factionRepDelta !== 0 || claim.repTargetFaction !== '') return 'crime_guild_id is set with a standing change';
     if (claim.issueCustomsCitation) return 'crime_guild_id is set with a customs citation';
@@ -1017,6 +1017,7 @@ export async function settleCombatOutcome({ prisma, fastify, playerId, claim, no
         settledAt: new Date(settledAtMs),
         enginesOfflineUntilMs: BigInt(summary.enginesOfflineUntilMs),
         ...crimeLedgerColumns(summary.crime),
+        bountyMissionId: claim.bountyMissionId || null,
         summaryJson: summary
       }
     });

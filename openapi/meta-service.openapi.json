@@ -449,6 +449,10 @@
           "passengers_aboard": {
             "type": "integer"
           },
+          "hyper_jump_return_ms": {
+            "type": "integer",
+            "description": "How long a used hyper jump takes to come back. Present only with an Artisan tier 5 engine; absent, the engine's 12 hours."
+          },
           "mission_time_mult": {
             "type": "number",
             "description": "Multiplies mission time limits. Present only with a captain skill that sets it."
@@ -2270,7 +2274,7 @@
       },
       "DockBerthPermit": {
         "type": "object",
-        "description": "A guild shipyard berth permit signed with this service's voucher key. The engine docks the pilot at the yard only with it; the client relays it unchanged.",
+        "description": "A berth permit of a guild shipyard or a casino ringworld, signed with this service's voucher key. The engine docks the pilot there only with it; the client relays it unchanged.",
         "properties": {
           "issuer_key_id": {
             "type": "string",
@@ -2505,6 +2509,233 @@
           "accepted_at_ms",
           "deadline_ms",
           "is_completed"
+        ]
+      },
+      "MegastructureTrail": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "MEGASTRUCTURE_KIND_CASINO_RINGWORLD",
+              "MEGASTRUCTURE_KIND_DYSON_SWARM",
+              "MEGASTRUCTURE_KIND_SHELLWORLD",
+              "MEGASTRUCTURE_KIND_ONEILL_CYLINDER",
+              "MEGASTRUCTURE_KIND_LISTENER"
+            ]
+          },
+          "region_h3": {
+            "type": "string",
+            "description": "The H3 Res 5 region: the structure's id."
+          },
+          "step": {
+            "type": "string",
+            "enum": [
+              "MEGASTRUCTURE_TRAIL_STEP_RUMOUR",
+              "MEGASTRUCTURE_TRAIL_STEP_EVIDENCE",
+              "MEGASTRUCTURE_TRAIL_STEP_LOCATED",
+              "MEGASTRUCTURE_TRAIL_STEP_FOUND"
+            ]
+          },
+          "tries": {
+            "type": "integer",
+            "description": "Fitting deeds that gave no evidence."
+          },
+          "cell_h3": {
+            "type": "string",
+            "description": "The H3 Res 6 area; empty before evidence or a bearing."
+          },
+          "system_h3": {
+            "type": "string",
+            "description": "The H3 Res 8 system; empty until located or found."
+          },
+          "bearings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "system_h3": {
+                  "type": "string",
+                  "description": "The system the line was taken from."
+                },
+                "latitude": {
+                  "type": "number"
+                },
+                "longitude": {
+                  "type": "number"
+                },
+                "bearing_deg": {
+                  "type": "number",
+                  "description": "Degrees clockwise from true north."
+                }
+              },
+              "required": [
+                "system_h3",
+                "latitude",
+                "longitude",
+                "bearing_deg"
+              ]
+            },
+            "description": "At most 2, each from another system, oldest first."
+          },
+          "evidence_chance_pct": {
+            "type": "integer",
+            "description": "As signed on the rumour; 0 when no rumour is recorded."
+          },
+          "evidence_guaranteed_try": {
+            "type": "integer",
+            "description": "As signed on the rumour; 0 when no rumour is recorded."
+          }
+        },
+        "required": [
+          "kind",
+          "region_h3",
+          "step",
+          "tries",
+          "cell_h3",
+          "system_h3",
+          "bearings",
+          "evidence_chance_pct",
+          "evidence_guaranteed_try"
+        ]
+      },
+      "CasinoTerms": {
+        "type": "object",
+        "properties": {
+          "docking_fee_credits": {
+            "type": "integer",
+            "description": "The docking fee, paid as a berth permit (POST /game/dock/berth)."
+          },
+          "race_entry_credits": {
+            "type": "integer"
+          },
+          "race_prize_credits": {
+            "type": "integer"
+          },
+          "race_target_ms": {
+            "type": "integer",
+            "description": "The time a run must beat."
+          },
+          "daily_prize_limit_credits": {
+            "type": "integer",
+            "description": "The most prize credits paid to a pilot in one day. No ticket is sold while no prize still fits."
+          },
+          "daily_prize_paid_credits": {
+            "type": "integer",
+            "description": "Paid to this pilot today."
+          },
+          "day_resets_at_ms": {
+            "type": "integer",
+            "description": "When today's prize and leave limits start again (the next UTC midnight)."
+          },
+          "leave_price_per_crew_credits": {
+            "type": "integer",
+            "description": "Charged for each crew member aboard below full morale."
+          },
+          "leave_crew_count": {
+            "type": "integer",
+            "description": "How many crew aboard grand leave would lift now."
+          },
+          "leave_used_today": {
+            "type": "boolean"
+          },
+          "loan_amount_credits": {
+            "type": "integer"
+          },
+          "loan_term_ms": {
+            "type": "integer"
+          },
+          "loan": {
+            "type": "object",
+            "description": "The unpaid loan; absent when there is none.",
+            "properties": {
+              "amount_credits": {
+                "type": "integer",
+                "description": "What must be repaid, all at once and with no interest."
+              },
+              "taken_at_ms": {
+                "type": "integer"
+              },
+              "due_at_ms": {
+                "type": "integer",
+                "description": "Overdue after this."
+              }
+            },
+            "required": [
+              "amount_credits",
+              "taken_at_ms",
+              "due_at_ms"
+            ]
+          }
+        },
+        "required": [
+          "docking_fee_credits",
+          "race_entry_credits",
+          "race_prize_credits",
+          "race_target_ms",
+          "daily_prize_limit_credits",
+          "daily_prize_paid_credits",
+          "day_resets_at_ms",
+          "leave_price_per_crew_credits",
+          "leave_crew_count",
+          "leave_used_today",
+          "loan_amount_credits",
+          "loan_term_ms"
+        ]
+      },
+      "CasinoRaceTicket": {
+        "type": "object",
+        "description": "A ticket to one run of the Inner Track, signed with this service's voucher key; the client relays it unchanged to the engine.",
+        "properties": {
+          "issuer_key_id": {
+            "type": "string"
+          },
+          "pilot_id": {
+            "type": "string"
+          },
+          "station_entity_id": {
+            "type": "string"
+          },
+          "system_h3": {
+            "type": "string"
+          },
+          "entry_fee_credits": {
+            "type": "integer"
+          },
+          "prize_credits": {
+            "type": "integer"
+          },
+          "target_ms": {
+            "type": "integer"
+          },
+          "issued_at_ms": {
+            "type": "integer"
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "description": "A run must be asked for before this."
+          },
+          "nonce": {
+            "type": "string",
+            "description": "Base64 of the 16 nonce bytes."
+          },
+          "signature": {
+            "type": "string",
+            "description": "Base64 Ed25519 signature over the ticket."
+          }
+        },
+        "required": [
+          "issuer_key_id",
+          "pilot_id",
+          "station_entity_id",
+          "system_h3",
+          "entry_fee_credits",
+          "prize_credits",
+          "target_ms",
+          "issued_at_ms",
+          "expires_at_ms",
+          "nonce",
+          "signature"
         ]
       }
     }
@@ -6568,12 +6799,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -6599,7 +6830,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -6607,12 +6838,12 @@
             }
           },
           "403": {
-            "description": "The offer, the receipt, the intel unlock, the ship or the pilot's standing does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The offer, the receipt, the intel unlock, the ship or the pilot's standing does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The offer, the receipt, the intel unlock, the ship or the pilot's standing does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The offer, the receipt, the intel unlock, the ship or the pilot's standing does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -6659,7 +6890,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -8003,12 +8234,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -8034,7 +8265,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -8436,12 +8667,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -8467,7 +8698,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -8475,12 +8706,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt is missing, not this pilot's or expired (result says which). Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt is missing, not this pilot's or expired (result says which). Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt is missing, not this pilot's or expired (result says which). Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt is missing, not this pilot's or expired (result says which). Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -8520,7 +8751,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -9198,12 +9429,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -9229,7 +9460,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -10962,12 +11193,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt is missing, not this pilot's, expired or for another station. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt is missing, not this pilot's, expired or for another station. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt is missing, not this pilot's, expired or for another station. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt is missing, not this pilot's, expired or for another station. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -10998,7 +11229,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -11979,12 +12210,12 @@
             }
           },
           "403": {
-            "description": "The sale record, or the docked receipt sent or needed, does not allow the sale. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The sale record, or the docked receipt sent or needed, does not allow the sale. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The sale record, or the docked receipt sent or needed, does not allow the sale. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The sale record, or the docked receipt sent or needed, does not allow the sale. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -12016,7 +12247,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -12416,12 +12647,12 @@
             }
           },
           "402": {
-            "description": "The balance does not cover the ore (code ore_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "The balance does not cover the ore (code ore_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The balance does not cover the ore (code ore_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "The balance does not cover the ore (code ore_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -12454,7 +12685,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -12462,12 +12693,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt does not allow the purchase. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt does not allow the purchase. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt does not allow the purchase. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt does not allow the purchase. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -12497,7 +12728,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -12876,12 +13107,12 @@
             }
           },
           "402": {
-            "description": "The balance does not cover the export toll (code toll_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "The balance does not cover the export toll (code toll_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The balance does not cover the export toll (code toll_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "The balance does not cover the export toll (code toll_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -12914,7 +13145,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -12922,12 +13153,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt does not allow the clearance. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt does not allow the clearance. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt does not allow the clearance. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt does not allow the clearance. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -12957,7 +13188,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -13480,12 +13711,12 @@
             }
           },
           "402": {
-            "description": "The balance does not cover the refining fee (code refine_fee_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "The balance does not cover the refining fee (code refine_fee_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The balance does not cover the refining fee (code refine_fee_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "The balance does not cover the refining fee (code refine_fee_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -13509,7 +13740,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     },
                     "credits": {
                       "type": "integer"
@@ -13523,12 +13754,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -13558,7 +13789,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -13959,12 +14190,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -13990,7 +14221,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -13998,12 +14229,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -14033,7 +14264,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -16091,7 +16322,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -16131,7 +16362,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -16670,7 +16901,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     },
                     "cost_credits": {
                       "type": "integer",
@@ -16718,7 +16949,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -17419,7 +17650,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     },
                     "requiredCredits": {
                       "type": "integer",
@@ -17463,7 +17694,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -17942,7 +18173,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -17982,7 +18213,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -18426,7 +18657,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -18466,7 +18697,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -19008,7 +19239,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -19048,7 +19279,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -19481,7 +19712,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -19544,7 +19775,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -19986,7 +20217,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -20026,7 +20257,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -20470,7 +20701,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -20510,7 +20741,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -20985,7 +21216,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -21025,7 +21256,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -21482,7 +21713,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -21522,7 +21753,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -21963,7 +22194,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -22003,7 +22234,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -22452,7 +22683,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -22492,7 +22723,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -22925,7 +23156,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -22965,7 +23196,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -23411,7 +23642,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -23451,7 +23682,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -23909,7 +24140,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -23949,7 +24180,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -24381,12 +24612,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -24412,7 +24643,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -24420,12 +24651,12 @@
             }
           },
           "403": {
-            "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. Or insufficient_reputation. These refusals name their cause in error, not code. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. Or insufficient_reputation. These refusals name their cause in error, not code. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. Or insufficient_reputation. These refusals name their cause in error, not code. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. Or insufficient_reputation. These refusals name their cause in error, not code. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -24458,7 +24689,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -24795,12 +25026,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -24826,7 +25057,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -24834,12 +25065,12 @@
             }
           },
           "403": {
-            "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. These refusals name their cause in error, not code. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. These refusals name their cause in error, not code. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. These refusals name their cause in error, not code. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "Refused: docked_receipt_required (also for an expired receipt) or docked_receipt_invalid. These refusals name their cause in error, not code. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -24866,7 +25097,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -25134,6 +25365,11 @@
                       "signature": {
                         "type": "string",
                         "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
                       }
                     }
                   },
@@ -25399,12 +25635,12 @@
             }
           },
           "402": {
-            "description": "The balance does not cover the permit (error permit_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "The balance does not cover the permit (error permit_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The balance does not cover the permit (error permit_unaffordable). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "The balance does not cover the permit (error permit_unaffordable). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -25436,7 +25672,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -25444,12 +25680,12 @@
             }
           },
           "403": {
-            "description": "Refused: hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_expired, docked_receipt_invalid, docked_receipt_expired, permit_denied_hostile or permit_denied_enemy_colors. These refusals name their cause in error, not code. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "Refused: hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_expired, docked_receipt_invalid, docked_receipt_expired, permit_denied_hostile or permit_denied_enemy_colors. These refusals name their cause in error, not code. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Refused: hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_expired, docked_receipt_invalid, docked_receipt_expired, permit_denied_hostile or permit_denied_enemy_colors. These refusals name their cause in error, not code. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "Refused: hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_expired, docked_receipt_invalid, docked_receipt_expired, permit_denied_hostile or permit_denied_enemy_colors. These refusals name their cause in error, not code. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -25488,7 +25724,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -29063,12 +29299,12 @@
             }
           },
           "402": {
-            "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -29094,7 +29330,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -29102,12 +29338,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt or the clearance does not open the terminal. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt or the clearance does not open the terminal. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt or the clearance does not open the terminal. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt or the clearance does not open the terminal. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -29145,7 +29381,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -29618,12 +29854,12 @@
             }
           },
           "402": {
-            "description": "The balance does not cover the item (code insufficient_credits). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+            "description": "The balance does not cover the item (code insufficient_credits). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The balance does not cover the item (code insufficient_credits). Or: The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).",
+                  "description": "The balance does not cover the item (code insufficient_credits). Or: A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -29656,7 +29892,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -29664,12 +29900,12 @@
             }
           },
           "403": {
-            "description": "The docked receipt, the clearance, the pilot's standing or the item does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+            "description": "The docked receipt, the clearance, the pilot's standing or the item does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The docked receipt, the clearance, the pilot's standing or the item does not allow it. Or the station or the mercenary guild has locked the pilot out (code station_locked_out).",
+                  "description": "The docked receipt, the clearance, the pilot's standing or the item does not allow it. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -29715,7 +29951,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -30278,11 +30514,11 @@
     },
     "/game/dock/berth": {
       "post": {
-        "summary": "Buy a berth permit at a guild shipyard",
+        "summary": "Buy a berth permit at a guild shipyard or a casino ringworld",
         "tags": [
           "dock"
         ],
-        "description": "Pays the guild shipyard's berth fee with the yard's hail receipt (`hailReceipt`, from hailing the yard before docking) and answers a signed berth permit, which the engine requires to dock the pilot at the yard. The permit is bound to the pilot, the yard and its system and runs one hour. All or nothing: the balance never goes below zero. A receipt that already bought a permit is answered with the same permit, uncharged, at any time; so is a new hail while the pilot holds a permit for the yard with at least 10 minutes left. Refused when the receipt is not valid for this pilot or not for a shipyard berth (403 hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_wrong_station), is stale (403 hail_receipt_expired), when the yard or the guild has barred the pilot (403 station_locked_out), when the balance is short (402 insufficient_credits), or when the service has no signing key (503).",
+        "description": "Pays the guild shipyard's berth fee with the yard's hail receipt (`hailReceipt`, from hailing the yard before docking) and answers a signed berth permit, which the engine requires to dock the pilot at the yard. The permit is bound to the pilot, the yard and its system and runs one hour. All or nothing: the balance never goes below zero. A receipt that already bought a permit is answered with the same permit, uncharged, at any time; so is a new hail while the pilot holds a permit for the yard with at least 10 minutes left. Refused when the receipt is not valid for this pilot or not for a shipyard berth (403 hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_wrong_station), is stale (403 hail_receipt_expired), when the yard or the guild has barred the pilot (403 station_locked_out), when the dock is a casino and the pilot's house loan is overdue (403 casino_loan_overdue), when the balance is short (402 insufficient_credits), or when the service has no signing key (503). A casino ringworld's hail receipt (`dockableKind` 6) buys its berth the same way for the casino's docking fee, and for nothing (`fee_credits` 0) while the pilot holds one of its bounties with the fugitive captured, to be handed in there.",
         "requestBody": {
           "required": true,
           "content": {
@@ -30351,6 +30587,11 @@
                       "signature": {
                         "type": "string",
                         "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
                       }
                     }
                   },
@@ -30382,7 +30623,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee."
+                      "description": "The berth fee: the guild shipyard's, or the casino's docking fee, which is 0 for a pilot who comes to hand in one of its jobs."
                     },
                     "charged_credits": {
                       "type": "integer",
@@ -30475,12 +30716,12 @@
             }
           },
           "403": {
-            "description": "The hail receipt is not this pilot's or not signed by the engine, was not issued for a guild shipyard berth, names another station than `stationId`, or is stale (issued more than 60 seconds ago, or in the future beyond the clock skew) and has bought no permit before; or the yard has locked the pilot out, or the mercenary guild has banned the pilot (code station_locked_out; guild_id names the guild when its ban refused). Nothing is charged.",
+            "description": "The hail receipt is not this pilot's or not signed by the engine, was not issued for a berth, names another station than `stationId`, or is stale (issued more than 60 seconds ago, or in the future beyond the clock skew) and has bought no permit before; or the dock has locked the pilot out, or its guild (the mercenary guild, or the casino's house) has banned the pilot (code station_locked_out; guild_id names the guild when its ban refused); or the dock is a casino and the pilot's house loan is overdue (code casino_loan_overdue; repay it with POST /game/casino/loan/repay). Nothing is charged.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The hail receipt is not this pilot's or not signed by the engine, was not issued for a guild shipyard berth, names another station than `stationId`, or is stale (issued more than 60 seconds ago, or in the future beyond the clock skew) and has bought no permit before; or the yard has locked the pilot out, or the mercenary guild has banned the pilot (code station_locked_out; guild_id names the guild when its ban refused). Nothing is charged.",
+                  "description": "The hail receipt is not this pilot's or not signed by the engine, was not issued for a berth, names another station than `stationId`, or is stale (issued more than 60 seconds ago, or in the future beyond the clock skew) and has bought no permit before; or the dock has locked the pilot out, or its guild (the mercenary guild, or the casino's house) has banned the pilot (code station_locked_out; guild_id names the guild when its ban refused); or the dock is a casino and the pilot's house loan is overdue (code casino_loan_overdue; repay it with POST /game/casino/loan/repay). Nothing is charged.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -30497,7 +30738,8 @@
                         "hail_receipt_wrong_intent",
                         "hail_receipt_wrong_station",
                         "hail_receipt_expired",
-                        "station_locked_out"
+                        "station_locked_out",
+                        "casino_loan_overdue"
                       ],
                       "description": "Machine-readable cause, for example docked_receipt_required."
                     },
@@ -30511,7 +30753,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -30774,6 +31016,11 @@
                       "signature": {
                         "type": "string",
                         "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
                       }
                     }
                   },
@@ -31063,6 +31310,2218 @@
                 "schema": {
                   "type": "object",
                   "description": "The hail receipt or docked receipt does not prove where the fines are paid.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "hail_receipt_invalid",
+                        "hail_receipt_wrong_intent",
+                        "hail_receipt_expired",
+                        "docked_receipt_invalid",
+                        "docked_receipt_expired"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/megastructures": {
+      "get": {
+        "summary": "The megastructure trail journal",
+        "tags": [
+          "megastructures"
+        ],
+        "description": "Every trail the pilot has, with its kind, area, step and what is known towards the next clue. Changes nothing.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The journal. Changes nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trails": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MegastructureTrail"
+                      },
+                      "description": "Every trail the pilot has, kept for good, by region."
+                    },
+                    "arrival_reward_credits": {
+                      "type": "integer",
+                      "description": "What closing a trail pays."
+                    }
+                  },
+                  "required": [
+                    "trails",
+                    "arrival_reward_credits"
+                  ],
+                  "description": "The journal. Changes nothing."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/megastructures/claim": {
+      "post": {
+        "summary": "Relay a trail claim",
+        "tags": [
+          "megastructures"
+        ],
+        "description": "Applies one engine-signed MegastructureTrailClaim at once. The engine delivers the same claim itself in its ship state report, so each is applied once, whichever arrives first and in whichever order the claims of a trail arrive. An arrival that closes a trail pays its reward once, and an answer naming a reward carries a reissued token.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "claim"
+                ],
+                "properties": {
+                  "claim": {
+                    "type": "object",
+                    "required": [
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "kind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "regionH3": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "event": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "sourceRef": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "cellH3": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "bearingSystemH3": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "bearingLatitude": {
+                        "type": "number"
+                      },
+                      "bearingLongitude": {
+                        "type": "number"
+                      },
+                      "bearingDeg": {
+                        "type": "number"
+                      },
+                      "evidenceChancePct": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "evidenceGuaranteedTry": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "signature": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What became of the claim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "MEGASTRUCTURE_CLAIM_RESULT_RECORDED",
+                        "MEGASTRUCTURE_CLAIM_RESULT_ALREADY_RECORDED",
+                        "MEGASTRUCTURE_CLAIM_RESULT_REJECTED"
+                      ],
+                      "description": "ALREADY_RECORDED: the claim, or another for the same thing, was applied before. REJECTED: a bad signature or fields, another pilot's claim, or a mission the pilot never held."
+                    },
+                    "trail": {
+                      "$ref": "#/components/schemas/MegastructureTrail"
+                    },
+                    "credits_awarded": {
+                      "type": "integer",
+                      "description": "What this claim's event paid, whether this request or the engine's report applied it; 0 otherwise."
+                    },
+                    "captain_xp_awarded": {
+                      "type": "integer"
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only when an amount awarded is above 0: the session token re-signed with the balance and captain as they now are; use it from now on."
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "credits_awarded",
+                    "captain_xp_awarded"
+                  ],
+                  "description": "What became of the claim."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino": {
+      "get": {
+        "summary": "The casino's terms",
+        "tags": [
+          "casino"
+        ],
+        "description": "Every amount and limit of the casino ringworlds, and the pilot's standing with the house. Changes nothing.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The terms as they stand. Changes nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CasinoTerms"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/race": {
+      "post": {
+        "summary": "Buy a race ticket",
+        "tags": [
+          "casino"
+        ],
+        "description": "Docked at a casino: charges the entry fee and answers a signed ticket to one run of the Inner Track. None is sold while the day's paid prizes, those of tickets still running and one more would pass the daily limit.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "dockedReceipt"
+                ],
+                "properties": {
+                  "dockedReceipt": {
+                    "type": "object",
+                    "required": [
+                      "pilotId",
+                      "dockedEntityId",
+                      "systemH3",
+                      "dockedAtMs",
+                      "issuedAtMs",
+                      "nonce",
+                      "controllingFactionId",
+                      "outfittingStock",
+                      "stockedQualityMask",
+                      "artisanMaxTier",
+                      "dockClass",
+                      "dockableKind",
+                      "wealth",
+                      "securityLevel",
+                      "stationRooms",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "dockedEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "dockedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ]
+                      },
+                      "outfittingStock": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "componentType",
+                            "maxTier"
+                          ],
+                          "properties": {
+                            "componentType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "maxTier": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            }
+                          }
+                        }
+                      },
+                      "stockedQualityMask": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "artisanMaxTier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockClass": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "wealth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "securityLevel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "stationRooms": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      },
+                      "refinerYieldBp": {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 7500
+                      },
+                      "oreOffers": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "resourceType",
+                            "grade",
+                            "purityBp",
+                            "unitsMilli",
+                            "priceMillicreditsPerM3"
+                          ],
+                          "properties": {
+                            "resourceType": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "grade": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "purityBp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "unitsMilli": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 4294967295
+                            },
+                            "priceMillicreditsPerM3": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A ticket sold, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "CASINO_SERVICE_RESULT_OK",
+                        "CASINO_SERVICE_RESULT_INSUFFICIENT_CREDITS",
+                        "CASINO_SERVICE_RESULT_DAILY_PRIZE_LIMIT",
+                        "CASINO_SERVICE_RESULT_LEAVE_USED",
+                        "CASINO_SERVICE_RESULT_LEAVE_NOT_NEEDED",
+                        "CASINO_SERVICE_RESULT_LOAN_OUTSTANDING",
+                        "CASINO_SERVICE_RESULT_NO_LOAN",
+                        "CASINO_SERVICE_RESULT_REJECTED"
+                      ],
+                      "description": "Only CASINO_SERVICE_RESULT_OK changes the pilot's balance."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    },
+                    "ticket": {
+                      "$ref": "#/components/schemas/CasinoRaceTicket"
+                    },
+                    "credits_charged": {
+                      "type": "integer",
+                      "description": "Race entry, leave or repayment; otherwise 0."
+                    },
+                    "credits_received": {
+                      "type": "integer",
+                      "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "terms",
+                    "credits_charged",
+                    "credits_received"
+                  ],
+                  "description": "A ticket sold, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "berth_fee_unpaid"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string"
+                    },
+                    "fee_credits": {
+                      "type": "integer",
+                      "description": "The berth or docking fee to pay."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "docked_receipt_invalid",
+                        "docked_receipt_expired",
+                        "station_locked_out"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string",
+                      "description": "The station entity id, lower case."
+                    },
+                    "guild_id": {
+                      "type": "string",
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
+                    },
+                    "until_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds at which the lockout ends."
+                    },
+                    "remaining_ms": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine claim public key (error CLAIM_KEY_NOT_CONFIGURED) or the voucher signing key (code casino_ticket_key_not_configured) is not configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The engine claim public key (error CLAIM_KEY_NOT_CONFIGURED) or the voucher signing key (code casino_ticket_key_not_configured) is not configured.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/race/settle": {
+      "post": {
+        "summary": "Settle a race",
+        "tags": [
+          "casino"
+        ],
+        "description": "Relays the engine-signed end of a run. The ticket is settled once, by this route or by the engine's ship state report; a won run pays its prize up to what the day it finished in has left. A repeat answers OK with what the ticket paid and changes nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "claim"
+                ],
+                "properties": {
+                  "claim": {
+                    "type": "object",
+                    "required": [
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "ticketNonce": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "stationEntityId": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "outcome": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "elapsedMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "finishedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "signature": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ticket settled, by this request or before it, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "CASINO_SERVICE_RESULT_OK",
+                        "CASINO_SERVICE_RESULT_INSUFFICIENT_CREDITS",
+                        "CASINO_SERVICE_RESULT_DAILY_PRIZE_LIMIT",
+                        "CASINO_SERVICE_RESULT_LEAVE_USED",
+                        "CASINO_SERVICE_RESULT_LEAVE_NOT_NEEDED",
+                        "CASINO_SERVICE_RESULT_LOAN_OUTSTANDING",
+                        "CASINO_SERVICE_RESULT_NO_LOAN",
+                        "CASINO_SERVICE_RESULT_REJECTED"
+                      ],
+                      "description": "Only CASINO_SERVICE_RESULT_OK changes the pilot's balance."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    },
+                    "ticket": {
+                      "$ref": "#/components/schemas/CasinoRaceTicket"
+                    },
+                    "credits_charged": {
+                      "type": "integer",
+                      "description": "Race entry, leave or repayment; otherwise 0."
+                    },
+                    "credits_received": {
+                      "type": "integer",
+                      "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "terms",
+                    "credits_charged",
+                    "credits_received"
+                  ],
+                  "description": "The ticket settled, by this request or before it, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/leave": {
+      "post": {
+        "summary": "Buy grand leave",
+        "tags": [
+          "casino"
+        ],
+        "description": "Docked at a casino: every crew member aboard below full morale goes to full, for a price per head; once a docking and once a day. Crew held by customs take no part and are not charged for.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "dockedReceipt"
+                ],
+                "properties": {
+                  "dockedReceipt": {
+                    "type": "object",
+                    "required": [
+                      "pilotId",
+                      "dockedEntityId",
+                      "systemH3",
+                      "dockedAtMs",
+                      "issuedAtMs",
+                      "nonce",
+                      "controllingFactionId",
+                      "outfittingStock",
+                      "stockedQualityMask",
+                      "artisanMaxTier",
+                      "dockClass",
+                      "dockableKind",
+                      "wealth",
+                      "securityLevel",
+                      "stationRooms",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "dockedEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "dockedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ]
+                      },
+                      "outfittingStock": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "componentType",
+                            "maxTier"
+                          ],
+                          "properties": {
+                            "componentType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "maxTier": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            }
+                          }
+                        }
+                      },
+                      "stockedQualityMask": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "artisanMaxTier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockClass": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "wealth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "securityLevel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "stationRooms": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      },
+                      "refinerYieldBp": {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 7500
+                      },
+                      "oreOffers": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "resourceType",
+                            "grade",
+                            "purityBp",
+                            "unitsMilli",
+                            "priceMillicreditsPerM3"
+                          ],
+                          "properties": {
+                            "resourceType": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "grade": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "purityBp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "unitsMilli": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 4294967295
+                            },
+                            "priceMillicreditsPerM3": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Grand leave taken, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "CASINO_SERVICE_RESULT_OK",
+                        "CASINO_SERVICE_RESULT_INSUFFICIENT_CREDITS",
+                        "CASINO_SERVICE_RESULT_DAILY_PRIZE_LIMIT",
+                        "CASINO_SERVICE_RESULT_LEAVE_USED",
+                        "CASINO_SERVICE_RESULT_LEAVE_NOT_NEEDED",
+                        "CASINO_SERVICE_RESULT_LOAN_OUTSTANDING",
+                        "CASINO_SERVICE_RESULT_NO_LOAN",
+                        "CASINO_SERVICE_RESULT_REJECTED"
+                      ],
+                      "description": "Only CASINO_SERVICE_RESULT_OK changes the pilot's balance."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    },
+                    "ticket": {
+                      "$ref": "#/components/schemas/CasinoRaceTicket"
+                    },
+                    "credits_charged": {
+                      "type": "integer",
+                      "description": "Race entry, leave or repayment; otherwise 0."
+                    },
+                    "credits_received": {
+                      "type": "integer",
+                      "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
+                    },
+                    "docking": {
+                      "$ref": "#/components/schemas/CrewDocking"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "terms",
+                    "credits_charged",
+                    "credits_received"
+                  ],
+                  "description": "Grand leave taken, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "berth_fee_unpaid"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string"
+                    },
+                    "fee_credits": {
+                      "type": "integer",
+                      "description": "The berth or docking fee to pay."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "docked_receipt_invalid",
+                        "docked_receipt_expired",
+                        "station_locked_out"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string",
+                      "description": "The station entity id, lower case."
+                    },
+                    "guild_id": {
+                      "type": "string",
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
+                    },
+                    "until_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds at which the lockout ends."
+                    },
+                    "remaining_ms": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/loan": {
+      "post": {
+        "summary": "Take the house's loan",
+        "tags": [
+          "casino"
+        ],
+        "description": "Docked at a casino: lends the house's loan, one at a time, with no interest. Unpaid past its term, the casinos refuse docking until it is repaid.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "dockedReceipt"
+                ],
+                "properties": {
+                  "dockedReceipt": {
+                    "type": "object",
+                    "required": [
+                      "pilotId",
+                      "dockedEntityId",
+                      "systemH3",
+                      "dockedAtMs",
+                      "issuedAtMs",
+                      "nonce",
+                      "controllingFactionId",
+                      "outfittingStock",
+                      "stockedQualityMask",
+                      "artisanMaxTier",
+                      "dockClass",
+                      "dockableKind",
+                      "wealth",
+                      "securityLevel",
+                      "stationRooms",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "dockedEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "dockedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ]
+                      },
+                      "outfittingStock": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "componentType",
+                            "maxTier"
+                          ],
+                          "properties": {
+                            "componentType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "maxTier": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            }
+                          }
+                        }
+                      },
+                      "stockedQualityMask": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "artisanMaxTier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockClass": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "wealth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "securityLevel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "stationRooms": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      },
+                      "refinerYieldBp": {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 7500
+                      },
+                      "oreOffers": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "resourceType",
+                            "grade",
+                            "purityBp",
+                            "unitsMilli",
+                            "priceMillicreditsPerM3"
+                          ],
+                          "properties": {
+                            "resourceType": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "grade": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "purityBp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "unitsMilli": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 4294967295
+                            },
+                            "priceMillicreditsPerM3": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The loan paid out, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "CASINO_SERVICE_RESULT_OK",
+                        "CASINO_SERVICE_RESULT_INSUFFICIENT_CREDITS",
+                        "CASINO_SERVICE_RESULT_DAILY_PRIZE_LIMIT",
+                        "CASINO_SERVICE_RESULT_LEAVE_USED",
+                        "CASINO_SERVICE_RESULT_LEAVE_NOT_NEEDED",
+                        "CASINO_SERVICE_RESULT_LOAN_OUTSTANDING",
+                        "CASINO_SERVICE_RESULT_NO_LOAN",
+                        "CASINO_SERVICE_RESULT_REJECTED"
+                      ],
+                      "description": "Only CASINO_SERVICE_RESULT_OK changes the pilot's balance."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    },
+                    "ticket": {
+                      "$ref": "#/components/schemas/CasinoRaceTicket"
+                    },
+                    "credits_charged": {
+                      "type": "integer",
+                      "description": "Race entry, leave or repayment; otherwise 0."
+                    },
+                    "credits_received": {
+                      "type": "integer",
+                      "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "terms",
+                    "credits_charged",
+                    "credits_received"
+                  ],
+                  "description": "The loan paid out, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "berth_fee_unpaid"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string"
+                    },
+                    "fee_credits": {
+                      "type": "integer",
+                      "description": "The berth or docking fee to pay."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "docked_receipt_invalid",
+                        "docked_receipt_expired",
+                        "station_locked_out"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string",
+                      "description": "The station entity id, lower case."
+                    },
+                    "guild_id": {
+                      "type": "string",
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
+                    },
+                    "until_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds at which the lockout ends."
+                    },
+                    "remaining_ms": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/loan/repay": {
+      "post": {
+        "summary": "Repay the house's loan",
+        "tags": [
+          "casino"
+        ],
+        "description": "Repays the whole loan, with the receipt of a SETTLE_CASINO_LOAN hail from outside or a docked receipt at the desk; no docking fee either way.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "hailReceipt"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "dockedReceipt"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "hailReceipt": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "pilotId",
+                      "stationEntityId",
+                      "systemH3",
+                      "hailIntent",
+                      "issuedAtMs",
+                      "nonce",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "stationEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ],
+                        "default": ""
+                      },
+                      "hailIntent": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      }
+                    }
+                  },
+                  "dockedReceipt": {
+                    "type": "object",
+                    "required": [
+                      "pilotId",
+                      "dockedEntityId",
+                      "systemH3",
+                      "dockedAtMs",
+                      "issuedAtMs",
+                      "nonce",
+                      "controllingFactionId",
+                      "outfittingStock",
+                      "stockedQualityMask",
+                      "artisanMaxTier",
+                      "dockClass",
+                      "dockableKind",
+                      "wealth",
+                      "securityLevel",
+                      "stationRooms",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "dockedEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "dockedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ]
+                      },
+                      "outfittingStock": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "componentType",
+                            "maxTier"
+                          ],
+                          "properties": {
+                            "componentType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "maxTier": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            }
+                          }
+                        }
+                      },
+                      "stockedQualityMask": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "artisanMaxTier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockClass": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "wealth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "securityLevel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "stationRooms": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      },
+                      "refinerYieldBp": {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 7500
+                      },
+                      "oreOffers": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "resourceType",
+                            "grade",
+                            "purityBp",
+                            "unitsMilli",
+                            "priceMillicreditsPerM3"
+                          ],
+                          "properties": {
+                            "resourceType": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "grade": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "purityBp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "unitsMilli": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 4294967295
+                            },
+                            "priceMillicreditsPerM3": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The loan repaid, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "CASINO_SERVICE_RESULT_OK",
+                        "CASINO_SERVICE_RESULT_INSUFFICIENT_CREDITS",
+                        "CASINO_SERVICE_RESULT_DAILY_PRIZE_LIMIT",
+                        "CASINO_SERVICE_RESULT_LEAVE_USED",
+                        "CASINO_SERVICE_RESULT_LEAVE_NOT_NEEDED",
+                        "CASINO_SERVICE_RESULT_LOAN_OUTSTANDING",
+                        "CASINO_SERVICE_RESULT_NO_LOAN",
+                        "CASINO_SERVICE_RESULT_REJECTED"
+                      ],
+                      "description": "Only CASINO_SERVICE_RESULT_OK changes the pilot's balance."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    },
+                    "ticket": {
+                      "$ref": "#/components/schemas/CasinoRaceTicket"
+                    },
+                    "credits_charged": {
+                      "type": "integer",
+                      "description": "Race entry, leave or repayment; otherwise 0."
+                    },
+                    "credits_received": {
+                      "type": "integer",
+                      "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "terms",
+                    "credits_charged",
+                    "credits_received"
+                  ],
+                  "description": "The loan repaid, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The hail receipt or docked receipt does not prove a casino.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The hail receipt or docked receipt does not prove a casino.",
                   "properties": {
                     "statusCode": {
                       "type": "integer",
@@ -33764,7 +36223,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -33818,7 +36277,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -34361,7 +36820,7 @@
                     },
                     "fee_credits": {
                       "type": "integer",
-                      "description": "The berth fee to pay."
+                      "description": "The berth or docking fee to pay."
                     }
                   }
                 }
@@ -34413,7 +36872,7 @@
                     },
                     "guild_id": {
                       "type": "string",
-                      "description": "Present when the mercenary guild's ban, not the station's lockout, refused the pilot."
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
                     },
                     "until_ms": {
                       "type": "integer",
@@ -34669,6 +37128,14 @@
     {
       "name": "customs",
       "description": "Customs fines."
+    },
+    {
+      "name": "megastructures",
+      "description": "Megastructure trails: the journal and the engine's trail claims."
+    },
+    {
+      "name": "casino",
+      "description": "The casino ringworld's terms, race, grand leave and loan."
     }
   ]
 }

@@ -6,6 +6,7 @@ import {
   COMMS_OFFICER_BUDGET_BONUS,
   FLYING_COLORS_CLEARANCE_STANDING,
   FREE_READABLE_CATEGORIES,
+  INTEL_CATEGORIES,
   INTEL_CATEGORY_NAMES,
   INTEL_HOUR_MS,
   MAX_INTEL_BUDGET,
@@ -40,16 +41,20 @@ export function budgetTotalFor(crew) {
   return Math.min(MAX_INTEL_BUDGET, BASE_INTEL_BUDGET + bonus);
 }
 
-// The points gathering `item` spends; every item costs one.
-export const budgetCostOf = () => 1;
+// A megastructure rumour is on sale outside the terminal's ordinary terms: at its price and for no budget.
+const isRumour = (item) => item.category === INTEL_CATEGORIES.INTEL_CATEGORY_MEGASTRUCTURE_RUMOUR;
+
+// The points gathering `item` spends; every item costs one, a megastructure rumour none.
+export const budgetCostOf = (item) => (isRumour(item) ? 0 : 1);
 
 /**
  * What `item` costs the pilot to gather, in credits: nothing for a free ambient item, else its signed list price, raised by
- * the clearance's surcharge (an Unfriendly pilot's 25% informant surcharge) and rounded to whole credits.
+ * the clearance's surcharge (an Unfriendly pilot's 25% informant surcharge) and rounded to whole credits. A
+ * megastructure rumour bears no surcharge.
  */
 export function costOf(item, clearance) {
   if (item.isFreeAmbient || item.baseCostCredits === 0) return 0;
-  const surchargePct = CLEARANCES[clearance].surchargePct;
+  const surchargePct = isRumour(item) ? 0 : CLEARANCES[clearance].surchargePct;
   return surchargePct ? Math.round(item.baseCostCredits * (100 + surchargePct) / 100) : item.baseCostCredits;
 }
 
@@ -63,6 +68,7 @@ export const visibleAt = (item, clearance) =>
  * The terms `clearance` sets, as `GET /game/intel/pool` sends them so the client prices and filters the engine's cards by the
  * rules costOf and visibleAt enforce rather than a copy of its own: the surcharge on a paid item's list price in percent, the
  * categories the band reads, and the categories it also reads when the item is free. Categories are IntelCategory names.
+ * The surcharge is not a megastructure rumour's: its price is flat (costOf).
  */
 export function clearanceTermsOf(clearance) {
   const band = CLEARANCES[clearance];

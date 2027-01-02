@@ -9,7 +9,8 @@ const KNOWN_DOCKABLE_KINDS = Object.freeze([
   DockableKind.DOCKABLE_KIND_MINING,
   DockableKind.DOCKABLE_KIND_TRADING,
   DockableKind.DOCKABLE_KIND_COLONY,
-  DockableKind.DOCKABLE_KIND_SHIPYARD
+  DockableKind.DOCKABLE_KIND_SHIPYARD,
+  DockableKind.DOCKABLE_KIND_CASINO
 ]);
 const KNOWN_WEALTHS = Object.freeze([
   Wealth.WEALTH_THRIVING,
@@ -60,6 +61,13 @@ export const stationServices = {
    */
   isMajorShipyard: (receipt) => stationServices.dockableKind(receipt) === DockableKind.DOCKABLE_KIND_SHIPYARD
 };
+
+/**
+ * Whether the dock `receipt` vouches for is a casino ringworld, which the engine signs as `DOCKABLE_KIND_CASINO`
+ * (eotha-contracts 1.87.0): its workshop sells only the parts and tiers of its catalog (`upgradeStockRefusal`), its
+ * berth is the casino's docking fee, and the casino's own services are bought only there.
+ */
+export const isCasinoDock = (receipt) => receipt.dockableKind === DockableKind.DOCKABLE_KIND_CASINO;
 
 // --- Planetary Lander stock (away-team plan T-M2-3) ------------------------------------------------------
 
@@ -134,17 +142,22 @@ export function landerStockRefusal(receipt, { targetTier, qualityGrade }) {
  * type with no entry is not stocked), `stockedQualityMask` (bit n for QualityGrade n) and `artisanMaxTier` (the
  * tier Artisan work stops at, 0 for no cap of its own). The engine's catalog has no lander entry (landers have
  * their own stock, see `landerStockRefusal`), and tier 0 removes a part rather than buying one, so neither is
- * checked here.
+ * checked here. At a casino ringworld a lander is checked like any other purchase, and refused.
  */
 export function upgradeStockRefusal(receipt, { componentType, targetTier, qualityGrade }) {
-  if (componentType === 'LANDER' || targetTier === 0) return null;
+  // A casino ringworld sells exactly what it lists, landers included.
+  const casino = isCasinoDock(receipt);
+  if (targetTier === 0 || (componentType === 'LANDER' && !casino)) return null;
   const entry = receipt.outfittingStock.find((e) => e.componentType === ComponentType[`COMPONENT_TYPE_${componentType}`]);
   if (!entry) {
     return { error: `This dock does not stock ${componentType} components.`, code: 'component_not_stocked', componentType, maxTier: 0 };
   }
-  if (targetTier > entry.maxTier) {
+  // At a casino ringworld `maxTier` is the only tier stocked (eotha-contracts 1.87.0).
+  if (targetTier > entry.maxTier || (casino && targetTier !== entry.maxTier)) {
     return {
-      error: `This dock stocks ${componentType} components up to tier ${entry.maxTier}.`,
+      error: casino
+        ? `This dock stocks ${componentType} components of tier ${entry.maxTier} only.`
+        : `This dock stocks ${componentType} components up to tier ${entry.maxTier}.`,
       code: 'tier_not_stocked',
       componentType,
       maxTier: entry.maxTier

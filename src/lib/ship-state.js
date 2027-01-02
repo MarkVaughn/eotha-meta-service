@@ -2,8 +2,12 @@
 // reports it, this service keeps the latest state per pilot and returns it, signed, at session admission.
 import { sign } from 'node:crypto';
 import { H3_PATTERN, UUID_PATTERN } from '../config/patterns.js';
+import { raceClaimFrom, verifyRaceClaim } from './casino-record.js';
+import { CasinoRefusal, recordCollectorVisit, settleRace } from './casino.js';
 import { ShipResumeState, ShipStateReport } from './contracts/ship-state.js';
 import { findDeparture, recordDeparture } from './departure.js';
+import { trailClaimFrom, verifyTrailClaim } from './megastructure-claim.js';
+import { applyTrailClaim } from './megastructure-trail.js';
 import { lockActiveShip, lockPilot } from './ship.js';
 import { undockReceiptNonceKey, verifyUndockReceipt } from './undock-receipt.js';
 
@@ -73,10 +77,36 @@ export function decodeShipStateReport(body) {
   }
 }
 
+// The trail claims, race ends and collector visit of a report (eotha-contracts 1.87.0) that this service can verify.
+// One it cannot is dropped without changing the report's status.
+function casinoAndTrailRecords(report, claimKey) {
+  const check = { pilotId: report.pilotId, publicKey: claimKey };
+  const collectorAtMs = Number(report.casinoCollectorCameAtMs);
+  return {
+    trails: report.megastructureClaims.map(trailClaimFrom).filter((claim) => verifyTrailClaim(claim, check)),
+    races: report.casinoRaceClaims.map(raceClaimFrom).filter((claim) => verifyRaceClaim(claim, check)),
+    collectorAtMs: Number.isSafeInteger(collectorAtMs) && collectorAtMs > 0 ? collectorAtMs : null
+  };
+}
+
+// Inside the report's transaction: applies them, each once. A claim this service may not apply changes nothing.
+async function applyRecords(tx, user, { trails, races, collectorAtMs }) {
+  for (const claim of trails) await applyTrailClaim(tx, user, claim);
+  for (const claim of races) {
+    try {
+      await settleRace(tx, user.sub, claim);
+    } catch (err) {
+      // A refusal is thrown before anything is written, so the report's other records stand.
+      if (!(err instanceof CasinoRefusal)) throw err;
+    }
+  }
+  if (collectorAtMs !== null) await recordCollectorVisit(tx, user.sub, collectorAtMs);
+}
+
 // Applies one report under the pilot's lock, in one transaction: the departure of its `undock_receipt` once per nonce
-// (however old: the relay's freshness window does not apply), then the state, only if its `state_order` is above the
-// stored one. Returns 'applied', 'superseded', 'rejected' (it can never be accepted; nothing is committed) or
-// 'retry' (no claim key to verify its receipt with). Throws when nothing could be committed.
+// (however old: the relay's freshness window does not apply), its trail claims, race ends and collector visit, then the
+// state, only if its `state_order` is above the stored one (the rest is applied either way). Returns 'applied', 'superseded', 'rejected' (it can never be accepted; nothing is committed) or
+// 'retry' (no claim key to verify its receipt or claims with). Throws when nothing could be committed.
 export async function applyShipStateReport(prisma, report, { claimKey, nowMs = Date.now() }) {
   const { pilotId, undockReceipt } = report;
   const row = rowOf(report.state);
@@ -88,18 +118,23 @@ export async function applyShipStateReport(prisma, report, { claimKey, nowMs = D
     receipt = receiptOf(undockReceipt);
     if (!receipt || receipt.pilotId !== pilotId || !verifyUndockReceipt(receipt, claimKey)) return 'rejected';
   }
+  const signed = report.megastructureClaims.length > 0 || report.casinoRaceClaims.length > 0;
+  if (signed && !claimKey) return 'retry';
+  const records = casinoAndTrailRecords(report, claimKey);
   const player = await prisma.player.findUnique({ where: { id: pilotId }, select: { callsign: true } });
   if (!player) return 'rejected';
+  const user = { sub: pilotId, callsign: player.callsign };
 
   return prisma.$transaction(async (tx) => {
     if (receipt) {
-      const ship = await lockActiveShip(tx, { sub: pilotId, callsign: player.callsign });
+      const ship = await lockActiveShip(tx, user);
       const nonce = undockReceiptNonceKey(receipt);
       if (!await findDeparture(tx, pilotId, nonce)) await recordDeparture(tx, ship, receipt, { nonce, nowMs });
     } else {
       // Routine position reports take the lock alone, not the whole ship.
       await lockPilot(tx, pilotId);
     }
+    await applyRecords(tx, user, records);
     const stored = await tx.pilotShipState.findUnique({ where: { playerId: pilotId }, select: { stateOrder: true } });
     if (stored && stored.stateOrder >= row.stateOrder) return 'superseded';
     await tx.pilotShipState.upsert({ where: { playerId: pilotId }, create: { playerId: pilotId, ...row }, update: row });

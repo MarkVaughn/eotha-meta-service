@@ -7,7 +7,7 @@ import { array, boolean, errorBody, integer, object, standardErrors, stationLock
 export const DockBerthPermit = {
   $id: 'DockBerthPermit',
   type: 'object',
-  description: 'A guild shipyard berth permit signed with this service\'s voucher key. The engine docks the pilot at the yard only with it; the client relays it unchanged.',
+  description: 'A berth permit of a guild shipyard or a casino ringworld, signed with this service\'s voucher key. The engine docks the pilot there only with it; the client relays it unchanged.',
   properties: {
     issuer_key_id: { type: 'string', description: 'The id of the voucher key that signed the permit.' },
     pilot_id: { type: 'string', description: 'The pilot the permit is bound to.' },
@@ -53,7 +53,7 @@ export const buyBerthResponses = {
     ...object({
       success: boolean,
       station_id: { type: 'string', description: 'The yard the hail receipt was issued at.' },
-      fee_credits: { ...integer, description: 'The berth fee.' },
+      fee_credits: { ...integer, description: 'The berth fee: the guild shipyard\'s, or the casino\'s docking fee, which is 0 for a pilot who comes to hand in one of its jobs.' },
       charged_credits: { ...integer, description: 'What this request charged: the fee, or 0 when it was answered with a permit already bought.' },
       replayed: { ...boolean, description: 'True when no fee was charged: the receipt had bought a permit before, or the pilot already held a permit for the yard with enough time left.' },
       permit: permitRef,
@@ -67,8 +67,8 @@ export const buyBerthResponses = {
     credits: { type: 'integer', description: 'The pilot\'s balance.' }
   }, { description: 'The balance does not cover the berth fee; nothing is charged.', codes: ['insufficient_credits'] }),
   403: errorBody(stationLockoutProps, {
-    description: 'The hail receipt is not this pilot\'s or not signed by the engine, was not issued for a guild shipyard berth, names another station than `stationId`, or is stale (issued more than 60 seconds ago, or in the future beyond the clock skew) and has bought no permit before; or the yard has locked the pilot out, or the mercenary guild has banned the pilot (code station_locked_out; guild_id names the guild when its ban refused). Nothing is charged.',
-    codes: ['hail_receipt_invalid', 'hail_receipt_wrong_intent', 'hail_receipt_wrong_station', 'hail_receipt_expired', 'station_locked_out']
+    description: 'The hail receipt is not this pilot\'s or not signed by the engine, was not issued for a berth, names another station than `stationId`, or is stale (issued more than 60 seconds ago, or in the future beyond the clock skew) and has bought no permit before; or the dock has locked the pilot out, or its guild (the mercenary guild, or the casino\'s house) has banned the pilot (code station_locked_out; guild_id names the guild when its ban refused); or the dock is a casino and the pilot\'s house loan is overdue (code casino_loan_overdue; repay it with POST /game/casino/loan/repay). Nothing is charged.',
+    codes: ['hail_receipt_invalid', 'hail_receipt_wrong_intent', 'hail_receipt_wrong_station', 'hail_receipt_expired', 'station_locked_out', 'casino_loan_overdue']
   }),
   503: voucherKeyMissing({
     more: 'Or the engine claim public key is not configured (error CLAIM_KEY_NOT_CONFIGURED, with no code). Nothing is charged.',

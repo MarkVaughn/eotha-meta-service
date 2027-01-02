@@ -30,7 +30,7 @@ import { devPassengersEnabled } from '../../config/dev.js';
 import { currentLease } from '../../lib/cargo.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
-import { landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
+import { isCasinoDock, landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
 import { standingsOf } from '../../lib/reputation.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { quirkSum } from '../../config/pilot-quirks.js';
@@ -185,7 +185,7 @@ export default async function shipRoutes(fastify, opts) {
     // A dock sells only what its signed catalog stocks: the component type, up to its tier, in a grade it carries.
     // Landers are outside the engine's catalog: a dock fits them only up to its own tier ceiling, only a
     // wealthy free port or the guild shipyard stocks Artisan ones, and no dock sells a Cheap one.
-    const stocked = componentType === 'LANDER'
+    const stocked = componentType === 'LANDER' && !isCasinoDock(dockedReceipt)
       ? landerStockRefusal(dockedReceipt, { targetTier, qualityGrade })
       : upgradeStockRefusal(dockedReceipt, { componentType, targetTier, qualityGrade });
     if (stocked) return reply.code(403).send(stocked);

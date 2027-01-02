@@ -50,7 +50,13 @@ export const CREDIT_REASONS = Object.freeze({
   CREW_STIPEND: 'CREW_STIPEND', // crew member id
   CREW_RESCUE: 'CREW_RESCUE', // crew member id: back pay and stipend paid to keep a resigned member
   CREW_STIPEND_REFUND: 'CREW_STIPEND_REFUND', // ship id
-  ONBOARDING_REWARD: 'ONBOARDING_REWARD' // milestone claim
+  ONBOARDING_REWARD: 'ONBOARDING_REWARD', // milestone claim
+  MEGASTRUCTURE_ARRIVAL: 'MEGASTRUCTURE_ARRIVAL', // the structure's H3 Res 5 region
+  CASINO_RACE_ENTRY: 'CASINO_RACE_ENTRY', // ticket nonce
+  CASINO_RACE_PRIZE: 'CASINO_RACE_PRIZE', // ticket nonce
+  CASINO_LEAVE: 'CASINO_LEAVE', // station id
+  CASINO_LOAN: 'CASINO_LOAN', // station id
+  CASINO_LOAN_REPAYMENT: 'CASINO_LOAN_REPAYMENT' // hail receipt or docked receipt nonce
 });
 
 /**

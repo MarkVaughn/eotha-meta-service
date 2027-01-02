@@ -16,7 +16,7 @@ export async function clearOfHourBoundary() {
   if (leftMs < 15_000) await setTimeout(leftMs + 100);
 }
 
-const CATEGORY = { TIP: 1, LEAD: 2, RECRUIT: 3, SITE: 4, SIGHTING: 5, DEPOSIT: 6, DRIFTING: 7, WARNING: 8, HIDEOUT: 9, YARD_LEAD: 10 };
+const CATEGORY = { TIP: 1, LEAD: 2, RECRUIT: 3, SITE: 4, SIGHTING: 5, DEPOSIT: 6, DRIFTING: 7, WARNING: 8, HIDEOUT: 9, YARD_LEAD: 10, RUMOUR: 11 };
 export { CATEGORY };
 
 const str = (value) => {

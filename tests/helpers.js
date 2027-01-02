@@ -62,7 +62,7 @@ export const app = (await import('../src/app.js')).default;
 // serialisation, no field, type or status the schema does not name). The groups not listed are proved by
 // tests/*-answers.test.js with expectConforms.
 export const AUDITED_TAGS = Object.freeze([
-  'session', 'trade', 'missions', 'charts', 'cargo', 'refine', 'npc', 'factions', 'catalog', 'expeditions', 'combat', 'intel', 'customs'
+  'session', 'trade', 'missions', 'charts', 'cargo', 'refine', 'npc', 'factions', 'catalog', 'expeditions', 'combat', 'intel', 'customs', 'megastructures', 'casino'
 ]);
 auditAnswers(app, AUDITED_TAGS);
 

@@ -29,6 +29,7 @@ export const ShipAttributes = {
   properties: {
     ...Object.fromEntries(SHIP_ATTRIBUTE_NUMBERS.map((name) => [name, { type: 'number' }])),
     ...Object.fromEntries(SHIP_ATTRIBUTE_INTEGERS.map((name) => [name, { type: 'integer' }])),
+    hyper_jump_return_ms: { type: 'integer', description: 'How long a used hyper jump takes to come back. Present only with an Artisan tier 5 engine; absent, the engine\'s 12 hours.' },
     mission_time_mult: { type: 'number', description: 'Multiplies mission time limits. Present only with a captain skill that sets it.' },
     speed_bonus_threshold: { type: 'number', description: 'The speed bonus threshold, as a fraction. Present only with a captain skill that sets it.' },
     inspection_shield_m3: { type: 'number', description: 'Covert cargo, in m3, that a routine customs scan does not find. Present only with a captain skill that sets it.' },

@@ -16,9 +16,10 @@ export const COMMS_OFFICER_BUDGET_BONUS = Object.freeze({ NOVICE: 0, ADEPT: 1, M
 // A pool is 8, 10 or 12 regular items (so a regular slot is 0 to 11), 2 of them free ambient items (OQ-5), at one of
 // these list prices. The engine appends up to four items after the regular ones, `pool_size` of them: a free drifting body
 // call-out at slot pool_size, a free pirate warning at pool_size + 1, a paid raider hideout at pool_size + 2 and (1.48.0)
-// a rare guild shipyard lead at pool_size + 3, so the last slot is 15. This service sees one relayed item at a time,
-// never the pool, so it checks the slot and the price, not the counts. Past the regular slots only an appended item fits
-// (APPENDED_SLOT_CATEGORIES, and GUILD_YARD_LEAD_SLOTS for the guild shipyard lead).
+// a rare guild shipyard lead at pool_size + 3, and (1.87.0) a mess bar's megastructure rumour at pool_size + 4, so the last
+// slot is 16. This service sees one relayed item at a time, never the pool, so it checks the slot and the price, not the
+// counts. Past the regular slots only an appended item fits (APPENDED_SLOT_CATEGORIES, GUILD_YARD_LEAD_SLOTS for the guild
+// shipyard lead and MEGASTRUCTURE_RUMOUR_SLOTS for the rumour).
 export const POOL_MAX_ITEMS = 12;
 export const BASE_COSTS_CREDITS = Object.freeze([0, 100, 250, 500]);
 
@@ -50,7 +51,8 @@ export const INTEL_CATEGORIES = Object.freeze({
   INTEL_CATEGORY_DRIFTING_BODY: 7,
   INTEL_CATEGORY_PIRATE_WARNING: 8,
   INTEL_CATEGORY_RAIDER_HIDEOUT: 9,
-  INTEL_CATEGORY_GUILD_YARD_LEAD: 10
+  INTEL_CATEGORY_GUILD_YARD_LEAD: 10,
+  INTEL_CATEGORY_MEGASTRUCTURE_RUMOUR: 11
 });
 export const INTEL_CATEGORY_NAMES = Object.freeze(Object.fromEntries(Object.entries(INTEL_CATEGORIES).map(([name, value]) => [value, name])));
 // What each slot from POOL_MAX_ITEMS on can hold, the guild shipyard lead aside (GUILD_YARD_LEAD_SLOTS): slot 12 is the
@@ -64,6 +66,10 @@ export const APPENDED_SLOT_CATEGORIES = Object.freeze({
 // It is always bought, at this list price.
 export const GUILD_YARD_LEAD_SLOTS = Object.freeze([11, 13, 15]);
 export const GUILD_YARD_LEAD_COST_CREDITS = 500;
+// The megastructure rumour (1.87.0) sits at slot pool_size + 4 and nowhere else. It is always bought, at this price
+// exactly, whatever the clearance, and spends no budget, so it is on sale while the engine has one to tell.
+export const MEGASTRUCTURE_RUMOUR_SLOTS = Object.freeze([12, 14, 16]);
+export const MEGASTRUCTURE_RUMOUR_COST_CREDITS = 200;
 // Gathering any item returns a MissionUnlockVoucher bound to the pilot and the intel id (contracts 1.14.0): the engine
 // unredacts the item's detail for it (IntelDetailRequest), the only place a paid item's detail comes from. Only a mission
 // lead or a faction recruitment call also unlocks a classified mission offer, which POST /game/missions/accept redeems once.
@@ -77,13 +83,14 @@ const TITHE = FACTION_DISPLAY_REGISTRY.gamma.displayName.split(' ').at(-1).toUpp
 // the band may read at all; gathering a kind a band cannot read is refused, except a free item of FREE_READABLE_CATEGORIES.
 // `surchargePct` is what the band adds to a paid item's list price, in percent.
 const ALL = Object.values(INTEL_CATEGORIES);
-const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT, INTEL_CATEGORY_DRIFTING_BODY: DRIFTING, INTEL_CATEGORY_PIRATE_WARNING: WARNING, INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT, INTEL_CATEGORY_GUILD_YARD_LEAD: YARD_LEAD } = INTEL_CATEGORIES;
-// A guild shipyard lead (1.48.0) is read by the same bands as a raider hideout: Civilian and above.
+const { INTEL_CATEGORY_OUTFITTER_TIP: TIP, INTEL_CATEGORY_MISSION_LEAD: LEAD, INTEL_CATEGORY_AWAY_TEAM_SITE: SITE, INTEL_CATEGORY_PLAYER_SIGHTING: SIGHTING, INTEL_CATEGORY_RESOURCE_DEPOSIT: DEPOSIT, INTEL_CATEGORY_DRIFTING_BODY: DRIFTING, INTEL_CATEGORY_PIRATE_WARNING: WARNING, INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT, INTEL_CATEGORY_GUILD_YARD_LEAD: YARD_LEAD, INTEL_CATEGORY_MEGASTRUCTURE_RUMOUR: RUMOUR } = INTEL_CATEGORIES;
+// A guild shipyard lead (1.48.0) is read by the same bands as a raider hideout: Civilian and above. A megastructure rumour
+// (1.87.0) needs no standing of its own: every band that opens the terminal reads it.
 export const CLEARANCES = Object.freeze({
   INTEL_CLEARANCE_ACCESS_REFUSED: Object.freeze({ value: 1, minStanding: -1000, categories: Object.freeze([]), surchargePct: 0, banner: '[ACCESS REFUSED: HOSTILE COMBATANT]' }),
-  INTEL_CLEARANCE_SYNDICATE_TAP: Object.freeze({ value: 2, minStanding: -749, categories: Object.freeze([TIP, LEAD]), surchargePct: 0, banner: `[UNREGISTERED ${TITHE} TAP]` }),
-  INTEL_CLEARANCE_PROBATIONARY: Object.freeze({ value: 3, minStanding: -499, categories: Object.freeze([TIP]), surchargePct: PROBATIONARY_SURCHARGE_PCT, banner: '[PROBATIONARY MONITORING ACTIVE]' }),
-  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT, DRIFTING, WARNING, HIDEOUT, YARD_LEAD]), surchargePct: 0, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
+  INTEL_CLEARANCE_SYNDICATE_TAP: Object.freeze({ value: 2, minStanding: -749, categories: Object.freeze([TIP, LEAD, RUMOUR]), surchargePct: 0, banner: `[UNREGISTERED ${TITHE} TAP]` }),
+  INTEL_CLEARANCE_PROBATIONARY: Object.freeze({ value: 3, minStanding: -499, categories: Object.freeze([TIP, RUMOUR]), surchargePct: PROBATIONARY_SURCHARGE_PCT, banner: '[PROBATIONARY MONITORING ACTIVE]' }),
+  INTEL_CLEARANCE_CIVILIAN: Object.freeze({ value: 4, minStanding: -149, categories: Object.freeze([TIP, LEAD, SITE, SIGHTING, DEPOSIT, DRIFTING, WARNING, HIDEOUT, YARD_LEAD, RUMOUR]), surchargePct: 0, banner: '[CIVILIAN TIER GUEST TERMINAL]' }),
   INTEL_CLEARANCE_REGISTERED_OPERATIVE: Object.freeze({ value: 5, minStanding: 150, categories: Object.freeze(ALL), surchargePct: 0, banner: '[CLEARANCE: REGISTERED OPERATIVE]' }),
   INTEL_CLEARANCE_SECURITY_LEVEL_3: Object.freeze({ value: 6, minStanding: 450, categories: Object.freeze(ALL), surchargePct: 0, banner: '[SECURITY CLEARANCE: LEVEL 3 AUTHORIZED]' }),
   INTEL_CLEARANCE_ADMIRALTY: Object.freeze({ value: 7, minStanding: 800, categories: Object.freeze(ALL), surchargePct: 0, banner: '[CLEARED: ADMIRALTY PRIVILEGED ACCESS]' })

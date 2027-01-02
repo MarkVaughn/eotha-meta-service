@@ -6,6 +6,8 @@ import {
   GUILD_YARD_LEAD_SLOTS,
   INTEL_CATEGORIES,
   INTEL_HOUR_MS,
+  MEGASTRUCTURE_RUMOUR_COST_CREDITS,
+  MEGASTRUCTURE_RUMOUR_SLOTS,
   POOL_MAX_ITEMS,
   hourEpochOf
 } from '../config/intel.js';
@@ -150,16 +152,21 @@ const {
   INTEL_CATEGORY_DRIFTING_BODY: DRIFTING,
   INTEL_CATEGORY_PIRATE_WARNING: WARNING,
   INTEL_CATEGORY_RAIDER_HIDEOUT: HIDEOUT,
-  INTEL_CATEGORY_GUILD_YARD_LEAD: YARD_LEAD
+  INTEL_CATEGORY_GUILD_YARD_LEAD: YARD_LEAD,
+  INTEL_CATEGORY_MEGASTRUCTURE_RUMOUR: RUMOUR
 } = INTEL_CATEGORIES;
 
 // Whether the engine issues `item`'s category with its free flag, price and slot: a pirate warning is always free, a
-// raider hideout always paid, a guild shipyard lead (1.48.0) always bought for 500 at slot pool_size + 3 alone, and past
-// the regular slots only an appended item fits, the drifting body call-out free.
+// raider hideout always paid, a guild shipyard lead (1.48.0) always bought for 500 at slot pool_size + 3 alone, a
+// megastructure rumour (1.87.0) always bought for 200 at slot pool_size + 4 alone, and past the regular slots only an
+// appended item fits, the drifting body call-out free.
 function issuedPlacement({ category, slotIndex, isFreeAmbient, baseCostCredits }) {
   if ((category === WARNING && !isFreeAmbient) || (category === HIDEOUT && isFreeAmbient)) return false;
   if (category === YARD_LEAD) {
     return !isFreeAmbient && baseCostCredits === GUILD_YARD_LEAD_COST_CREDITS && GUILD_YARD_LEAD_SLOTS.includes(slotIndex);
+  }
+  if (category === RUMOUR) {
+    return !isFreeAmbient && baseCostCredits === MEGASTRUCTURE_RUMOUR_COST_CREDITS && MEGASTRUCTURE_RUMOUR_SLOTS.includes(slotIndex);
   }
   if (slotIndex < POOL_MAX_ITEMS) return true;
   return Boolean(APPENDED_SLOT_CATEGORIES[slotIndex]?.includes(category)) && (category !== DRIFTING || isFreeAmbient);
@@ -189,7 +196,9 @@ export function validateRelayedItem(raw, { stationEntityId, systemH3, nowMs }, p
   if (item.stationEntityId !== stationEntityId || item.systemH3 !== systemH3) {
     throw new IntelItemError('The intel item is for another station.');
   }
-  if (!issuedPlacement(item) || !BASE_COSTS_CREDITS.includes(item.baseCostCredits) || item.isFreeAmbient !== (item.baseCostCredits === 0)) {
+  // The rumour's price is its own, checked with its slot.
+  const listPrice = item.category === RUMOUR || BASE_COSTS_CREDITS.includes(item.baseCostCredits);
+  if (!issuedPlacement(item) || !listPrice || item.isFreeAmbient !== (item.baseCostCredits === 0)) {
     throw new IntelItemError('The intel item has terms the engine does not issue.');
   }
   if (item.hourEpoch !== hourEpochOf(nowMs)) throw new IntelItemError('That pool has rotated.', 'intel_pool_expired');

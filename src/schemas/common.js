@@ -154,10 +154,10 @@ export const refused = (description, codes, extra = {}) => errorBody(extra, { de
 
 /** 403 of a docked service: `codes` of the route's own, and a station lockout or guild ban. */
 export const gateForbidden = (description, codes, extra = {}) =>
-  refused(`${description} Or the station or the mercenary guild has locked the pilot out (code station_locked_out).`,
+  refused(`${description} Or the station, or the guild whose dock it is (the mercenary guild, or a casino\'s house), has locked the pilot out (code station_locked_out).`,
     [...codes, STATION_LOCKOUT_CODE], { ...extra, ...stationLockoutProps });
 
-/** 402 of a docked service: `codes` of the route's own, and the guild shipyard's unpaid berth fee. */
+/** 402 of a docked service: `codes` of the route's own, and the unpaid fee of a guild shipyard's berth or a casino's docking. */
 export const gatePayment = (description = '', codes = [], extra = {}) =>
-  refused(`${description} The guild shipyard does no business until its berth fee is paid (code berth_fee_unpaid).`.trim(),
+  refused(`${description} A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).`.trim(),
     [...codes, BERTH_UNPAID_CODE], { ...extra, ...berthUnpaidProps });

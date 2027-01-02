@@ -1,11 +1,15 @@
 import { randomBytes } from 'node:crypto';
+import { CASINO_DOCKING_FEE_CREDITS } from '../../config/casino.js';
 import { BERTH_FEE_CREDITS, BERTH_PERMIT_RENEW_MS, BERTH_PERMIT_TTL_MS } from '../../config/docking.js';
+import { CASINO_GUILD_ID, MERC_GUILD_ID } from '../../config/guild.js';
+import { handsInCasinoJob } from '../../lib/berth.js';
 import { signBerthPermit } from '../../lib/berth-permit.js';
+import { loanOverdue } from '../../lib/casino.js';
 import { StationHailIntent } from '../../lib/contracts/penalty/eotha/rtse/v1/simulation.js';
 import { stationLockoutRefusal } from '../../lib/customs.js';
 import { DOCKED_ENTITY_ID_PATTERN } from '../../lib/docked-receipt.js';
 import { guildBanRefusal } from '../../lib/guild-ban.js';
-import { hailReceiptSchema, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
+import { hailReceiptSchema, isCasinoHail, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
 import { lockPilot } from '../../lib/ship.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
 import { addSharedSchemas } from '../../schemas/index.js';
@@ -17,8 +21,8 @@ import { SECURITY } from '../../schemas/shared.js';
 // hailed; a receipt from any other dock is refused.
 const paySchema = {
   tags: ['dock'],
-  summary: 'Buy a berth permit at a guild shipyard',
-  description: 'Pays the guild shipyard\'s berth fee with the yard\'s hail receipt (`hailReceipt`, from hailing the yard before docking) and answers a signed berth permit, which the engine requires to dock the pilot at the yard. The permit is bound to the pilot, the yard and its system and runs one hour. All or nothing: the balance never goes below zero. A receipt that already bought a permit is answered with the same permit, uncharged, at any time; so is a new hail while the pilot holds a permit for the yard with at least 10 minutes left. Refused when the receipt is not valid for this pilot or not for a shipyard berth (403 hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_wrong_station), is stale (403 hail_receipt_expired), when the yard or the guild has barred the pilot (403 station_locked_out), when the balance is short (402 insufficient_credits), or when the service has no signing key (503).',
+  summary: 'Buy a berth permit at a guild shipyard or a casino ringworld',
+  description: 'Pays the guild shipyard\'s berth fee with the yard\'s hail receipt (`hailReceipt`, from hailing the yard before docking) and answers a signed berth permit, which the engine requires to dock the pilot at the yard. The permit is bound to the pilot, the yard and its system and runs one hour. All or nothing: the balance never goes below zero. A receipt that already bought a permit is answered with the same permit, uncharged, at any time; so is a new hail while the pilot holds a permit for the yard with at least 10 minutes left. Refused when the receipt is not valid for this pilot or not for a shipyard berth (403 hail_receipt_invalid, hail_receipt_wrong_intent, hail_receipt_wrong_station), is stale (403 hail_receipt_expired), when the yard or the guild has barred the pilot (403 station_locked_out), when the dock is a casino and the pilot\'s house loan is overdue (403 casino_loan_overdue), when the balance is short (402 insufficient_credits), or when the service has no signing key (503). A casino ringworld\'s hail receipt (`dockableKind` 6) buys its berth the same way for the casino\'s docking fee, and for nothing (`fee_credits` 0) while the pilot holds one of its bounties with the fugitive captured, to be handed in there.',
   security: SECURITY,
   response: buyBerthResponses,
   body: {
@@ -62,11 +66,12 @@ export default async function dockRoutes(fastify) {
   const prisma = fastify.prisma;
   fastify.addHook('onRequest', fastify.authenticate);
 
-  // Where a berth is bought from a hail receipt the engine signed: `{ stationId, systemH3, proofNonce, fresh }`
+  // Where a berth is bought from a hail receipt the engine signed: `{ stationId, systemH3, proofNonce, fresh, casino }`
   // (`proofNonce` in hex), or `{ refused: [status, body] }`. The engine mints a REQUEST_BERTH receipt only at a guild
-  // shipyard, which is never faction-held, so intent 5 with no governing faction is the signed fact that the hailed dock
-  // is a yard that charges a berth. A pilot the yard has locked out, or the guild has banned (eotha-contracts 1.47.0),
-  // is sold no permit and is not answered with one it bought before. Freshness is reported rather than refused: a repeat
+  // shipyard or a casino ringworld, neither ever faction-held, so intent 5 with no governing faction is the signed fact
+  // that the hailed dock charges a berth, and a signed dockable kind that it is a casino. A pilot the dock has locked
+  // out, or its guild has banned (eotha-contracts 1.47.0), is sold no permit and is not answered with one it bought
+  // before; nor, at a casino, is one whose loan is overdue (1.87.0). Freshness is reported rather than refused: a repeat
   // of a receipt that already bought a permit is answered with it however old the receipt is. Stateless apart from the
   // lockout and ban reads.
   async function hailedBerth(request, nowMs) {
@@ -75,16 +80,23 @@ export default async function dockRoutes(fastify) {
       return { refused: [403, { error: 'The hail receipt is not valid for this pilot.', code: 'hail_receipt_invalid' }] };
     }
     if (hailReceipt.hailIntent !== StationHailIntent.STATION_HAIL_INTENT_REQUEST_BERTH || hailReceipt.controllingFactionId !== '') {
-      return { refused: [403, { error: 'The hail receipt was not issued for a guild shipyard berth.', code: 'hail_receipt_wrong_intent' }] };
+      return { refused: [403, { error: 'The hail receipt was not issued for a berth.', code: 'hail_receipt_wrong_intent' }] };
     }
     if (stationId !== undefined && stationId !== hailReceipt.stationEntityId) {
       return { refused: [403, { error: 'The hail receipt is for a different station.', code: 'hail_receipt_wrong_station' }] };
     }
     const lockout = await stationLockoutRefusal(prisma, request.user.sub, hailReceipt.stationEntityId, nowMs);
     if (lockout) return { refused: [403, lockout] };
-    const banned = await guildBanRefusal(prisma, request.user.sub, hailReceipt.stationEntityId, nowMs);
+    const casino = isCasinoHail(hailReceipt);
+    const banned = await guildBanRefusal(
+      prisma, request.user.sub, hailReceipt.stationEntityId, nowMs, casino ? CASINO_GUILD_ID : MERC_GUILD_ID
+    );
     if (banned) return { refused: [403, banned] };
+    if (casino && await loanOverdue(prisma, request.user.sub, nowMs)) {
+      return { refused: [403, { error: 'The house gives no berth until its loan is repaid.', code: 'casino_loan_overdue' }] };
+    }
     return {
+      casino,
       stationId: hailReceipt.stationEntityId,
       systemH3: hailReceipt.systemH3,
       proofNonce: Buffer.from(hailReceipt.nonce, 'base64').toString('hex'),
@@ -144,14 +156,14 @@ export default async function dockRoutes(fastify) {
           return { permit: held, charged: 0, replayed: true };
         }
 
-        const paid = await changeCredits(tx, playerId, -BERTH_FEE_CREDITS, {
-          reason: CREDIT_REASONS.BERTH_FEE, referenceId: proof.proofNonce
-        });
+        const fee = !proof.casino ? BERTH_FEE_CREDITS
+          : await handsInCasinoJob(tx, playerId, proof.stationId) ? 0 : CASINO_DOCKING_FEE_CREDITS;
+        const paid = await changeCredits(tx, playerId, -fee, { reason: CREDIT_REASONS.BERTH_FEE, referenceId: proof.proofNonce });
         if (paid === null) {
           throw new BerthRefused(402, {
             error: 'Not enough credits for the berth fee; fee_credits is its price.',
             code: 'insufficient_credits',
-            fee_credits: BERTH_FEE_CREDITS,
+            fee_credits: fee,
             credits: await balanceOf(tx, playerId)
           });
         }
@@ -161,7 +173,7 @@ export default async function dockRoutes(fastify) {
             playerId,
             stationId: proof.stationId,
             systemH3: proof.systemH3,
-            feeCredits: BERTH_FEE_CREDITS,
+            feeCredits: fee,
             nonce: randomBytes(16),
             issuedAt: new Date(issuedAtMs),
             expiresAt: new Date(issuedAtMs + BERTH_PERMIT_TTL_MS),
@@ -169,12 +181,13 @@ export default async function dockRoutes(fastify) {
           }
         });
         await tx.berthPermitRedemption.create({ data: { playerId, proofNonce: proof.proofNonce, permitId: permit.id } });
-        return { permit, charged: BERTH_FEE_CREDITS, replayed: false };
+        return { permit, charged: fee, replayed: false };
       });
       return {
         success: true,
         station_id: proof.stationId,
-        fee_credits: BERTH_FEE_CREDITS,
+        // The casino's fee as this permit was sold: 0 for a pilot who came to hand in one of its jobs.
+        fee_credits: outcome.permit.feeCredits,
         charged_credits: outcome.charged,
         replayed: outcome.replayed,
         permit: signBerthPermit(voucherKey, outcome.permit),

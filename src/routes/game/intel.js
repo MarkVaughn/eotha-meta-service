@@ -290,7 +290,8 @@ export default async function intelRoutes(fastify) {
         return fail(409, { error: 'The price of this intel has changed.', code: 'price_changed', cost_credits: cost });
       }
       const budgetCost = budgetCostOf(item);
-      if (total - budget.spent < budgetCost) {
+      // An item that spends no budget is sold to a pilot with none left.
+      if (budgetCost > 0 && total - budget.spent < budgetCost) {
         return fail(409, { error: 'You have no intel budget left this hour.', code: 'budget_exhausted', budget_remaining: Math.max(0, total - budget.spent), budget_total: total });
       }
       // An item is unlocked once: a live or used unlock stands, an expired unused one is renewed below.

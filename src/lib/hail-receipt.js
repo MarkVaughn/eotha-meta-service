@@ -1,4 +1,5 @@
 import { verify } from 'node:crypto';
+import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
 import { HAIL_RECEIPT_MAX_SKEW_MS, HAIL_RECEIPT_TTL_MS } from '../config/regulation.js';
 import { H3_PATTERN } from '../config/patterns.js';
 import { CONTROLLING_FACTION_IDS, DOCKED_ENTITY_ID_PATTERN, NONCE_B64_PATTERN, SIGNATURE_B64_PATTERN } from './docked-receipt.js';
@@ -24,9 +25,10 @@ const u64 = (value) => {
 
 // Mirrors the `StationHailReceipt` layout in eotha-contracts `rtse/v1/simulation.proto` and the vectors in
 // `scripts/check-hail-receipt-vector.js`: the domain, lp(pilot_id), the 16 raw station id bytes, lp(system_h3),
-// lp(controlling_faction_id), u32le hail_intent, u64le issued_at_ms and the 16 nonce bytes. `receipt` carries
+// lp(controlling_faction_id), u32le hail_intent, u64le issued_at_ms and the 16 nonce bytes, then u32le dockable_kind only
+// when it is set, which a casino ringworld alone does (1.87.0). `receipt` carries
 // { pilotId, stationEntityId (lowercase hyphenated UUID), systemH3, controllingFactionId ('' or a faction key),
-// hailIntent, issuedAtMs, nonce (base64, 16 bytes) }. Throws on a malformed id or nonce; `verifyHailReceipt` is
+// hailIntent, issuedAtMs, nonce (base64, 16 bytes), dockableKind (a casino's only) }. Throws on a malformed id or nonce; `verifyHailReceipt` is
 // the caller that never does.
 export function canonicalHailReceiptPayload(receipt) {
   const station = Buffer.from(receipt.stationEntityId.replaceAll('-', ''), 'hex');
@@ -41,15 +43,20 @@ export function canonicalHailReceiptPayload(receipt) {
     lenPrefixed(receipt.controllingFactionId),
     u32(receipt.hailIntent),
     u64(receipt.issuedAtMs),
-    nonce
+    nonce,
+    ...(receipt.dockableKind ? [u32(receipt.dockableKind)] : [])
   ]);
 }
 
-// Whether `receipt` is one the engine signed: a faction that is '' (an independent system) or a faction key, and a
-// valid Ed25519 signature (`receipt.signature`, base64 of 64 bytes) by `publicKey`. Never throws.
+/** Whether the hail receipt is a casino ringworld's, which alone signs a dockable kind. */
+export const isCasinoHail = (receipt) => receipt.dockableKind === DockableKind.DOCKABLE_KIND_CASINO;
+
+// Whether `receipt` is one the engine signed: a faction that is '' (an independent system) or a faction key, a dockable
+// kind left unset or a casino's, and a valid Ed25519 signature (`receipt.signature`, base64 of 64 bytes) by `publicKey`. Never throws.
 export function verifyHailReceipt(receipt, publicKey) {
   if (!publicKey || !receipt || typeof receipt.signature !== 'string') return false;
   if (!CONTROLLING_FACTION_IDS.includes(receipt.controllingFactionId)) return false;
+  if (receipt.dockableKind && !isCasinoHail(receipt)) return false;
   const sig = Buffer.from(receipt.signature, 'base64');
   if (sig.length !== 64) return false;
   try {
@@ -82,6 +89,8 @@ export const hailReceiptSchema = {
     hailIntent: { type: 'integer', minimum: 0, maximum: 4_294_967_295 },
     issuedAtMs: uint,
     nonce: { type: 'string', pattern: NONCE_B64_PATTERN },
-    signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN }
+    signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN },
+    // A casino ringworld's receipt only (eotha-contracts 1.87.0): DOCKABLE_KIND_CASINO, signed.
+    dockableKind: { type: 'integer', minimum: 0, maximum: 4_294_967_295 }
   }
 };

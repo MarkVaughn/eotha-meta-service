@@ -3,8 +3,12 @@
 // crime the engine signs into the fight's CombatOutcomeClaim as `crime_guild_id`. The guild is no faction, so the crime
 // changes no standing and issues no citation; this service bans the pilot from every guild shipyard instead.
 
-// The one guild a claim may name (CombatOutcomeClaim.crime_guild_id); the contract rejects any other.
+// The guilds a claim may name (CombatOutcomeClaim.crime_guild_id); the contract rejects any other. The house of the
+// casino ringworlds (eotha-contracts 1.87.0) keeps their neutral ground as the guild keeps its shipyards', with the same
+// ladder of bans; each ban bars only its own docks.
 export const MERC_GUILD_ID = 'merc-guild';
+export const CASINO_GUILD_ID = 'casino-house';
+export const CRIME_GUILD_IDS = Object.freeze([MERC_GUILD_ID, CASINO_GUILD_ID]);
 
 // How a guild ban is scoped on the signed enforcement projection: an EnforcementLockout whose `faction_id` is
 // "guild:<guild_id>" bars every guild shipyard of that guild (eotha-contracts 1.47.0).
