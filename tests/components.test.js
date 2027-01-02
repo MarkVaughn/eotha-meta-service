@@ -182,7 +182,7 @@ describe('computeShipAttributes', () => {
     }
   });
 
-  test('the lander has three tiers: a stored tier above 3 is no lander, and capacity is not scaled by quality or health', () => {
+  test('the lander has three tiers: a stored tier above 3 is no lander, and Artisan seats one more, whatever the health', () => {
     assert.equal(maxTierOf('LANDER'), 3);
     assert.equal(maxTierOf('RADAR'), 5);
     assert.equal(computeShipAttributes([{ type: 'LANDER', tier: 3 }]).lander_capacity, 6);
@@ -192,11 +192,14 @@ describe('computeShipAttributes', () => {
       assert.equal(a.lander_tier, 0, `${tier}`);
     }
     const base = computeShipAttributes([{ type: 'LANDER', tier: 2 }]);
-    for (const quality of ['CHEAP', 'ARTISAN']) {
-      const a = computeShipAttributes([{ type: 'LANDER', tier: 2, quality, healthPct: 40 }]);
-      assert.equal(a.lander_capacity, base.lander_capacity, quality);
-      assert.equal(a.lander_tier, base.lander_tier, quality);
+    for (const [quality, seats] of [['CHEAP', [2, 4, 6]], ['BASIC', [2, 4, 6]], ['ARTISAN', [3, 5, 7]]]) {
+      seats.forEach((expected, i) => {
+        const a = computeShipAttributes([{ type: 'LANDER', tier: i + 1, quality, healthPct: 40 }]);
+        assert.equal(a.lander_capacity, expected, `${quality} ${i + 1}`);
+        assert.equal(a.lander_tier, i + 1, quality);
+      });
     }
+    assert.equal(base.lander_capacity, 4);
   });
 
   test('mixes tiers and is deterministic', () => {

@@ -17,7 +17,11 @@ import {
   MAX_DISCOUNT,
   OUTFITTING_CAPABILITY_BITS,
   OUTFITTING_CAPABILITY_OWNERS,
+  QUALITY_BERTHS_BY_TIER,
   QUALITY_EFFECTIVENESS,
+  QUALITY_GRADES,
+  QUALITY_LANDER_SEATS_BY_TIER,
+  QUALITY_MINING_SPEED_MULT,
   QUALITY_PRICE_MULT,
   STANDING_BANDS,
   STANDING_DISCOUNT,
@@ -32,6 +36,7 @@ import { stationServices } from '../src/lib/outfitting-station.js';
 import { SecurityLevel } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 
 const quote = (from, to, extra = {}) => quoteOutfit({ from, to, tierCost: upgradeCost, ...extra });
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
 
 describe('quality grades', () => {
   test('price and effectiveness multipliers: cheap 0.60x/0.85x, basic 1.0x, artisan 2.5x/1.18x', () => {
@@ -216,7 +221,6 @@ describe('computeShipAttributes: quality effectiveness', () => {
 
   test('scales the performance attributes of each component and leaves structural ones alone', () => {
     const at = (type, tier, quality) => computeShipAttributes([{ type, tier, quality, healthPct: 100 }]);
-    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
     near(at('HULL', 2, 'ARTISAN').max_hull_hp, 250 * 1.18);
     near(at('SHIELDS', 2, 'CHEAP').max_shield_hp, 120 * 0.85);
     near(at('RADAR', 3, 'ARTISAN').radar_range_m, 1800 * 1.18);
@@ -234,7 +238,36 @@ describe('computeShipAttributes: quality effectiveness', () => {
     assert.equal(artisan.hull_tier, 2);
     assert.equal(artisan.dry_mass_kg, 1500);
     assert.equal(at('SENSORS', 3, 'ARTISAN').sensor_tier, 3);
-    assert.equal(at('LIFE_SUPPORT', 3, 'ARTISAN').passenger_capacity, at('LIFE_SUPPORT', 3, 'BASIC').passenger_capacity);
+  });
+
+  test('life support berths follow the grade, at least one apart at every tier', () => {
+    const berths = { CHEAP: [2, 5, 10, 18, 42], BASIC: [3, 6, 12, 22, 50], ARTISAN: [4, 7, 14, 26, 59] };
+    for (const [quality, byTier] of Object.entries(berths)) {
+      byTier.forEach((expected, i) => {
+        const a = computeShipAttributes([{ type: 'LIFE_SUPPORT', tier: i + 1, quality, healthPct: 40 }]);
+        assert.equal(a.passenger_capacity, expected, `${quality} ${i + 1}`);
+      });
+    }
+    for (const [i, basic] of berths.BASIC.entries()) {
+      assert.equal(berths.ARTISAN[i], Math.round(1.18 * basic));
+      assert.equal(berths.CHEAP[i], Math.floor(0.85 * basic));
+    }
+  });
+
+  test('the harvester grade multiplies the extraction rate at every tier, on top of the captain and crew', () => {
+    const engineer = { crewClass: 'ENGINEER', rank: 'MASTER', morale: 75, quirkId: 'Q01', status: 'ACTIVE' };
+    const rate = (tier, quality, traits = [], crew = []) =>
+      computeShipAttributes([{ type: 'HARVESTER', tier, quality }], 0, traits, crew).extraction_rate_mult;
+    for (const [quality, mult] of [['CHEAP', 0.85], ['BASIC', 1], ['ARTISAN', 1.18]]) {
+      for (let tier = 1; tier <= 5; tier++) assert.equal(rate(tier, quality), mult, `${quality} ${tier}`);
+      near(rate(3, quality, ['S5_PROSPECTOR_EYE'], [engineer]), mult * rate(3, 'BASIC', ['S5_PROSPECTOR_EYE'], [engineer]));
+    }
+  });
+
+  test('every grade has an entry in each grade table', () => {
+    for (const table of [QUALITY_BERTHS_BY_TIER, QUALITY_LANDER_SEATS_BY_TIER, QUALITY_MINING_SPEED_MULT]) {
+      assert.deepEqual(Object.keys(table), [...QUALITY_GRADES]);
+    }
   });
 
   test('an unequipped (tier 0) optional component is unaffected by its stored grade', () => {
@@ -701,7 +734,6 @@ describe('POST /ship/upgrade with quality grades', () => {
 
 describe('quality survives the auth paths that re-sign ship attributes', () => {
   const ARTISAN_ENGINES_SPEED = 85 * 1.18;
-  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
   const engines = (components) => components.find((c) => c.type === 'ENGINES');
   const setEngines = (playerId, data) => app.prisma.shipComponentRecord.updateMany({
     where: { type: 'ENGINES', spaceship: { playerId, active: true } }, data

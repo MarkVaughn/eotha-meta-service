@@ -2,9 +2,12 @@ import { applyShipEffects, traitHullBudgetBonus, traitShipEffects } from './capt
 import { HEALTH_SCALED_ATTRIBUTES, MIN_COMPONENT_HEALTH_PCT, REPAIR_CREDITS_PER_PCT, REPAIR_LIST_PRICE_SHARE, crewCustomsMults, healthFactor, repairCost } from './customs.js';
 import {
   QUALITY_ATTRIBUTE_CEILINGS,
+  QUALITY_BASE_ATTRIBUTE_MULTS,
   QUALITY_EFFECTIVENESS,
   QUALITY_INVERSE_ATTRIBUTES,
+  QUALITY_LANDER_SEATS_BY_TIER,
   QUALITY_SCALED_ATTRIBUTES,
+  QUALITY_TIER_ATTRIBUTES,
   DEFAULT_QUALITY,
   advancedMechanicsActive,
   gateOutfittingCapabilities,
@@ -95,7 +98,8 @@ export const ZERO_TIER_OVERRIDES = {
   sensor_cooldown_mult: 1.0
 };
 
-// Attribute values indexed by tier (index 0 = Tier 1)
+// Attribute values indexed by tier (index 0 = Tier 1), of a Basic part where the grade has its own table
+// (QUALITY_TIER_ATTRIBUTES).
 export const TIER_TABLE = {
   HULL: {
     max_hull_hp: [100, 250, 500, 1000, 2000],
@@ -147,12 +151,12 @@ export const TIER_TABLE = {
   // Away-team members the lander carries and its tier (eotha-contracts ShipAttributes fields 31 and 32); 0 on the
   // wire means no lander, which is what Tier 0 (unequipped) yields.
   LANDER: {
-    lander_capacity: [2, 4, 6],
+    lander_capacity: QUALITY_LANDER_SEATS_BY_TIER.BASIC,
     lander_tier: [1, 2, 3]
   },
   // The extraction harvester every ship carries (eotha-contracts ShipAttributes field 33); tier 2 and up distils a
-  // comet's cryogenic liquids. It sets no extraction rate or tuning window here: the engine takes the level's mining
-  // speed from harvester_tier.
+  // comet's cryogenic liquids. Its tier sets no extraction rate or tuning window here: the engine takes the level's
+  // mining speed from harvester_tier. Its grade multiplies extraction_rate_mult (QUALITY_BASE_ATTRIBUTE_MULTS).
   HARVESTER: { harvester_tier: [1, 2, 3, 4, 5] }
 };
 
@@ -192,7 +196,7 @@ export function clampPassengers(count, capacity) {
   return Math.min(count, Math.max(0, Math.floor(capacity)));
 }
 
-// Attributes no component sets: their values before captain traits and crew (eotha-contracts
+// Attributes no component tier sets: their values before a part's grade, captain traits and crew (eotha-contracts
 // ShipAttributes fields 21-23, 25-30 and 39, matching the engine's `ShipAttributes::tier_one()`).
 // mission_time_mult and speed_bonus_threshold (fields 37 and 38) are not among them: they are signed only for a captain
 // skill that sets them, and their absence reads as 0 on the wire.
@@ -227,7 +231,8 @@ export const harvesterHealthPct = (healthPct) =>
 /**
  * Deterministically derive ship attributes from a list of `{ type, tier }`
  * components. Missing components (and invalid tiers) default to Tier 1, except a LANDER, which defaults to none (Tier 0). A component's `quality` (default BASIC)
- * scales the performance attributes it sets by the grade's effectiveness (src/config/outfitting.js), and its
+ * scales the performance attributes it sets by the grade's effectiveness, and picks the berths (LIFE_SUPPORT), the
+ * away-team seats (LANDER) and the mining speed (HARVESTER) from the grade's tables (src/config/outfitting.js), and its
  * `healthPct` (default 100) scales the attributes it sets (HEALTH_SCALED_ATTRIBUTES), both before captain traits
  * and crew are folded in. Below 50% health its advanced mechanics are off: SENSORS drops to sensor_tier 1 (and
  * sensor_range_m to that tier's base, still scaled by quality) and
@@ -260,7 +265,8 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     const storedTier = Number.isInteger(raw) && raw >= floor && raw <= maxTierOf(type) ? raw : (ABSENT_BY_DEFAULT.includes(type) ? 0 : MIN_TIER);
     // An absent/unequipped optional component never materializes through an Engineer's effect.
     const tier = storedTier > 0 && overdrive.has(type) ? Math.min(storedTier + 1, MAX_TIER) : storedTier;
-    for (const [attr, values] of Object.entries(TIER_TABLE[type])) {
+    for (const [attr, basicValues] of Object.entries(TIER_TABLE[type])) {
+      const values = QUALITY_TIER_ATTRIBUTES[type]?.[attr]?.[quality[type] ?? DEFAULT_QUALITY] ?? basicValues;
       attributes[attr] = tier === 0 ? (ZERO_TIER_OVERRIDES[attr] ?? 0) : values[tier - 1];
       if (tier > 0) {
         const effectiveness = QUALITY_EFFECTIVENESS[quality[type] ?? 'BASIC'];
@@ -278,6 +284,9 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     attributes.sensor_range_m = TIER_TABLE.SENSORS.sensor_range_m[MIN_TIER - 1] * QUALITY_EFFECTIVENESS[quality.SENSORS];
   }
   Object.assign(attributes, BASE_ATTRIBUTES);
+  for (const [type, byAttribute] of Object.entries(QUALITY_BASE_ATTRIBUTE_MULTS)) {
+    for (const [attr, byGrade] of Object.entries(byAttribute)) attributes[attr] *= byGrade[quality[type] ?? DEFAULT_QUALITY];
+  }
   applyShipEffects(attributes, [...traitShipEffects(traits), ...innateShipEffects(traits), ...crewShipEffects(activeCrew), ...crewQuirkShipEffects(withCaptain(activeCrew, traits))]);
   Object.assign(attributes, crewResists(activeCrew), crewCustomsMults(activeCrew, traits), { crew_capability_flags: gateOutfittingCapabilities(crewCapabilityFlags(activeCrew), healthPct) });
   attributes.harvester_health_pct = harvesterHealthPct(healthPct.HARVESTER);

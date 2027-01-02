@@ -1,5 +1,6 @@
 import { DockClass, DockableKind, SecurityLevel, Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
 import { ComponentType, QualityGrade } from './contracts/penalty/eotha/common/v1/ship.js';
+import { UNSOLD_QUALITY_GRADES } from '../config/outfitting.js';
 
 // The enum numbers this service knows, UNSPECIFIED excluded. A signed number outside these (a value a newer engine
 // signs) is read as unknown, so it grants nothing that depends on it.
@@ -82,10 +83,10 @@ const isWealthyFreePort = (receipt, kind) => kind === DockableKind.DOCKABLE_KIND
   && stationServices.wealth(receipt) === Wealth.WEALTH_THRIVING;
 
 /**
- * What the dock the docked `receipt` vouches for stocks in landers: `{ known, maxTier, artisan, cheap }`. A dock of
+ * What the dock the docked `receipt` vouches for stocks in landers: `{ known, maxTier, artisan }`. A dock of
  * unknown kind has no profile: it stocks everything (the lander's own ceiling and every grade) unless
  * `stationServices.requireKnownDockableKind` is set, when it stocks nothing (`known: false`). The guild shipyard
- * stocks Artisan landers and no Cheap ones, the grades the engine signs for the rest of its catalog.
+ * stocks Artisan landers. No dock sells a grade of UNSOLD_QUALITY_GRADES.LANDER (Cheap): each sells the Basic one.
  */
 export function landerStock(receipt) {
   const kind = stationServices.dockableKind(receipt);
@@ -93,10 +94,10 @@ export function landerStock(receipt) {
   const maxTier = Math.max(LANDER_MAX_TIER_BY_KIND[kind] ?? 0, majorShipyard ? LANDER_SHIPYARD_MAX_TIER : 0);
   if (maxTier === 0 && kind === DockableKind.DOCKABLE_KIND_UNSPECIFIED) {
     return stationServices.requireKnownDockableKind
-      ? { known: false, maxTier: 0, artisan: false, cheap: false }
-      : { known: false, maxTier: LANDER_SHIPYARD_MAX_TIER, artisan: true, cheap: true };
+      ? { known: false, maxTier: 0, artisan: false }
+      : { known: false, maxTier: LANDER_SHIPYARD_MAX_TIER, artisan: true };
   }
-  return { known: true, maxTier, artisan: majorShipyard || isWealthyFreePort(receipt, kind), cheap: !majorShipyard };
+  return { known: true, maxTier, artisan: majorShipyard || isWealthyFreePort(receipt, kind) };
 }
 
 /**
@@ -118,8 +119,8 @@ export function landerStockRefusal(receipt, { targetTier, qualityGrade }) {
   if (qualityGrade === 'ARTISAN' && !stock.artisan) {
     return { error: 'This dock does not stock Artisan planetary landers.', code: 'lander_quality_not_stocked', qualityGrade };
   }
-  if (qualityGrade === 'CHEAP' && !stock.cheap) {
-    return { error: 'This dock does not stock Cheap planetary landers.', code: 'lander_quality_not_stocked', qualityGrade };
+  if (UNSOLD_QUALITY_GRADES.LANDER.includes(qualityGrade)) {
+    return { error: `No dock sells ${qualityGrade} grade planetary landers any more.`, code: 'lander_quality_not_stocked', qualityGrade };
   }
   return null;
 }
