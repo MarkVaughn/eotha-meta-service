@@ -223,6 +223,22 @@ describe('the race', () => {
     assert.equal((await terms(pilot)).daily_prize_paid_credits, 1000);
   });
 
+  test('answers the ticket still good again, and charges no second fee', async () => {
+    const { pilot, receipt, stationId } = await docked(1000);
+    const buy = () => post(pilot, '/game/casino/race', { dockedReceipt: receipt() });
+    const [first, second] = await Promise.all([buy(), buy()]);
+    assert.deepEqual([first.result, second.result], [OK, OK]);
+    assert.deepEqual([first.credits_charged, second.credits_charged].sort((a, b) => a - b), [0, 250]);
+    assert.deepEqual(second.ticket, first.ticket);
+    assert.equal(await credits(pilot), 750);
+    assert.equal(await app.prisma.casinoRaceTicket.count({ where: { playerId: pilot.id, stationId } }), 1);
+
+    await post(pilot, '/game/casino/race/settle', { claim: raceClaim(pilot, first.ticket, 2) });
+    const next = await buy();
+    assert.equal(next.credits_charged, 250, 'a settled ticket is not answered again');
+    assert.notEqual(next.ticket.nonce, first.ticket.nonce);
+  });
+
   test('refuses an unsold ticket, another pilot\'s claim and a bad signature, and charges a pilot who cannot pay nothing', async () => {
     const { pilot, receipt } = await docked(0);
     const refused = await post(pilot, '/game/casino/race', { dockedReceipt: receipt() });
@@ -240,10 +256,18 @@ describe('the race', () => {
     const { pilot, receipt } = await docked(10_000);
     const buy = () => post(pilot, '/game/casino/race', { dockedReceipt: receipt() });
     const tickets = [];
-    for (let i = 0; i < 5; i += 1) tickets.push((await buy()).ticket);
+    // A ticket still good is answered again, so each is let expire: it stays running until its run could not end.
+    const buyRunning = async () => {
+      const { ticket } = await buy();
+      await app.prisma.casinoRaceTicket.update({
+        where: { nonce: Buffer.from(ticket.nonce, 'base64') }, data: { expiresAt: new Date(Date.now() - 1_000) }
+      });
+      tickets.push(ticket);
+    };
+    for (let i = 0; i < 5; i += 1) await buyRunning();
     assert.equal((await buy()).result, result('DAILY_PRIZE_LIMIT'), 'the running tickets reserve the day');
     await post(pilot, '/game/casino/race/settle', { claim: raceClaim(pilot, tickets.pop(), 2) });
-    tickets.push((await buy()).ticket);
+    await buyRunning();
     for (const ticket of tickets) await post(pilot, '/game/casino/race/settle', { claim: raceClaim(pilot, ticket) });
     assert.equal((await buy()).result, result('DAILY_PRIZE_LIMIT'));
     assert.equal((await terms(pilot)).daily_prize_paid_credits, 5000);

@@ -48,6 +48,7 @@ const claimSchema = {
           evidenceChancePct: count,
           evidenceGuaranteedTry: count,
           issuedAtMs: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          text,
           signature: text
         }
       }

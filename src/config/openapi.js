@@ -29,7 +29,7 @@ export const OPENAPI_TAGS = Object.freeze([
   { name: 'intel', description: 'The station intel terminal and guild shipyard leads.' },
   { name: 'customs', description: 'Customs fines.' },
   { name: 'megastructures', description: 'Megastructure trails: the journal and the engine\'s trail claims.' },
-  { name: 'casino', description: 'The casino ringworld\'s terms, race, grand leave and loan.' }
+  { name: 'casino', description: 'The casino ringworld\'s terms, race, grand leave, loan and card table.' }
 ]);
 
 export const swaggerOptions = {

@@ -47,6 +47,7 @@ eotha-meta-service/
 │   │   ├── openapi.js          # The OpenAPI document's options: info, tags, the bearer scheme, which routes are hidden
 │   │   ├── captain.js          # Captain leveling curve, XP table, trait catalog and prerequisites
 │   │   ├── casino.js           # The casino ringworld's terms: docking fee, race, prize limit, grand leave, loan
+│   │   ├── long-table.js       # The casino's card table: values to tune, the twelve regulars and every text
 │   │   ├── megastructure.js    # Megastructure trails: kinds, trail events, bearing limit, arrival reward
 │   │   ├── combat.js           # Combat constants: crew order catalog, order strength, aggregates, engine-restore multipliers, settlement
 │   │   ├── crew.js             # Crew constants, class and rank tables, signing bonuses, wage shares, quirk catalog Q01-Q20
@@ -75,6 +76,8 @@ eotha-meta-service/
 │   │   ├── berth.js            # The guild shipyard and casino berth: which docks charge one, the permit covering a docking, the 402 refusal of an unpaid docking
 │   │   ├── berth-permit.js     # Signs guild shipyard and casino berth permits (EOTHA_BERTH_PERMIT_V1) with the service's voucher key
 │   │   ├── casino.js           # The casino's terms view, day's prizes, race, grand leave and loan
+│   │   ├── long-table.js       # The card table's stored hand, deadlines, prize and answers
+│   │   ├── long-table-game.js  # The card table's rules, apart from the route and the database
 │   │   ├── casino-record.js    # Signs race tickets and verifies the engine's signed race claims
 │   │   ├── megastructure-claim.js # Verifies the engine's signed megastructure trail claims
 │   │   ├── megastructure-trail.js # Records trail claims, pays the arrival and builds the journal
@@ -147,6 +150,7 @@ eotha-meta-service/
 │       ├── captain-retirement.js # Docked captain retirement, succession and Legacy Doctrines
 │   │       ├── cargo.js        # Cargo lease, stored hold, manifest relay and ore sale routes
 │   │       ├── casino.js       # The casino's terms, race, grand leave and loan
+│   │       ├── long-table.js   # The casino's card table
 │   │       ├── megastructures.js # The trail journal and trail claim relay
 │       ├── combat.js       # Combat outcome settlement relay
 │   │       ├── crew.js         # Crew roster, hiring board, hire, dismiss, standby and activate
@@ -627,6 +631,9 @@ All Protected. See [Megastructures and the casino ringworld](#megastructures-and
 - `POST /game/casino/race`, `POST /game/casino/leave`, `POST /game/casino/loan` (`{ dockedReceipt }` of a casino)
 - `POST /game/casino/race/settle` (`{ claim }`)
 - `POST /game/casino/loan/repay` (`{ hailReceipt }` or `{ dockedReceipt }`, exactly one)
+- `POST /game/casino/table` (`{ dockedReceipt }`), `POST /game/casino/table/sit` (`{ dockedReceipt, secondCrewId? }`)
+- `GET /game/casino/table/hand`
+- `POST /game/casino/table/play` (`{ handId, decisionNo, cardNo, claim }`), `/answer` (`{ handId, decisionNo, doubt }`), `/leave` (`{ handId }`)
 
 ### Catalog
 - `GET /game/catalog` (Protected; needs no docked receipt)
@@ -1002,7 +1009,7 @@ Until the docking is covered, every gated docked service at the yard answers `40
 
 **The docked gate, deny by default.** Every route under `/game` and `/ship` declares in its `config.docked` how it treats a docking, and the server does not start with one that declares nothing (`src/plugins/docked-gate.js`, registered before the routes; `fastify.dockedRoutes` lists the classification, which `tests/docked-gate.test.js` pins):
 
-- `gated`: a docked service. Once it has verified the docked receipt it runs the docked gate (`dockedGateRefusal` in `src/lib/docked-gate.js`): `403 station_locked_out` at a station that has locked the pilot out, and at a guild shipyard or casino ringworld while its guild has banned the pilot (with `guild_id`; see [Guild bans](#guild-bans)), then `402 berth_fee_unpaid` at such a docking no berth permit covers. These are upgrades and repairs, every crew route that takes a docked receipt (board, hire, dismiss, standby, activate, jury-rig, promote, treatment, shore leave, shore pay, back pay with a receipt), the captain's trait unlocks and inn stays, retirement, doctrines and a captain's jury-rig, the intel terminal and gathering, flying or striking colors, renouncing a Paragon and buying a mining permit while docked, export clearance, refiner drop-off and collection, the casino's race ticket, grand leave and loan, and accepting a mission, disembarking hostages, and abandoning or completing a mission with a docked receipt. Abandoning and completing a mission skip the lockout and ban checks (a locked-out pilot can still do both), not the berth; a survivor passage, accepted at the wreck, reads no receipt.
+- `gated`: a docked service. Once it has verified the docked receipt it runs the docked gate (`dockedGateRefusal` in `src/lib/docked-gate.js`): `403 station_locked_out` at a station that has locked the pilot out, and at a guild shipyard or casino ringworld while its guild has banned the pilot (with `guild_id`; see [Guild bans](#guild-bans)), then `402 berth_fee_unpaid` at such a docking no berth permit covers. These are upgrades and repairs, every crew route that takes a docked receipt (board, hire, dismiss, standby, activate, jury-rig, promote, treatment, shore leave, shore pay, back pay with a receipt), the captain's trait unlocks and inn stays, retirement, doctrines and a captain's jury-rig, the intel terminal and gathering, flying or striking colors, renouncing a Paragon and buying a mining permit while docked, export clearance, refiner drop-off and collection, the casino's race ticket, grand leave, loan and card table (looking and sitting down), and accepting a mission, disembarking hostages, and abandoning or completing a mission with a docked receipt. Abandoning and completing a mission skip the lockout and ban checks (a locked-out pilot can still do both), not the berth; a survivor passage, accepted at the wreck, reads no receipt.
 - `exempt`: selling cargo and selling charts (a broke pilot recovers; their own lockout checks still apply) undocking (a pilot can always leave) and repaying the casino's loan.
 - `none`: not a docked route, so there is no docking to gate, among them registering a chart and claiming a system (sealed wherever the chart is, not a station service) and the berth's own routes, which are used from space.
 
@@ -1361,10 +1368,11 @@ eotha-contracts 1.87.0 ("Megastructures and the casino ringworld") is the contra
 
 - **Docking fee.** 500 credits as a berth permit (`POST /game/dock/berth` with the casino's hail receipt, `dockableKind` 6), 0 for a pilot holding one of that casino's bounties with the fugitive captured and still within the time to hand it in. The docked gate and the `casino-house` guild ban apply as at a guild shipyard.
 - **Workshop.** A casino's docked receipt sells only the parts it lists, each at exactly its `maxTier` and in its stocked grades. Removing a part (tier 0) is not a purchase.
-- **Race** (`POST /game/casino/race`, `/race/settle`). 250 credits buy a ticket signed with the voucher key; a won run pays 1,000 once. A UTC day pays a pilot at most 5,000 in prizes (`CasinoPrizeDay`, which every game of the house counts in): no ticket is sold while the day's prizes, those of running tickets and one more would pass it.
+- **Race** (`POST /game/casino/race`, `/race/settle`). 250 credits buy a ticket signed with the voucher key; a won run pays 1,000 once. While a ticket of that casino is neither settled nor expired, asking again answers it and charges nothing. A UTC day pays a pilot at most 5,000 in prizes (`CasinoPrizeDay`, which every game of the house counts in): no ticket is sold while the day's prizes, those of running tickets and one more would pass it.
 - **Grand leave** (`POST /game/casino/leave`). 50 credits for each crew member aboard below 100, who all go to 100; once a docking and once a UTC day. Held and resigned members take no part.
 - **Loan** (`POST /game/casino/loan`, `/loan/repay`). 2,000 credits, one at a time, repaid whole and with no interest, at the desk or with a `SETTLE_CASINO_LOAN` hail receipt (`hailIntent` 8). Past three days no berth permit is sold (403 `casino_loan_overdue`). The loan is the pilot's: it outlasts ships and captains and goes only with a player reset. Unpaid customs fines are taken out of it as out of any other payment to the pilot.
-- `GET /game/casino` gives the terms and the pilot's standing with the house. Every casino POST answers `{ result, terms, credits_charged, credits_received }` (and `ticket`); only `CASINO_SERVICE_RESULT_OK` changes anything, and it carries a reissued `token`. Grand leave also answers `docking` when its receipt was a new dock the crew were credited with.
+- **The Long Table** (`/game/casino/table`, eotha-contracts 1.89.0, whose README section of that name is the contract). A bluffing game with its own cards against the casino's three regulars of the week, free, one hand a UTC day per pilot, nothing staked. The rules are a pure module (`src/lib/long-table-game.js`: state, move and draws in, state and steps out); the numbers, regulars and texts are `src/config/long-table.js`. Each pilot's latest hand is one `LongTableHand` row, holding every seat's cards and the seed of its draws, which are never logged or sent. Every table request first carries out the passed deadlines under the pilot's lock, so a hand nobody returns to is played out and paid when the pilot next asks, on the UTC day of its last move or deadline. A prize counts in `CasinoPrizeDay`, held to that day's limit less what was paid and less the prizes of running race tickets. No answer carries a reissued token, as the contract has no field for one.
+- `GET /game/casino` gives the terms and the pilot's standing with the house. Every casino service POST (race, leave, loan) answers `{ result, terms, credits_charged, credits_received }` (and `ticket`); only `CASINO_SERVICE_RESULT_OK` changes anything, and it carries a reissued `token`. Grand leave also answers `docking` when its receipt was a new dock the crew were credited with.
 
 The session token carries `megastructure_trails`, `megastructures_found`, `onboarding_active`, `casino_loan_due_ms` and `casino_collector_came_ms` at every issue and reissue.
 
