@@ -17,7 +17,10 @@ const GROUP_ROUTES = {
     'POST /auth/player/reset',
     'POST /auth/attestation/app-attest/keys'
   ],
-  ship: ['GET /ship/loadout', 'POST /ship/dev/passengers', 'POST /ship/upgrade', 'POST /ship/repair'],
+  ship: [
+    'GET /ship/loadout', 'POST /ship/dev/passengers', 'POST /ship/upgrade', 'POST /ship/repair',
+    'GET /game/ship/exotic', 'POST /game/ship/exotic', 'POST /game/ship/exotic/quote'
+  ],
   crew: [
     'GET /game/crew', 'POST /game/crew/board', 'POST /game/crew/hire', 'POST /game/crew/dismiss', 'POST /game/crew/standby',
     'POST /game/crew/activate', 'POST /game/crew/jury-rig', 'POST /game/crew/promote', 'POST /game/crew/treat-trauma',
@@ -60,7 +63,7 @@ const GROUP_ROUTES = {
     'GET /game/intel/guild-yards'
   ],
   customs: ['GET /game/customs/fines', 'POST /game/customs/settle'],
-  megastructures: ['GET /game/megastructures', 'POST /game/megastructures/claim'],
+  megastructures: ['GET /game/megastructures', 'POST /game/megastructures/claim', 'GET /game/shellworld'],
   casino: [
     'GET /game/casino', 'POST /game/casino/race', 'POST /game/casino/race/settle', 'POST /game/casino/leave',
     'POST /game/casino/loan', 'POST /game/casino/loan/repay', 'POST /game/casino/table', 'POST /game/casino/table/sit',

@@ -38,6 +38,7 @@ export const CREDIT_REASONS = Object.freeze({
   MINING_PERMIT: 'MINING_PERMIT', // receipt nonce
   INTEL: 'INTEL', // intel id
   OUTFIT: 'OUTFIT', // component type
+  EXOTIC_WORK: 'EXOTIC_WORK', // component type
   REPAIR: 'REPAIR', // ship id
   CAPTAIN_DISCHARGE: 'CAPTAIN_DISCHARGE', // docked receipt nonce
   INN_STAY: 'INN_STAY', // station id

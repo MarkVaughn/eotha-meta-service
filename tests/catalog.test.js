@@ -74,7 +74,8 @@ describe('GET /game/catalog', () => {
     assert.deepEqual(ship.quality.effectiveness, QUALITY_EFFECTIVENESS);
     assert.deepEqual(ship.quality.tierAttributes, QUALITY_TIER_ATTRIBUTES);
     assert.deepEqual(ship.quality.baseAttributeMults, QUALITY_BASE_ATTRIBUTE_MULTS);
-    assert.deepEqual(ship.quality.unsoldGrades, { LANDER: ['CHEAP'] });
+    assert.deepEqual(ship.quality.unsoldGrades.LANDER, ['CHEAP', 'EXOTIC']);
+    assert.deepEqual(ship.quality.unsoldGrades.HULL, ['EXOTIC']);
     assert.deepEqual(Object.keys(ship.tierTable).sort(), [...COMPONENT_TYPES].filter((type) => TIER_TABLE[type]).sort());
   });
 

@@ -4,7 +4,9 @@
 import { cellToLatLng, greatCircleDistance } from 'h3-js';
 import { MAX_TRAIL_BEARINGS, MAX_TRAIL_CLAIM_ENTRIES, TRAIL_EVENT } from '../config/megastructure.js';
 import { megastructureKindToJSON } from './contracts/penalty/eotha/common/v1/sector.js';
-import { MegastructureTrailStep, megastructureTrailStepToJSON } from './contracts/penalty/eotha/rtse/v1/megastructure.js';
+import {
+  MegastructureTrailStep, megastructureTrailEventToJSON, megastructureTrailStepToJSON
+} from './contracts/penalty/eotha/rtse/v1/megastructure.js';
 
 const STEP = Object.freeze({
   RUMOUR: MegastructureTrailStep.MEGASTRUCTURE_TRAIL_STEP_RUMOUR,
@@ -18,6 +20,9 @@ const STEP = Object.freeze({
 export const isTrail = (trail) =>
   trail.firstClueAtMs !== null && (trail.foundAtMs === null || trail.firstClueAtMs < trail.foundAtMs);
 
+// Records in the order their claims were issued, whatever order they arrived in.
+const byIssue = (a, b) => Number(a.issuedAtMs - b.issuedAtMs) || a.sourceKey.localeCompare(b.sourceKey);
+
 /**
  * The state of `trail` (a MegastructureTrail row with its `records`): `{ step, tries, cellH3, systemH3, bearings,
  * evidenceChancePct, evidenceGuaranteedTry }`. A value not known yet is '', 0 or empty.
@@ -25,7 +30,7 @@ export const isTrail = (trail) =>
 export function trailState(trail) {
   const of = (...events) => trail.records
     .filter((record) => events.includes(record.event))
-    .sort((a, b) => Number(a.issuedAtMs - b.issuedAtMs) || a.sourceKey.localeCompare(b.sourceKey));
+    .sort(byIssue);
   const bearings = [];
   for (const line of of(TRAIL_EVENT.BEARING, TRAIL_EVENT.LOCATED)) {
     if (bearings.length < MAX_TRAIL_BEARINGS && !bearings.some((held) => held.bearingSystemH3 === line.bearingSystemH3)) bearings.push(line);
@@ -62,7 +67,12 @@ export function journalTrail(trail) {
       bearing_deg: line.bearingDeg
     })),
     evidence_chance_pct: state.evidenceChancePct,
-    evidence_guaranteed_try: state.evidenceGuaranteedTry
+    evidence_guaranteed_try: state.evidenceGuaranteedTry,
+    clues: trail.records.filter((record) => record.text).sort(byIssue).map((record) => ({
+      event: megastructureTrailEventToJSON(record.event),
+      text: record.text,
+      issued_at_ms: Number(record.issuedAtMs)
+    }))
   };
 }
 

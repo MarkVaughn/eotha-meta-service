@@ -15,23 +15,20 @@ import {
 import { LIQUID_RESOURCE_TYPES, LIQUID_STORAGE_MIN_CARGO_TIER } from '../../config/cargo.js';
 import {
   DEFAULT_QUALITY,
+  EXOTIC_QUALITY,
   QUALITY_GRADES,
-  STANDING_BANDS,
-  STANDING_DISCOUNT,
   STANDING_GATED_MIN_STANDING,
   STANDING_GATED_TIER,
-  blackMarketMultiplier,
   normalizeQuality,
   qualityRank,
-  quoteOutfit,
-  standingBand
+  quoteOutfit
 } from '../../config/outfitting.js';
 import { devPassengersEnabled } from '../../config/dev.js';
 import { currentLease } from '../../lib/cargo.js';
 import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
-import { isCasinoDock, landerStockRefusal, stationServices, upgradeStockRefusal } from '../../lib/outfitting-station.js';
-import { standingsOf } from '../../lib/reputation.js';
+import { dockStanding } from '../../lib/dock-standing.js';
+import { stockRefusal } from '../../lib/outfitting-station.js';
 import { lockActiveShip, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { quirkSum } from '../../config/pilot-quirks.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
@@ -55,7 +52,7 @@ const loadoutSchema = {
 const upgradeSchema = {
   tags: ['ship'],
   summary: 'Fit or upgrade a component',
-  description: 'Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs sells a Tier 5 component, a change of grade at Tier 5 included, only to a pilot with standing 150 or better with that faction (403 hull_standing_too_low for the HULL, part_standing_too_low for any other).',
+  description: 'Docked only: the body carries the engine-signed docked receipt. Fits `componentType` at `targetTier` and `qualityGrade` (BASIC by default), charging the quoted price. A dock a faction governs sells a Tier 5 component, a change of grade at Tier 5 included, only to a pilot with standing 150 or better with that faction (403 hull_standing_too_low for the HULL, part_standing_too_low for any other). EXOTIC is accepted only for a component already exotic (400 exotic_blueprint_required otherwise), whose tier step costs the Basic price plus the labour on it and needs only a dock that handles the component at the new tier.',
   security: SECURITY,
   response: upgradeResponses,
   body: {
@@ -185,9 +182,7 @@ export default async function shipRoutes(fastify, opts) {
     // A dock sells only what its signed catalog stocks: the component type, up to its tier, in a grade it carries.
     // Landers are outside the engine's catalog: a dock fits them only up to its own tier ceiling, only a
     // wealthy free port or the guild shipyard stocks Artisan ones, and no dock sells a Cheap one.
-    const stocked = componentType === 'LANDER' && !isCasinoDock(dockedReceipt)
-      ? landerStockRefusal(dockedReceipt, { targetTier, qualityGrade })
-      : upgradeStockRefusal(dockedReceipt, { componentType, targetTier, qualityGrade });
+    const stocked = stockRefusal(dockedReceipt, { componentType, targetTier, qualityGrade });
     if (stocked) return reply.code(403).send(stocked);
 
     // Every check, the credit deduction and the tier change commit or roll back together.
@@ -211,26 +206,8 @@ export default async function shipRoutes(fastify, opts) {
       }
 
       // The faction governing the dock decides the pilot's price (standing) and whether they are served at all.
-      const stationFactionId = dockedReceipt.controllingFactionId || '';
-      let standing = 0;
-      let band = null;
-      let discount = 0;
-      let hostileMult = 1;
-      if (stationFactionId) {
-        standing = (await standingsOf(tx, playerId))[stationFactionId] ?? 0;
-        const colors = standing > 0
-          ? (await tx.player.findUnique({ where: { id: playerId }, select: { activeColorsFactionId: true } }))?.activeColorsFactionId
-          : null;
-        band = standingBand(standing, { flyingColors: colors === stationFactionId });
-        discount = STANDING_DISCOUNT[band];
-        if (band === STANDING_BANDS.HOSTILE) {
-          // Civilian terminals refuse a Hostile pilot; only a low-sec dock refits them, on the black market.
-          if (!stationServices.isLowSecDock(dockedReceipt)) {
-            return fail(403, 'This terminal refuses Hostile pilots.', { code: 'terminal_barred_hostile' });
-          }
-          hostileMult = blackMarketMultiplier(dockedReceipt.dockedEntityId);
-        }
-      }
+      const { factionId: stationFactionId, standing, band, discount, hostileMult, barred } = await dockStanding(tx, playerId, dockedReceipt);
+      if (barred) return fail(403, 'This terminal refuses Hostile pilots.', { code: 'terminal_barred_hostile' });
 
       const currentHullTier = ship.components.find((c) => c.type === 'HULL')?.tier ?? MIN_TIER;
       const currentComponentTier = ship.components.find((c) => c.type === componentType)?.tier ?? (ESSENTIAL_COMPONENTS.includes(componentType) ? MIN_TIER : 0);
@@ -282,6 +259,13 @@ export default async function shipRoutes(fastify, opts) {
       if (fitted && qualityRank(qualityGrade) < qualityRank(fromQuality) && !(starter && targetTier > fromTier)) {
         return fail(400, `${componentType} is ${fromQuality} grade and cannot be replaced by a lower grade (${qualityGrade}).`, {
           code: 'quality_downgrade_refused',
+          currentQualityGrade: fromQuality
+        });
+      }
+      // No dock sells an exotic part: only a part a blueprint made exotic is raised as one.
+      if (qualityGrade === EXOTIC_QUALITY && fromQuality !== EXOTIC_QUALITY) {
+        return fail(400, `${componentType} is not exotic: only an exotic blueprint makes a part exotic.`, {
+          code: 'exotic_blueprint_required',
           currentQualityGrade: fromQuality
         });
       }

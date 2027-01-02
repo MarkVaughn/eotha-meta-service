@@ -113,6 +113,8 @@ model Player {
   casinoLoan   CasinoLoan?
   casinoLoanHails CasinoLoanHail[]
   longTableHand   LongTableHand?
+  shellworldRuns ShellworldRun[]
+  shellworldPilot ShellworldPilot?
 }
 
 // The pilot's one Captain (src/config/captain.js), created at Level 1 the first time the pilot logs in
@@ -332,7 +334,7 @@ model ShipComponentRecord {
   spaceship   Spaceship @relation(fields: [spaceshipId], references: [id], onDelete: Cascade)
   type        String    // one of COMPONENT_TYPES (src/config/components.js)
   tier        Int       @default(1)
-  quality     String    @default("BASIC") // QualityGrade: CHEAP, BASIC, ARTISAN
+  quality     String    @default("BASIC") // QualityGrade: CHEAP, BASIC, ARTISAN, EXOTIC
   healthPct   Int       @default(100)
   updatedAt   DateTime  @updatedAt
 
@@ -1294,6 +1296,8 @@ model MegastructureTrailRecord {
   bearingDeg            Float?
   evidenceChancePct     Int                @default(0)
   evidenceGuaranteedTry Int                @default(0)
+  // The clue's journal line (eotha-contracts 1.88.0); empty for a claim that carried none.
+  text                  String             @default("")
   // What applying this claim paid.
   creditsAwarded        Int                @default(0)
   captainXpAwarded      Int                @default(0)
@@ -1372,4 +1376,35 @@ model LongTableHand {
   dealtDay Int
   seed     String
   state    Json
+}
+
+// A pilot's run of one week on one shellworld (eotha-contracts 1.88.0). The row is made with the first permit signed
+// for it, which fixes `runId` (hex of its 16 bytes). The run is used once it has a start (the engine's ship state
+// report) or a settled result, and is settled once.
+model ShellworldRun {
+  playerId          String    @db.Uuid
+  player            Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  week              Int
+  regionH3          String    @db.VarChar(15)
+  runId             String    @unique
+  startedAt         DateTime?
+  settledAt         DateTime?
+  // The settled result, and the ShellworldSettlement it was answered with, which a repeat is answered with too.
+  claimNonceHex     String?   @unique
+  shellsCleared     Int?
+  end               Int?      // eotha.rtse.v1.ShellworldRunEnd
+  firstCore         Boolean   @default(false)
+  blueprintsAwarded Int       @default(0)
+  blueprintsHeld    Int       @default(0)
+  createdAt         DateTime  @default(now())
+
+  @@id([playerId, week, regionH3])
+}
+
+// A pilot's unused exotic blueprints, and when the first shellworld core they cleared was settled.
+model ShellworldPilot {
+  playerId      String    @id @db.Uuid
+  player        Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  blueprints    Int       @default(0)
+  coreClearedAt DateTime?
 }

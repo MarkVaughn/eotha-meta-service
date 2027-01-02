@@ -25,13 +25,34 @@ const manifest = object({
   expires_at_ms: integer,
   nonce: string,
   last_claim_nonce: { type: 'string', description: 'Base64; empty before the first expedition result.' },
-  signature: string
+  signature: string,
+  shellworld_run: object({
+    region_h3: string,
+    week: integer,
+    run_id: { type: 'string', description: '16 bytes, base64.' },
+    core_cleared_before: boolean
+  }, {
+    required: ['region_h3', 'week', 'run_id', 'core_cleared_before'],
+    description: 'The run permit, on a manifest asked for a shellworld only.'
+  })
 }, {
   required: [
     'issuer_key_id', 'pilot_id', 'ship_id', 'crew', 'captain_level', 'issued_at_ms', 'expires_at_ms', 'nonce', 'last_claim_nonce',
     'signature'
   ],
   description: 'The signed manifest the client presents to the engine.'
+});
+
+/** eotha-contracts `ShellworldSettlement`, as src/lib/shellworld.js settlementView sends it. */
+const shellworldSettlement = object({
+  region_h3: string,
+  shells_cleared: integer,
+  first_core: { type: 'boolean', description: 'This result is the pilot\'s first cleared core.' },
+  blueprints_awarded: { type: 'integer', description: 'Exotic blueprints this result gave: 0 or 1.' },
+  blueprints_held: { type: 'integer', description: 'Exotic blueprints held after this settlement.' }
+}, {
+  required: ['region_h3', 'shells_cleared', 'first_core', 'blueprints_awarded', 'blueprints_held'],
+  description: 'Present on the claim of a shellworld run. A repeat answers with the first.'
 });
 
 /** The first settlement of a claim, as its record keeps it. */
@@ -68,8 +89,9 @@ export const schemas = [];
 
 export const crewManifestResponses = {
   200: object({ manifest }, { required: ['manifest'] }),
-  ...standardErrors(),
-  409: refused('The last expedition ended too recently.', ['crew_manifest_too_soon'], { not_before_ms: integer, retry_after_ms: integer }),
+  ...standardErrors({ validated: true }),
+  409: refused('The last expedition ended too recently, or this week\'s shellworld run is used.', ['crew_manifest_too_soon', 'shellworld_run_used'],
+    { not_before_ms: integer, retry_after_ms: integer }),
   503: refused('The service cannot sign crew manifests.', ['crew_manifest_key_not_configured'])
 };
 
@@ -90,6 +112,7 @@ export const settleResponses = {
     lots,
     recorded: boolean,
     replayed: boolean,
+    shellworld: shellworldSettlement,
     token: tokenProperty
   }, {
     required: [
@@ -108,7 +131,7 @@ export const settleResponses = {
       'away_team_crew_detained',
       'cargo_hold_full', 'credit_overflow'
     ],
-    { ...settlementFields, problem: string, recorded: boolean, recorded_at: string, replayed: boolean, crew_ids: array(string) }
+    { ...settlementFields, shellworld: shellworldSettlement, problem: string, recorded: boolean, recorded_at: string, replayed: boolean, crew_ids: array(string) }
   ),
   503: claimKeyUnavailable
 };

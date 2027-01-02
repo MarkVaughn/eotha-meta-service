@@ -1,10 +1,12 @@
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { ARRIVAL_REWARD_CREDITS } from '../../config/megastructure.js';
+import { H3_PATTERN } from '../../config/patterns.js';
 import { trailClaimFrom, verifyTrailClaim } from '../../lib/megastructure-claim.js';
 import { CLAIM_RESULT, applyTrailClaim, journalOf } from '../../lib/megastructure-trail.js';
+import { shellworldTerms } from '../../lib/shellworld.js';
 import { lockPilot, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { addSharedSchemas } from '../../schemas/index.js';
-import { journalResponses, trailClaimResponses } from '../../schemas/megastructures.js';
+import { journalResponses, shellworldTermsResponses, trailClaimResponses } from '../../schemas/megastructures.js';
 import { SECURITY } from '../../schemas/shared.js';
 
 const journalSchema = {
@@ -56,7 +58,21 @@ const claimSchema = {
   }
 };
 
-// Neither route is a docked service: a trail is followed from space.
+const shellworldSchema = {
+  tags: ['megastructures'],
+  summary: 'A shellworld\'s terms',
+  description: 'Whether this week\'s run on the shellworld in `regionH3` is used, when the shells turn, whether the pilot has cleared a core before and the exotic blueprints held. Changes nothing.',
+  security: SECURITY,
+  querystring: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['regionH3'],
+    properties: { regionH3: { type: 'string', pattern: H3_PATTERN } }
+  },
+  response: shellworldTermsResponses
+};
+
+// None of these is a docked service: a trail is followed from space, and a shellworld has no dock.
 const NOT_DOCKED = { docked: 'none' };
 
 export default async function megastructureRoutes(fastify) {
@@ -68,6 +84,9 @@ export default async function megastructureRoutes(fastify) {
     trails: await journalOf(prisma, request.user.sub),
     arrival_reward_credits: ARRIVAL_REWARD_CREDITS
   }));
+
+  fastify.get('/shellworld', { schema: shellworldSchema, config: NOT_DOCKED }, async (request) =>
+    shellworldTerms(prisma, request.user.sub, request.query.regionH3, Date.now()));
 
   fastify.post('/megastructures/claim', { schema: claimSchema, config: NOT_DOCKED, preHandler: fastify.requireClaimKey }, async (request) => {
     const claim = trailClaimFrom(request.body.claim);

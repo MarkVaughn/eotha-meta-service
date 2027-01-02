@@ -1,6 +1,6 @@
 // Outfitting (redesign Epic 1): quality grades, the 50% health rule for advanced mechanics, and the
-// pricing engine. Pure data and functions; the route is src/routes/ship/index.js. Station capability
-// verification (what a dock stocks) is a later ticket and deliberately absent here.
+// pricing engine. Pure data and functions; the route is src/routes/ship/index.js, and for exotic blueprints
+// src/routes/game/exotic.js. What a dock stocks is src/lib/outfitting-station.js.
 import { createHash } from 'node:crypto';
 import { LIFE_SUPPORT_BERTHS_BY_TIER } from './crew.js';
 
@@ -8,16 +8,30 @@ import { LIFE_SUPPORT_BERTHS_BY_TIER } from './crew.js';
 
 // The contracts' QualityGrade, in ascending order of quality. A component without a (valid) stored grade
 // is BASIC, which is also what every row that predates the column was grandfathered as.
-export const QUALITY_GRADES = Object.freeze(['CHEAP', 'BASIC', 'ARTISAN']);
+export const QUALITY_GRADES = Object.freeze(['CHEAP', 'BASIC', 'ARTISAN', 'EXOTIC']);
 export const DEFAULT_QUALITY = 'BASIC';
 
 export const isQualityGrade = (quality) => QUALITY_GRADES.includes(quality);
 export const normalizeQuality = (quality) => (isQualityGrade(quality) ? quality : DEFAULT_QUALITY);
 export const qualityRank = (quality) => QUALITY_GRADES.indexOf(normalizeQuality(quality));
 
-// What a grade multiplies: the price of the part and the attributes it delivers.
-export const QUALITY_PRICE_MULT = Object.freeze({ CHEAP: 0.6, BASIC: 1.0, ARTISAN: 2.5 });
-export const QUALITY_EFFECTIVENESS = Object.freeze({ CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18 });
+// EXOTIC (eotha-contracts 1.88.0) is never sold or stocked: a part becomes exotic only by an exotic blueprint
+// (src/lib/exotic.js), and stays exotic when its tier is raised.
+export const EXOTIC_QUALITY = 'EXOTIC';
+// What an exotic part adds to what its grade scales, in percent, and the share of a fight's wear it takes.
+export const EXOTIC_BONUS_PCT = 35;
+export const EXOTIC_WEAR_PCT = 50;
+// The labour of using a blueprint, and of raising an exotic part's tier on top of the Basic price, as a percentage of
+// the part's Basic list value.
+export const EXOTIC_LABOUR_PCT = 15;
+
+// What a grade multiplies: the price of the part and the attributes it delivers. An exotic part is never bought, so its
+// price multiplier is what a tier step of one costs: the Basic price and the labour on it.
+export const QUALITY_PRICE_MULT = Object.freeze({ CHEAP: 0.6, BASIC: 1.0, ARTISAN: 2.5, EXOTIC: (100 + EXOTIC_LABOUR_PCT) / 100 });
+export const QUALITY_EFFECTIVENESS = Object.freeze({ CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18, EXOTIC: (100 + EXOTIC_BONUS_PCT) / 100 });
+
+/** The labour on a part of Basic list value `listValue`, before standing changes it. */
+export const exoticLabour = (listValue) => Math.round((listValue * EXOTIC_LABOUR_PCT) / 100);
 
 // The attributes a component's quality scales, `higher is better` ones multiplied by the grade's
 // effectiveness. Structural values (tiers, masses, hull_tier, sensor_tier) never change with quality; berths, lander
@@ -43,28 +57,35 @@ export const QUALITY_ATTRIBUTE_CEILINGS = Object.freeze({ max_speed_mps: 343, st
 // in QUALITY_GRADES, in each of the two multipliers above and in each table here.
 
 // Life support berths by tier (index 0 is tier 1): Cheap is 0.85x Basic rounded down, Artisan 1.18x Basic rounded to
-// the nearest, so the grades are at least one berth apart at every tier.
+// the nearest, so those grades are at least one berth apart at every tier. Exotic is 1.35x Basic rounded down (67 at
+// tier 5), except at tier 1, where it has 5 berths to stay above Artisan's 4.
 export const QUALITY_BERTHS_BY_TIER = Object.freeze({
   CHEAP: Object.freeze([2, 5, 10, 18, 42]),
   BASIC: LIFE_SUPPORT_BERTHS_BY_TIER,
-  ARTISAN: Object.freeze([4, 7, 14, 26, 59])
+  ARTISAN: Object.freeze([4, 7, 14, 26, 59]),
+  EXOTIC: Object.freeze([5, 8, 16, 29, 67])
 });
 // Away-team seats by lander tier. CHEAP is for the Cheap landers bought while they were sold.
 export const QUALITY_LANDER_SEATS_BY_TIER = Object.freeze({
   CHEAP: Object.freeze([2, 4, 6]),
   BASIC: Object.freeze([2, 4, 6]),
-  ARTISAN: Object.freeze([3, 5, 7])
+  ARTISAN: Object.freeze([3, 5, 7]),
+  EXOTIC: Object.freeze([4, 6, 8])
 });
 // What the harvester's grade multiplies the ship's extraction_rate_mult by, on top of the captain and crew.
-export const QUALITY_MINING_SPEED_MULT = Object.freeze({ CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18 });
+export const QUALITY_MINING_SPEED_MULT = Object.freeze({
+  CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18, EXOTIC: QUALITY_EFFECTIVENESS.EXOTIC
+});
 // How long a used hyper jump takes to come back, by engine tier (ShipAttributes `hyper_jump_return_ms`, eotha-contracts
-// 1.87.0): 10 hours with an Artisan tier 5 engine. 0 sets nothing, and the engine's 12 hours stand.
+// 1.87.0): 10 hours with an Artisan tier 5 engine, 8 with an exotic one. 0 sets nothing, and the engine's 12 hours stand.
 export const ARTISAN_HYPER_JUMP_RETURN_MS = 36_000_000;
+export const EXOTIC_HYPER_JUMP_RETURN_MS = 28_800_000;
 const NO_RETURN = Object.freeze([0, 0, 0, 0, 0]);
 export const QUALITY_HYPER_JUMP_RETURN_MS_BY_TIER = Object.freeze({
   CHEAP: NO_RETURN,
   BASIC: NO_RETURN,
-  ARTISAN: Object.freeze([0, 0, 0, 0, ARTISAN_HYPER_JUMP_RETURN_MS])
+  ARTISAN: Object.freeze([0, 0, 0, 0, ARTISAN_HYPER_JUMP_RETURN_MS]),
+  EXOTIC: Object.freeze([0, 0, 0, 0, EXOTIC_HYPER_JUMP_RETURN_MS])
 });
 // The grades no dock sells any more, by component type. A fitted part of one keeps its values.
 export const UNSOLD_QUALITY_GRADES = Object.freeze({ LANDER: Object.freeze(['CHEAP']) });
@@ -206,6 +227,9 @@ export function outfitPrice({ qualityBase, basePrice = qualityBase, wealthMult =
   return Math.max(Math.round(floor), priced);
 }
 
+/** What the labour on a part of Basic list value `listValue` is charged: exoticLabour after the modifiers. */
+export const exoticLabourPrice = (listValue, modifiers) => outfitPrice({ ...modifiers, qualityBase: exoticLabour(listValue) });
+
 /**
  * Prices taking a component from `from` ({ tier, quality }) to `to`, where `tierCost(fromTier, toTier)` is
  * the Basic list price of the tiers between. The new part is worth `M_quality(to) x list(0..to.tier)` and the
@@ -214,10 +238,21 @@ export function outfitPrice({ qualityBase, basePrice = qualityBase, wealthMult =
  * undercuts buying the grade outright. A better grade over a fitted part adds the labor surcharge: 15% of the
  * old part's value (a Basic part regraded to Artisan: 15% of its Basic value). A lower grade is never quoted
  * (the caller refuses it), with one exception: `starter`, an essential component's free tier-1 Basic part,
- * moving to a Cheap part is valued as a Cheap part, so the Cheap tier steps cost 0.6x like any other.
+ * moving to a Cheap part is valued as a Cheap part, so the Cheap tier steps cost 0.6x like any other. A `to` of
+ * EXOTIC is a tier step of a part that is already exotic (the caller refuses any other): the price of the Basic
+ * steps plus the labour they add (exoticLabourPrice at the new tier less that at the old), each after the modifiers.
  * Returns `{ price, listPrice, qualityBase, surcharge }`.
  */
 export function quoteOutfit({ from, to, tierCost, starter = false, ...modifiers }) {
+  if (normalizeQuality(to.quality) === EXOTIC_QUALITY) {
+    const listPrice = tierCost(from.tier, to.tier);
+    // The labour is the difference between what using a blueprint costs at the two tiers, each priced and rounded as
+    // that charge is, so raising and then using a blueprint on a Basic part comes to the same credits as using it first.
+    const labourAt = (tier) => exoticLabourPrice(tierCost(0, tier), modifiers);
+    const qualityBase = listPrice + exoticLabour(tierCost(0, to.tier)) - exoticLabour(tierCost(0, from.tier));
+    const price = outfitPrice({ qualityBase: listPrice, ...modifiers }) + labourAt(to.tier) - labourAt(from.tier);
+    return { price, listPrice, qualityBase, surcharge: 0 };
+  }
   const fromMult = QUALITY_PRICE_MULT[normalizeQuality(from.quality)];
   const toMult = QUALITY_PRICE_MULT[normalizeQuality(to.quality)];
   const fromValue = (starter ? Math.min(fromMult, toMult) : fromMult) * tierCost(0, from.tier);

@@ -23,12 +23,13 @@ import * as customs from './customs.js';
 import * as megastructures from './megastructures.js';
 import * as casino from './casino.js';
 import * as longTable from './long-table.js';
+import * as exotic from './exotic.js';
 
 // Every schema with an $id, referenced from route schemas as { $ref: '<id>#' }. Each group module lists its own in
 // `schemas`; none may repeat an id.
 export const sharedSchemas = [
   shared, common, auth, ship, crew, captain, captainRetirement, onboarding, dock, undock, session, trade, missions, charts, cargo, refine,
-  npc, factions, expeditions, combat, intel, customs, megastructures, casino, longTable
+  npc, factions, expeditions, combat, intel, customs, megastructures, casino, longTable, exotic
 ].flatMap((module) => module.schemas);
 
 /**

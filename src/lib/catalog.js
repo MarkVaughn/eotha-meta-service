@@ -33,7 +33,8 @@ import {
   QUALITY_ATTRIBUTE_CEILINGS, QUALITY_BASE_ATTRIBUTE_MULTS, QUALITY_EFFECTIVENESS, QUALITY_GRADES, QUALITY_INVERSE_ATTRIBUTES,
   QUALITY_PRICE_MULT, QUALITY_SCALED_ATTRIBUTES, QUALITY_TIER_ATTRIBUTES, REGRADE_SURCHARGE_RATE, STANDING_BANDS,
   STANDING_DISCOUNT, STANDING_GATED_MIN_STANDING, STANDING_GATED_TIER, TRUSTED_MIN_STANDING, UNFRIENDLY_MAX_STANDING,
-  UNSOLD_QUALITY_GRADES
+  UNSOLD_QUALITY_GRADES,
+  EXOTIC_QUALITY
 } from '../config/outfitting.js';
 import { PORTRAIT_OPTIONS } from '../config/pilot.js';
 import { MOTIVATIONS, PILOT_QUIRKS } from '../config/pilot-quirks.js';
@@ -41,6 +42,9 @@ import { EXPORT_TOLL_BP, HOSTILE_STANDING_MAX, MINING_PERMIT_COSTS, MINING_PERMI
 
 // Bumped when the shape of the catalog changes, not when a value in it does (the hash follows the values).
 export const CATALOG_SCHEMA_VERSION = 5;
+
+// The grades no dock sells, by component type: those of UNSOLD_QUALITY_GRADES, and EXOTIC, which only a blueprint gives.
+const UNSOLD_GRADES = Object.fromEntries(COMPONENT_TYPES.map((type) => [type, [...(UNSOLD_QUALITY_GRADES[type] ?? []), EXOTIC_QUALITY]]));
 
 // Ship and part prices, and what the derived ship statistics are computed from (computeShipAttributes in
 // src/config/components.js): the attribute each tier of each component sets, the attributes no component sets, the
@@ -78,7 +82,7 @@ function shipTables() {
       tierAttributes: QUALITY_TIER_ATTRIBUTES,
       baseAttributeMults: QUALITY_BASE_ATTRIBUTE_MULTS,
       // The grades no dock sells, by component type.
-      unsoldGrades: UNSOLD_QUALITY_GRADES
+      unsoldGrades: UNSOLD_GRADES
     },
     pricing: {
       regradeSurchargeRate: REGRADE_SURCHARGE_RATE,

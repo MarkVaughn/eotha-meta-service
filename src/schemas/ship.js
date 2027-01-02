@@ -29,7 +29,7 @@ export const ShipAttributes = {
   properties: {
     ...Object.fromEntries(SHIP_ATTRIBUTE_NUMBERS.map((name) => [name, { type: 'number' }])),
     ...Object.fromEntries(SHIP_ATTRIBUTE_INTEGERS.map((name) => [name, { type: 'integer' }])),
-    hyper_jump_return_ms: { type: 'integer', description: 'How long a used hyper jump takes to come back. Present only with an Artisan tier 5 engine; absent, the engine\'s 12 hours.' },
+    hyper_jump_return_ms: { type: 'integer', description: 'How long a used hyper jump takes to come back. Present only with an Artisan or exotic tier 5 engine; absent, the engine\'s 12 hours.' },
     mission_time_mult: { type: 'number', description: 'Multiplies mission time limits. Present only with a captain skill that sets it.' },
     speed_bonus_threshold: { type: 'number', description: 'The speed bonus threshold, as a fraction. Present only with a captain skill that sets it.' },
     inspection_shield_m3: { type: 'number', description: 'Covert cargo, in m3, that a routine customs scan does not find. Present only with a captain skill that sets it.' },
@@ -140,11 +140,12 @@ export const upgradeResponses = {
   400: errorBody({
     maxTier: { type: 'integer', description: 'The ceiling a tier_above_component_max or tier_above_hull_cap refusal names.' },
     hullTier: { type: 'integer', description: 'The hull tier a tier_above_hull_cap refusal is measured against.' },
-    currentQualityGrade: { type: 'string', description: 'The grade already fitted (quality_downgrade_refused).' }
+    currentQualityGrade: { type: 'string', description: 'The grade already fitted (quality_downgrade_refused, exotic_blueprint_required).' }
   }, {
-    description: 'The request failed validation, or the refit is not possible: an essential part cannot be removed, the tier is above what the part or the hull allows, the hull budget would be exceeded, a lower grade would replace a better one, the part is already fitted, or liquids are still aboard.',
+    description: 'The request failed validation, or the refit is not possible: an essential part cannot be removed, the tier is above what the part or the hull allows, the hull budget would be exceeded, a lower grade would replace a better one, an exotic part is asked for without a blueprint, the part is already fitted, or liquids are still aboard.',
     codes: [
-      'FST_ERR_VALIDATION', 'tier_above_component_max', 'tier_above_hull_cap', 'refusal_cargo_liquids_aboard', 'quality_downgrade_refused'
+      'FST_ERR_VALIDATION', 'tier_above_component_max', 'tier_above_hull_cap', 'refusal_cargo_liquids_aboard', 'quality_downgrade_refused',
+      'exotic_blueprint_required'
     ]
   }),
   402: errorBody({ ...insufficientCreditsProps, ...berthUnpaidProps }, {

@@ -2,6 +2,8 @@
 // engine never reads a crew class, rank, quirk or trait: it executes the orders and bonuses computed here (see
 // src/lib/combat-orders.js for the claim itself). Pure data.
 
+import { EXOTIC_WEAR_PCT } from './outfitting.js';
+
 // The eotha.rtse.v1.CombatOrderId numbers the claim signs. They never change.
 export const COMBAT_ORDER_ID = Object.freeze({
   PRECISION_VOLLEY: 1,
@@ -131,7 +133,7 @@ export const NERVOUS_TELL_STANCE_LEAK_BP = 1000;
 export const SMUGGLER_FIRST_STRIKE_BP = Object.freeze([800, 1400, 2000]);
 
 // How much each component's wear is scaled by its quality grade, in thousandths, for the components a fight wears.
-export const QUALITY_WEAR_MULT_MILLI = Object.freeze({ CHEAP: 1250, BASIC: 1000, ARTISAN: 700 });
+export const QUALITY_WEAR_MULT_MILLI = Object.freeze({ CHEAP: 1250, BASIC: 1000, ARTISAN: 700, EXOTIC: EXOTIC_WEAR_PCT * 10 });
 export const COMBAT_WEAR_COMPONENTS = Object.freeze([
   'HULL', 'SHIELDS', 'WEAPONS', 'ENGINES', 'ENERGY', 'RADAR', 'SENSORS', 'STEALTH', 'COMMS', 'CARGO'
 ]);

@@ -8,7 +8,7 @@ const { version } = JSON.parse(readFileSync(new URL('../../package.json', import
 /** The route groups, one per tag. The routes no client calls (/health, /ready and the JWKS) are listed without a tag. */
 export const OPENAPI_TAGS = Object.freeze([
   { name: 'auth', description: 'Sign in, session refresh, logout and player reset.' },
-  { name: 'ship', description: 'The pilot\'s ship: loadout, upgrades and repairs.' },
+  { name: 'ship', description: 'The pilot\'s ship: loadout, upgrades, repairs and exotic blueprints.' },
   { name: 'crew', description: 'Crew aboard, the hiring board, standby and the infirmary.' },
   { name: 'captain', description: 'The captain: progression, traits and rest.' },
   { name: 'captain-retirement', description: 'Retirement, succession and Legacy Doctrines.' },
@@ -28,7 +28,7 @@ export const OPENAPI_TAGS = Object.freeze([
   { name: 'combat', description: 'Combat outcome settlement.' },
   { name: 'intel', description: 'The station intel terminal and guild shipyard leads.' },
   { name: 'customs', description: 'Customs fines.' },
-  { name: 'megastructures', description: 'Megastructure trails: the journal and the engine\'s trail claims.' },
+  { name: 'megastructures', description: 'Megastructure trails (the journal and the engine\'s trail claims) and the shellworld\'s terms.' },
   { name: 'casino', description: 'The casino ringworld\'s terms, race, grand leave, loan and card table.' }
 ]);
 
