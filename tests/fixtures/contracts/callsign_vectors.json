@@ -25,10 +25,10 @@
     { "input": "a-MP-4K9R", "call_sign": "α-MP-4K9R" },
     { "input": "A-mp-4k9r", "call_sign": "α-MP-4K9R" },
     { "input": "alpha-MP-4K9R", "call_sign": "α-MP-4K9R" },
-    { "input": "AEG-MP-4K9R", "call_sign": "α-MP-4K9R" },
-    { "input": "VAN-SN-4W7N", "call_sign": "β-SN-4W7N" },
+    { "input": "NAV-MP-4K9R", "call_sign": "α-MP-4K9R" },
+    { "input": "RED-SN-4W7N", "call_sign": "β-SN-4W7N" },
     { "input": "g-hp-4b9r", "call_sign": "γ-HP-4B9R" },
-    { "input": "VEI-HP-4B9R", "call_sign": "γ-HP-4B9R" },
+    { "input": "VEL-HP-4B9R", "call_sign": "γ-HP-4B9R" },
     { "input": "d-HN-9N4D", "call_sign": "δ-HN-9N4D" },
     { "input": "Delta-HN-9N4D", "call_sign": "δ-HN-9N4D" },
     { "input": "ind-HN-9N4D", "call_sign": "δ-HN-9N4D" },
@@ -47,6 +47,9 @@
     "α-MPP-4K9R",
     "α-MP-ABCD",
     "α-MP-4I9R",
+    "AEG-MP-4K9R",
+    "VAN-SN-4W7N",
+    "VEI-HP-4B9R",
     "α-MP-ſK9R",
     "αMP4K9R"
   ]
