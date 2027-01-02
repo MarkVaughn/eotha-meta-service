@@ -9,7 +9,7 @@ import {
 import { CLASS_ORDERS, COMBAT_ORDER_ID } from '../src/config/combat.js';
 import { CREW_CLASSES, CREW_CLASS_IDS, QUIRKS, QUIRK_IDS, QUIRK_WEIGHT_TOTAL } from '../src/config/crew.js';
 import { PILOT_QUIRKS } from '../src/config/pilot-quirks.js';
-import { QUALITY_EFFECTIVENESS, QUALITY_PRICE_MULT, STANDING_BANDS, STANDING_DISCOUNT, standingBand } from '../src/config/outfitting.js';
+import { QUALITY_BASE_ATTRIBUTE_MULTS, QUALITY_EFFECTIVENESS, QUALITY_PRICE_MULT, QUALITY_TIER_ATTRIBUTES, STANDING_BANDS, STANDING_DISCOUNT, standingBand } from '../src/config/outfitting.js';
 import { PORTRAIT_OPTIONS } from '../src/config/pilot.js';
 import { MINING_PERMIT_COSTS, STANDING_TIERS, miningPermitCost, standingTier } from '../src/config/regulation.js';
 import { computeCombatClaim } from '../src/lib/combat-orders.js';
@@ -72,6 +72,9 @@ describe('GET /game/catalog', () => {
     assert.deepEqual(ship.baseAttributes, BASE_ATTRIBUTES);
     assert.deepEqual(ship.quality.priceMult, QUALITY_PRICE_MULT);
     assert.deepEqual(ship.quality.effectiveness, QUALITY_EFFECTIVENESS);
+    assert.deepEqual(ship.quality.tierAttributes, QUALITY_TIER_ATTRIBUTES);
+    assert.deepEqual(ship.quality.baseAttributeMults, QUALITY_BASE_ATTRIBUTE_MULTS);
+    assert.deepEqual(ship.quality.unsoldGrades, { LANDER: ['CHEAP'] });
     assert.deepEqual(Object.keys(ship.tierTable).sort(), [...COMPONENT_TYPES].filter((type) => TIER_TABLE[type]).sort());
   });
 

@@ -182,7 +182,7 @@ describe('computeShipAttributes', () => {
     }
   });
 
-  test('the lander has three tiers: a stored tier above 3 is no lander, and capacity is not scaled by quality or health', () => {
+  test('the lander has three tiers: a stored tier above 3 is no lander, and Artisan seats one more, whatever the health', () => {
     assert.equal(maxTierOf('LANDER'), 3);
     assert.equal(maxTierOf('RADAR'), 5);
     assert.equal(computeShipAttributes([{ type: 'LANDER', tier: 3 }]).lander_capacity, 6);
@@ -192,11 +192,14 @@ describe('computeShipAttributes', () => {
       assert.equal(a.lander_tier, 0, `${tier}`);
     }
     const base = computeShipAttributes([{ type: 'LANDER', tier: 2 }]);
-    for (const quality of ['CHEAP', 'ARTISAN']) {
-      const a = computeShipAttributes([{ type: 'LANDER', tier: 2, quality, healthPct: 40 }]);
-      assert.equal(a.lander_capacity, base.lander_capacity, quality);
-      assert.equal(a.lander_tier, base.lander_tier, quality);
+    for (const [quality, seats] of [['CHEAP', [2, 4, 6]], ['BASIC', [2, 4, 6]], ['ARTISAN', [3, 5, 7]]]) {
+      seats.forEach((expected, i) => {
+        const a = computeShipAttributes([{ type: 'LANDER', tier: i + 1, quality, healthPct: 40 }]);
+        assert.equal(a.lander_capacity, expected, `${quality} ${i + 1}`);
+        assert.equal(a.lander_tier, i + 1, quality);
+      });
     }
+    assert.equal(base.lander_capacity, 4);
   });
 
   test('mixes tiers and is deterministic', () => {
@@ -483,14 +486,14 @@ describe('ship components over HTTP', () => {
     assert.equal(app.jwt.verify(up.token).ship_attributes.passengers_aboard, 2);
   });
 
-  test('a count above the passenger capacity is clamped in the loadout and persisted by a component change', async () => {
+  test('a count above the passenger capacity is clamped in the attributes and kept through a component change', async () => {
     const pilot = await newPilot('PaxClamp');
     await setCredits(pilot, 100_000);
     await loadout(pilot);
-    // Capacity is 3 at life support Tier 1; 40 is the state left behind if capacity ever drops.
+    // Capacity is 3 at life support Tier 1; 40 is a ship whose capacity has dropped under its passengers.
     await app.prisma.spaceship.updateMany({ where: { playerId: pilot.id }, data: { passengersAboard: 40 } });
     assert.equal((await loadout(pilot)).ship_attributes.passengers_aboard, 3);
-    // The loadout only clamps what it reports; the stored count is untouched until a component changes.
+    // Only what is reported is clamped; the stored count is untouched.
     assert.equal((await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id } })).passengersAboard, 40);
 
     assert.equal((await upgrade(pilot, 'HULL', 2)).statusCode, 200); // Tier 1 hull budget is full
@@ -498,7 +501,7 @@ describe('ship components over HTTP', () => {
     assert.equal(up.ship_attributes.passengers_aboard, 3);
     assert.equal(app.jwt.verify(up.token).ship_attributes.passengers_aboard, 3);
     const stored = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id } });
-    assert.equal(stored.passengersAboard, 3);
+    assert.equal(stored.passengersAboard, 40);
   });
 
   test('POST /ship/dev/passengers sets the count within capacity and reissues the token', async () => {

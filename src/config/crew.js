@@ -15,7 +15,8 @@ export const CREW_CAPABILITY = Object.freeze({
   BELT_CLEARANCE: 0x80
 });
 
-// Confirmed passenger_capacity of LIFE_SUPPORT Tiers 1-5; active crew share these berths with passengers.
+// Confirmed passenger_capacity of a Basic LIFE_SUPPORT, Tiers 1-5 (other grades: QUALITY_BERTHS_BY_TIER in
+// outfitting.js); active crew share these berths with passengers.
 export const LIFE_SUPPORT_BERTHS_BY_TIER = Object.freeze([3, 6, 12, 22, 50]);
 // Most active crew a ship carries, by hull tier (H6_FLEET_CAPTAIN adds a slot).
 export const MAX_CREW_BY_HULL_TIER = Object.freeze([1, 2, 3, 5, 7]);

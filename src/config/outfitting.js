@@ -2,6 +2,7 @@
 // pricing engine. Pure data and functions; the route is src/routes/ship/index.js. Station capability
 // verification (what a dock stocks) is a later ticket and deliberately absent here.
 import { createHash } from 'node:crypto';
+import { LIFE_SUPPORT_BERTHS_BY_TIER } from './crew.js';
 
 // --- Quality grades -------------------------------------------------------------------------------------
 
@@ -19,7 +20,8 @@ export const QUALITY_PRICE_MULT = Object.freeze({ CHEAP: 0.6, BASIC: 1.0, ARTISA
 export const QUALITY_EFFECTIVENESS = Object.freeze({ CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18 });
 
 // The attributes a component's quality scales, `higher is better` ones multiplied by the grade's
-// effectiveness. Structural values (tiers, masses, berths, hull_tier, sensor_tier) never change with quality.
+// effectiveness. Structural values (tiers, masses, hull_tier, sensor_tier) never change with quality; berths, lander
+// seats and mining speed have their own tables below.
 export const QUALITY_SCALED_ATTRIBUTES = Object.freeze({
   HULL: ['max_hull_hp'],
   SHIELDS: ['max_shield_hp', 'shield_regen_rate'],
@@ -36,6 +38,37 @@ export const QUALITY_SCALED_ATTRIBUTES = Object.freeze({
 export const QUALITY_INVERSE_ATTRIBUTES = Object.freeze({ SENSORS: ['sensor_cooldown_mult'] });
 // Ceilings no grade can lift an attribute past: Mach 1 for the drive, and stealth below total invisibility.
 export const QUALITY_ATTRIBUTE_CEILINGS = Object.freeze({ max_speed_mps: 343, stealth_rating: 0.95 });
+
+// What a grade changes besides the attributes above: one table per effect, keyed by grade. A new grade is one entry
+// in QUALITY_GRADES, in each of the two multipliers above and in each table here.
+
+// Life support berths by tier (index 0 is tier 1): Cheap is 0.85x Basic rounded down, Artisan 1.18x Basic rounded to
+// the nearest, so the grades are at least one berth apart at every tier.
+export const QUALITY_BERTHS_BY_TIER = Object.freeze({
+  CHEAP: Object.freeze([2, 5, 10, 18, 42]),
+  BASIC: LIFE_SUPPORT_BERTHS_BY_TIER,
+  ARTISAN: Object.freeze([4, 7, 14, 26, 59])
+});
+// Away-team seats by lander tier. CHEAP is for the Cheap landers bought while they were sold.
+export const QUALITY_LANDER_SEATS_BY_TIER = Object.freeze({
+  CHEAP: Object.freeze([2, 4, 6]),
+  BASIC: Object.freeze([2, 4, 6]),
+  ARTISAN: Object.freeze([3, 5, 7])
+});
+// What the harvester's grade multiplies the ship's extraction_rate_mult by, on top of the captain and crew.
+export const QUALITY_MINING_SPEED_MULT = Object.freeze({ CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18 });
+// The grades no dock sells any more, by component type. A fitted part of one keeps its values.
+export const UNSOLD_QUALITY_GRADES = Object.freeze({ LANDER: Object.freeze(['CHEAP']) });
+
+// The tables above by the attribute each sets: a value per tier that replaces TIER_TABLE's (which is the Basic one),
+export const QUALITY_TIER_ATTRIBUTES = Object.freeze({
+  LIFE_SUPPORT: Object.freeze({ passenger_capacity: QUALITY_BERTHS_BY_TIER }),
+  LANDER: Object.freeze({ lander_capacity: QUALITY_LANDER_SEATS_BY_TIER })
+});
+// and a multiplier on one no tier sets (BASE_ATTRIBUTES).
+export const QUALITY_BASE_ATTRIBUTE_MULTS = Object.freeze({
+  HARVESTER: Object.freeze({ extraction_rate_mult: QUALITY_MINING_SPEED_MULT })
+});
 
 // --- The 50% health rule --------------------------------------------------------------------------------
 

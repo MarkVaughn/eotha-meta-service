@@ -136,6 +136,15 @@ async function acceptOk(pilot, offer) {
   return json(res).active;
 }
 
+test('a ship over its berths keeps its passengers when it accepts a mission that boards none', async () => {
+  const pilot = await newPilot('OverBerths');
+  await call(pilot, 'GET', '/ship/loadout'); // creates the ship, 3 berths
+  await app.prisma.spaceship.updateMany({ where: { playerId: pilot.id }, data: { passengersAboard: 5 } });
+  await acceptOk(pilot, gatherOffer(pilot));
+  const ship = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id, active: true } });
+  assert.equal(ship.passengersAboard, 5);
+});
+
 const u32 = (n) => {
   const b = Buffer.alloc(4);
   b.writeUInt32LE(n);

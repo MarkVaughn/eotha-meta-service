@@ -26028,6 +26028,42 @@
                               "additionalProperties": {
                                 "type": "number"
                               }
+                            },
+                            "tierAttributes": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "baseAttributeMults": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            },
+                            "unsoldGrades": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
                             }
                           },
                           "required": [
@@ -26037,7 +26073,10 @@
                             "effectiveness",
                             "scaledAttributes",
                             "inverseAttributes",
-                            "attributeCeilings"
+                            "attributeCeilings",
+                            "tierAttributes",
+                            "baseAttributeMults",
+                            "unsoldGrades"
                           ],
                           "additionalProperties": false
                         },

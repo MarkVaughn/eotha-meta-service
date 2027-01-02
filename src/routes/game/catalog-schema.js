@@ -49,7 +49,10 @@ const shipTables = object({
     effectiveness: mapOf(num),
     scaledAttributes: mapOf(strings),
     inverseAttributes: mapOf(strings),
-    attributeCeilings: mapOf(num)
+    attributeCeilings: mapOf(num),
+    tierAttributes: mapOf(mapOf(mapOf(nums))),
+    baseAttributeMults: mapOf(mapOf(mapOf(num))),
+    unsoldGrades: mapOf(strings)
   }),
   pricing: object({
     regradeSurchargeRate: num,
