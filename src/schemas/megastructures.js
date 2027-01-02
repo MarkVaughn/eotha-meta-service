@@ -1,5 +1,6 @@
 import { MEGASTRUCTURE_KINDS } from '../config/megastructure.js';
 import { megastructureKindToJSON } from '../lib/contracts/penalty/eotha/common/v1/sector.js';
+import { tokenProperty } from './common.js';
 import { array, claimKeyUnavailable, enumOf, integer, number, object, standardErrors } from './shared.js';
 
 // Answer schemas of the megastructure routes (src/routes/game/megastructures.js; see src/schemas/shared.js for the rules).
@@ -52,7 +53,8 @@ export const trailClaimResponses = {
       }),
       trail: { ...trailRef, description: 'The trail after the claim; absent when rejected and for a structure found without a trail.' },
       credits_awarded: { ...integer, description: 'What this claim\'s event paid, whether this request or the engine\'s report applied it; 0 otherwise.' },
-      captain_xp_awarded: integer
+      captain_xp_awarded: integer,
+      token: { ...tokenProperty, description: 'Only when an amount awarded is above 0: the session token re-signed with the balance and captain as they now are; use it from now on.' }
     }, { required: ['result', 'credits_awarded', 'captain_xp_awarded'] }),
     description: 'What became of the claim.'
   },

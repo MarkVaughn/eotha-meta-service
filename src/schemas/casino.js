@@ -1,4 +1,4 @@
-import { HAIL_REFUSAL_CODES, gateForbidden, gatePayment, refused } from './common.js';
+import { HAIL_REFUSAL_CODES, gateForbidden, gatePayment, refused, tokenProperty } from './common.js';
 import { boolean, claimKeyUnavailable, enumOf, errorBody, integer, object, standardErrors, string } from './shared.js';
 import { CASINO_RESULT } from '../lib/casino.js';
 
@@ -61,21 +61,23 @@ export const termsResponses = {
   ...standardErrors()
 };
 
-const service = (description) => ({
+const service = (description, extra = {}) => ({
   ...object({
     result: enumOf(Object.values(CASINO_RESULT), { description: 'Only CASINO_SERVICE_RESULT_OK changes the pilot\'s balance.' }),
     terms: { $ref: 'CasinoTerms#', description: 'As they stand after the request.' },
     ticket: { $ref: 'CasinoRaceTicket#', description: 'Only on an OK race purchase.' },
     credits_charged: { ...integer, description: 'Race entry, leave or repayment; otherwise 0.' },
-    credits_received: { ...integer, description: 'A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it.' }
+    credits_received: { ...integer, description: 'A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it.' },
+    token: { ...tokenProperty, description: 'Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on.' },
+    ...extra
   }, { required: ['result', 'terms', 'credits_charged', 'credits_received'] }),
   description
 });
 
 const notCasino = 'The docked receipt is not this pilot\'s, is stale, or is not a casino ringworld\'s.';
 const dockedCodes = ['docked_receipt_invalid', 'docked_receipt_expired'];
-const docked = (description) => ({
-  200: service(description),
+const docked = (description, extra) => ({
+  200: service(description, extra),
   ...standardErrors({ validated: true }),
   402: gatePayment(),
   403: gateForbidden(notCasino, dockedCodes),
@@ -89,7 +91,9 @@ export const raceResponses = {
     { description: 'The engine claim public key (error CLAIM_KEY_NOT_CONFIGURED) or the voucher signing key (code casino_ticket_key_not_configured) is not configured.' }
   )
 };
-export const leaveResponses = docked('Grand leave taken, or why not.');
+export const leaveResponses = docked('Grand leave taken, or why not.', {
+  docking: { $ref: 'CrewDocking#', description: 'Present only on an OK answer whose receipt was a new dock the crew were credited with (applied is true).' }
+});
 export const loanResponses = docked('The loan paid out, or why not.');
 
 export const settleRaceResponses = {

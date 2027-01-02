@@ -2,7 +2,7 @@ import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { ARRIVAL_REWARD_CREDITS } from '../../config/megastructure.js';
 import { trailClaimFrom, verifyTrailClaim } from '../../lib/megastructure-claim.js';
 import { CLAIM_RESULT, applyTrailClaim, journalOf } from '../../lib/megastructure-trail.js';
-import { lockPilot } from '../../lib/ship.js';
+import { lockPilot, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import { journalResponses, trailClaimResponses } from '../../schemas/megastructures.js';
 import { SECURITY } from '../../schemas/shared.js';
@@ -21,7 +21,7 @@ const count = { type: 'integer', minimum: 0, maximum: 4_294_967_295 };
 const claimSchema = {
   tags: ['megastructures'],
   summary: 'Relay a trail claim',
-  description: 'Applies one engine-signed MegastructureTrailClaim at once. The engine delivers the same claim itself in its ship state report, so each is applied once, whichever arrives first and in whichever order the claims of a trail arrive. An arrival that closes a trail pays its reward once.',
+  description: 'Applies one engine-signed MegastructureTrailClaim at once. The engine delivers the same claim itself in its ship state report, so each is applied once, whichever arrives first and in whichever order the claims of a trail arrive. An arrival that closes a trail pays its reward once, and an answer naming a reward carries a reissued token.',
   security: SECURITY,
   response: trailClaimResponses,
   body: {
@@ -76,11 +76,19 @@ export default async function megastructureRoutes(fastify) {
         return applyTrailClaim(tx, request.user, claim);
       }, SETTLEMENT_TRANSACTION)
       : { result: CLAIM_RESULT.REJECTED, creditsAwarded: 0, captainXpAwarded: 0 };
+    let token;
+    if (outcome.creditsAwarded > 0 || outcome.captainXpAwarded > 0) {
+      const ship = await readActiveShip(prisma, request.user);
+      const { ship_attributes: shipAttributes } =
+        toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
+      token = await reissueToken(fastify, request, shipAttributes, ship.factions);
+    }
     return {
       result: outcome.result,
       trail: outcome.trail,
       credits_awarded: outcome.creditsAwarded,
-      captain_xp_awarded: outcome.captainXpAwarded
+      captain_xp_awarded: outcome.captainXpAwarded,
+      ...(token && { token })
     };
   });
 }

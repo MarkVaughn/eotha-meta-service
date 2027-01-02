@@ -27,6 +27,7 @@ const post = async (pilot, url, payload) => {
   return json(res);
 };
 const terms = async (pilot) => json(await call(pilot, 'GET', '/game/casino'));
+const claimsIn = (token) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
 const OK = 'CASINO_SERVICE_RESULT_OK';
 const result = (name) => `CASINO_SERVICE_RESULT_${name}`;
 
@@ -108,7 +109,10 @@ describe('the casino\'s docking fee', () => {
     await app.prisma.playerMission.create({
       data: {
         playerId: pilot.id, missionId, originStationId: stationId,
-        offer: { type: 'MISSION_TYPE_BOUNTY', origin_station_id: stationId, destination_station_id: stationId }
+        offer: {
+          type: 'MISSION_TYPE_BOUNTY', origin_station_id: stationId, destination_station_id: stationId,
+          duration_limit_ms: 3_600_000
+        }
       }
     });
     // Not before the fugitive is captured.
@@ -122,6 +126,30 @@ describe('the casino\'s docking fee', () => {
     const bought = await buyCasinoBerth(pilot, stationId);
     assert.equal(bought.statusCode, 200, bought.body);
     assert.deepEqual([json(bought).fee_credits, json(bought).charged_credits], [0, 0]);
+  });
+
+  test('is not waived for a captured bounty that is past handing in', async () => {
+    const pilot = await newPilot('Casino');
+    const stationId = randomUUID();
+    const missionId = randomUUID();
+    await app.prisma.playerMission.create({
+      data: {
+        playerId: pilot.id, missionId, originStationId: stationId, acceptedAt: new Date(Date.now() - 30 * 86_400_000),
+        offer: {
+          type: 'MISSION_TYPE_BOUNTY', origin_station_id: stationId, destination_station_id: stationId,
+          duration_limit_ms: 3_600_000
+        }
+      }
+    });
+    await app.prisma.combatLedger.create({
+      data: {
+        nonce: randomUUID().replaceAll('-', ''), pilotId: pilot.id, outcome: 1, settledAt: new Date(), summaryJson: {},
+        bountyMissionId: missionId
+      }
+    });
+    const res = await buyCasinoBerth(pilot, stationId);
+    assert.equal(res.statusCode, 402, res.body);
+    assert.equal(json(res).fee_credits, 500);
   });
 
   test('is not sold to a pilot the house has banned', async () => {
@@ -275,6 +303,8 @@ describe('grand leave', () => {
     const taken = await post(pilot, '/game/casino/leave', { dockedReceipt: receipt() });
     assert.equal(taken.result, OK);
     assert.equal(taken.credits_charged, 100);
+    assert.equal(taken.docking.applied, true);
+    assert.equal(claimsIn(taken.token).wallet_credits, 900);
     assert.deepEqual([await moraleOf(low), await moraleOf(high), await moraleOf(held)], [100, 100, 60]);
     assert.equal(taken.terms.leave_used_today, true);
     await app.prisma.crewMember.update({ where: { id: low.id }, data: { morale: 60 } });
@@ -315,14 +345,18 @@ describe('the house\'s loan', () => {
 
   test('refuses a berth once overdue, until it is repaid', async () => {
     const { pilot, stationId, receipt } = await docked(0);
-    await post(pilot, '/game/casino/loan', { dockedReceipt: receipt() });
+    const lent = await post(pilot, '/game/casino/loan', { dockedReceipt: receipt() });
+    assert.equal(claimsIn(lent.token).casino_loan_due_ms, lent.terms.loan.due_at_ms);
     await app.prisma.casinoLoan.update({ where: { playerId: pilot.id }, data: { dueAt: new Date(Date.now() - 1000) } });
     const refused = await buyCasinoBerth(pilot, stationId);
     assert.equal(refused.statusCode, 403, refused.body);
     assert.equal(json(refused).code, 'casino_loan_overdue');
     const wrong = await call(pilot, 'POST', '/game/casino/loan/repay', { hailReceipt: casinoHail(pilot) });
     assert.equal(json(wrong).code, 'hail_receipt_wrong_intent');
-    assert.equal((await post(pilot, '/game/casino/loan/repay', { hailReceipt: casinoHail(pilot, { hailIntent: 8 }) })).result, OK);
+    const repaid = await post(pilot, '/game/casino/loan/repay', { hailReceipt: casinoHail(pilot, { hailIntent: 8 }) });
+    assert.equal(repaid.result, OK);
+    assert.equal(claimsIn(repaid.token).casino_loan_due_ms, undefined);
+    assert.equal(claimsIn(repaid.token).wallet_credits, 0);
     assert.equal((await buyCasinoBerth(pilot, stationId)).statusCode, 200);
   });
 });

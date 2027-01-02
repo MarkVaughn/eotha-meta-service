@@ -26469,9 +26469,6 @@
                         "tier3BranchPrereq": {
                           "type": "integer"
                         },
-                        "megastructureArrivalXp": {
-                          "type": "integer"
-                        },
                         "traits": {
                           "type": "array",
                           "items": {
@@ -26655,7 +26652,6 @@
                         "branches",
                         "tier2BranchPrereq",
                         "tier3BranchPrereq",
-                        "megastructureArrivalXp",
                         "traits",
                         "legacyDoctrines",
                         "retirement"
@@ -31478,7 +31474,7 @@
         "tags": [
           "megastructures"
         ],
-        "description": "Applies one engine-signed MegastructureTrailClaim at once. The engine delivers the same claim itself in its ship state report, so each is applied once, whichever arrives first and in whichever order the claims of a trail arrive. An arrival that closes a trail pays its reward once.",
+        "description": "Applies one engine-signed MegastructureTrailClaim at once. The engine delivers the same claim itself in its ship state report, so each is applied once, whichever arrives first and in whichever order the claims of a trail arrive. An arrival that closes a trail pays its reward once, and an answer naming a reward carries a reissued token.",
         "requestBody": {
           "required": true,
           "content": {
@@ -31596,6 +31592,10 @@
                     },
                     "captain_xp_awarded": {
                       "type": "integer"
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only when an amount awarded is above 0: the session token re-signed with the balance and captain as they now are; use it from now on."
                     }
                   },
                   "required": [
@@ -31973,6 +31973,10 @@
                     "credits_received": {
                       "type": "integer",
                       "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
                     }
                   },
                   "required": [
@@ -32247,6 +32251,10 @@
                     "credits_received": {
                       "type": "integer",
                       "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
                     }
                   },
                   "required": [
@@ -32569,6 +32577,13 @@
                     "credits_received": {
                       "type": "integer",
                       "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
+                    },
+                    "docking": {
+                      "$ref": "#/components/schemas/CrewDocking"
                     }
                   },
                   "required": [
@@ -32979,6 +32994,10 @@
                     "credits_received": {
                       "type": "integer",
                       "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
                     }
                   },
                   "required": [
@@ -33459,6 +33478,10 @@
                     "credits_received": {
                       "type": "integer",
                       "description": "A race prize or the loan; otherwise 0. Unpaid customs fines are still taken out of it."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Only on an OK answer: the session token re-signed with the balance, crew and loan as they now are; use it from now on."
                     }
                   },
                   "required": [

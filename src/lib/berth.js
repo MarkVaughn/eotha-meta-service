@@ -1,5 +1,6 @@
 import { CASINO_DOCKING_FEE_CREDITS } from '../config/casino.js';
 import { BERTH_FEE_CREDITS, BERTH_PERMIT_SKEW_MS } from '../config/docking.js';
+import { expiresAtMs } from '../config/missions.js';
 import { DockableKind } from './contracts/penalty/eotha/common/v1/sector.js';
 import { isCasinoDock } from './outfitting-station.js';
 
@@ -21,13 +22,17 @@ export const chargesBerth = (receipt) =>
 /**
  * `db` is the Prisma client or an open transaction. Whether the pilot holds a job of the casino `stationId` that is
  * handed in there and ready to be: a bounty it offered (eotha-contracts 1.87.0: its passages end elsewhere) whose
- * fugitive a settled fight captured.
+ * fugitive a settled fight captured, and is not past handing in.
  */
 export async function handsInCasinoJob(db, playerId, stationId) {
-  const held = await db.playerMission.findMany({ where: { playerId }, select: { missionId: true, offer: true } });
+  const held = await db.playerMission.findMany({
+    where: { playerId }, select: { missionId: true, offer: true, acceptedAt: true }
+  });
+  const nowMs = Date.now();
   const bounties = held
-    .filter(({ offer }) => offer.type === 'MISSION_TYPE_BOUNTY'
-      && offer.origin_station_id === stationId && offer.destination_station_id === stationId)
+    .filter(({ offer, acceptedAt }) => offer.type === 'MISSION_TYPE_BOUNTY'
+      && offer.origin_station_id === stationId && offer.destination_station_id === stationId
+      && nowMs <= expiresAtMs(acceptedAt.getTime(), offer.duration_limit_ms))
     .map(({ missionId }) => missionId);
   if (bounties.length === 0) return false;
   return Boolean(await db.combatLedger.findFirst({

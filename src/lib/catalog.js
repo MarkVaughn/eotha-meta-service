@@ -35,13 +35,12 @@ import {
   STANDING_DISCOUNT, STANDING_GATED_MIN_STANDING, STANDING_GATED_TIER, TRUSTED_MIN_STANDING, UNFRIENDLY_MAX_STANDING,
   UNSOLD_QUALITY_GRADES
 } from '../config/outfitting.js';
-import { ARRIVAL_CAPTAIN_XP } from '../config/megastructure.js';
 import { PORTRAIT_OPTIONS } from '../config/pilot.js';
 import { MOTIVATIONS, PILOT_QUIRKS } from '../config/pilot-quirks.js';
 import { EXPORT_TOLL_BP, HOSTILE_STANDING_MAX, MINING_PERMIT_COSTS, MINING_PERMIT_TTL_MS, STANDING_TIERS } from '../config/regulation.js';
 
 // Bumped when the shape of the catalog changes, not when a value in it does (the hash follows the values).
-export const CATALOG_SCHEMA_VERSION = 6;
+export const CATALOG_SCHEMA_VERSION = 5;
 
 // Ship and part prices, and what the derived ship statistics are computed from (computeShipAttributes in
 // src/config/components.js): the attribute each tier of each component sets, the attributes no component sets, the
@@ -117,8 +116,6 @@ function captainTables() {
     tier2BranchPrereq: TIER_2_BRANCH_PREREQ,
     tier3BranchPrereq: TIER_3_BRANCH_PREREQ,
     traits: Object.values(TRAITS),
-    // The captain XP of closing a megastructure trail, before the XP doctrines (its credits are the journal's).
-    megastructureArrivalXp: ARRIVAL_CAPTAIN_XP,
     legacyDoctrines: Object.values(LEGACY_DOCTRINES),
     retirement: {
       honorsRetireMinLevel: HONORS_RETIRE_MIN_LEVEL,

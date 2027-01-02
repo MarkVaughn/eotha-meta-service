@@ -67,6 +67,7 @@ describe('a trail', () => {
     const arrived = await relay(pilot, arrival);
     assert.deepEqual([arrived.trail.step, arrived.credits_awarded], ['MEGASTRUCTURE_TRAIL_STEP_FOUND', 1000]);
     assert.ok(arrived.captain_xp_awarded >= 200);
+    assert.equal(JSON.parse(Buffer.from(arrived.token.split('.')[1], 'base64url')).wallet_credits, 1000);
     const again = await relay(pilot, arrival);
     assert.deepEqual([again.result, again.credits_awarded], [result('ALREADY_RECORDED'), 1000]);
     assert.equal(await credits(pilot), 1000);

@@ -11,7 +11,7 @@ import { dockedGateRefusal } from '../../lib/docked-gate.js';
 import { dockedReceiptRefusal, dockedReceiptSchema } from '../../lib/docked-receipt.js';
 import { hailReceiptSchema, isCasinoHail, isHailReceiptFresh, verifyHailReceipt } from '../../lib/hail-receipt.js';
 import { isCasinoDock } from '../../lib/outfitting-station.js';
-import { lockPilot } from '../../lib/ship.js';
+import { lockPilot, readActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import {
   leaveResponses, loanResponses, raceResponses, repayResponses, settleRaceResponses, termsResponses
 } from '../../schemas/casino.js';
@@ -93,17 +93,27 @@ export default async function casinoRoutes(fastify) {
   }
 
   // CasinoServiceResponse, with the terms as they stand now.
-  const answer = async (playerId, result, { charged = 0, received = 0, ticket } = {}) => ({
+  const answer = async (playerId, result, { charged = 0, received = 0, ticket, docking } = {}) => ({
     result,
     terms: await casinoTerms(prisma, playerId, Date.now()),
     ...(ticket && { ticket }),
+    ...(docking?.applied && { docking }),
     credits_charged: charged,
     credits_received: received
   });
 
-  // Runs `work` under the pilot's lock and answers what it returns as an OK, or the refusal it threw, which has changed
-  // nothing.
-  async function serve(playerId, work) {
+  // The session token re-signed with the balance, crew and loan as they now stand.
+  async function sessionToken(request) {
+    const ship = await readActiveShip(prisma, request.user);
+    const { ship_attributes: shipAttributes } =
+      toLoadout(ship.id, ship.components, ship.passengersAboard, ship.traits, ship.crew);
+    return reissueToken(fastify, request, shipAttributes, ship.factions);
+  }
+
+  // Runs `work` under the pilot's lock and answers what it returns as an OK with a reissued token, or the refusal it
+  // threw, which has changed nothing.
+  async function serve(request, work) {
+    const playerId = request.user.sub;
     let done;
     try {
       done = await prisma.$transaction(async (tx) => {
@@ -114,7 +124,7 @@ export default async function casinoRoutes(fastify) {
       if (err instanceof CasinoRefusal) return answer(playerId, err.result);
       throw err;
     }
-    return answer(playerId, CASINO_RESULT.OK, done);
+    return { ...await answer(playerId, CASINO_RESULT.OK, done), token: await sessionToken(request) };
   }
 
   fastify.get('/casino', {
@@ -138,7 +148,7 @@ export default async function casinoRoutes(fastify) {
     const refused = await serviceRefusal(request, nowMs);
     if (refused) return reply.code(refused[0]).send(refused[1]);
     const playerId = request.user.sub;
-    return serve(playerId, async (tx) => {
+    return serve(request, async (tx) => {
       const row = await sellRaceTicket(tx, playerId, request.body.dockedReceipt, nowMs);
       return { charged: row.entryFeeCredits, ticket: signRaceTicket(voucherKey, row) };
     });
@@ -154,7 +164,7 @@ export default async function casinoRoutes(fastify) {
     if (!verifyRaceClaim(claim, { pilotId: playerId, publicKey: fastify.claimKey.key })) {
       return answer(playerId, CASINO_RESULT.REJECTED);
     }
-    return serve(playerId, async (tx) => ({ received: await settleRace(tx, playerId, claim) }));
+    return serve(request, async (tx) => ({ received: await settleRace(tx, playerId, claim) }));
   });
 
   fastify.post('/casino/leave', {
@@ -165,9 +175,7 @@ export default async function casinoRoutes(fastify) {
     const nowMs = Date.now();
     const refused = await serviceRefusal(request, nowMs);
     if (refused) return reply.code(refused[0]).send(refused[1]);
-    return serve(request.user.sub, async (tx) => ({
-      charged: await takeGrandLeave(tx, request.user, request.body.dockedReceipt, nowMs)
-    }));
+    return serve(request, async (tx) => takeGrandLeave(tx, request.user, request.body.dockedReceipt, nowMs));
   });
 
   fastify.post('/casino/loan', {
@@ -179,7 +187,7 @@ export default async function casinoRoutes(fastify) {
     const refused = await serviceRefusal(request, nowMs);
     if (refused) return reply.code(refused[0]).send(refused[1]);
     const playerId = request.user.sub;
-    return serve(playerId, async (tx) => ({ received: await takeLoan(tx, playerId, request.body.dockedReceipt, nowMs) }));
+    return serve(request, async (tx) => ({ received: await takeLoan(tx, playerId, request.body.dockedReceipt, nowMs) }));
   });
 
   // Not held to the docked gate: a pilot repays whatever the dock thinks of them.
@@ -203,6 +211,6 @@ export default async function casinoRoutes(fastify) {
     }
     const hailNonce = dockedReceipt ? null : nonceRef(hailReceipt.nonce);
     const referenceId = hailNonce ?? nonceRef(dockedReceipt.nonce);
-    return serve(playerId, async (tx) => ({ charged: await repayLoan(tx, playerId, { hailNonce, referenceId }) }));
+    return serve(request, async (tx) => ({ charged: await repayLoan(tx, playerId, { hailNonce, referenceId }) }));
   });
 }

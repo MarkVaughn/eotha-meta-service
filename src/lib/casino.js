@@ -129,7 +129,7 @@ const leaveUsed = (state, nowMs, dockedAtMs) => state?.leaveDay === casinoDayOf(
 
 /**
  * Inside `tx`: grand leave for the crew aboard, bought docked at the casino of `receipt`, once a docking and once a day.
- * The docking is recorded first, as for any paid leave. Returns what was charged.
+ * The docking is recorded first, as for any paid leave. Returns `{ charged, docking }`.
  */
 export async function takeGrandLeave(tx, user, receipt, nowMs) {
   const playerId = user.sub;
@@ -144,7 +144,7 @@ export async function takeGrandLeave(tx, user, receipt, nowMs) {
   await tx.crewMember.updateMany({ where: { id: { in: members.map((member) => member.id) } }, data: { morale: MAX_CREW_MORALE } });
   const used = { leaveDay: casinoDayOf(nowMs), leaveDockedAtMs: BigInt(receipt.dockedAtMs) };
   await tx.casinoPilot.upsert({ where: { playerId }, create: { playerId, ...used }, update: used });
-  return charged;
+  return { charged, docking: dock.docking };
 }
 
 // --- The house's loan ------------------------------------------------------------------------------------
