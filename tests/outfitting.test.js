@@ -36,6 +36,7 @@ import { stationServices } from '../src/lib/outfitting-station.js';
 import { SecurityLevel } from '../src/lib/contracts/penalty/eotha/common/v1/sector.js';
 
 const quote = (from, to, extra = {}) => quoteOutfit({ from, to, tierCost: upgradeCost, ...extra });
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
 
 describe('quality grades', () => {
   test('price and effectiveness multipliers: cheap 0.60x/0.85x, basic 1.0x, artisan 2.5x/1.18x', () => {
@@ -220,7 +221,6 @@ describe('computeShipAttributes: quality effectiveness', () => {
 
   test('scales the performance attributes of each component and leaves structural ones alone', () => {
     const at = (type, tier, quality) => computeShipAttributes([{ type, tier, quality, healthPct: 100 }]);
-    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
     near(at('HULL', 2, 'ARTISAN').max_hull_hp, 250 * 1.18);
     near(at('SHIELDS', 2, 'CHEAP').max_shield_hp, 120 * 0.85);
     near(at('RADAR', 3, 'ARTISAN').radar_range_m, 1800 * 1.18);
@@ -734,7 +734,6 @@ describe('POST /ship/upgrade with quality grades', () => {
 
 describe('quality survives the auth paths that re-sign ship attributes', () => {
   const ARTISAN_ENGINES_SPEED = 85 * 1.18;
-  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
   const engines = (components) => components.find((c) => c.type === 'ENGINES');
   const setEngines = (playerId, data) => app.prisma.shipComponentRecord.updateMany({
     where: { type: 'ENGINES', spaceship: { playerId, active: true } }, data
