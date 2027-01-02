@@ -1,7 +1,6 @@
 // Using an exotic blueprint (eotha-contracts 1.88.0): what a dock can do for one fitted component, and doing it. The
 // routes are src/routes/game/exotic.js; the blueprints held are src/lib/shellworld.js.
-import { COMBAT_WEAR_COMPONENTS } from '../config/combat.js';
-import { COMPONENT_TYPES, ESSENTIAL_COMPONENTS, MIN_TIER, computeShipAttributes, upgradeCost } from '../config/components.js';
+import { COMPONENT_TYPES, ESSENTIAL_COMPONENTS, MIN_TIER, upgradeCost } from '../config/components.js';
 import { EXOTIC_PRICED_RESULTS, EXOTIC_RESULT } from '../config/exotic.js';
 import {
   EXOTIC_BONUS_PCT, EXOTIC_LABOUR_PCT, EXOTIC_QUALITY, EXOTIC_WEAR_PCT, STANDING_GATED_MIN_STANDING, STANDING_GATED_TIER,
@@ -34,17 +33,6 @@ function fittedPart(components, type) {
 // `components` with `part` made exotic.
 const withExotic = (components, part) => [...components.filter((c) => c.type !== part.type), { ...part, quality: EXOTIC_QUALITY }];
 
-// Whether making `part` exotic changes anything on it: the wear it takes in a fight, or what the parts themselves add
-// up to, before captain and crew. Judged on the whole part: damage a repair undoes does not decide it.
-function wouldChange(components, part) {
-  if (part.quality === EXOTIC_QUALITY) return false;
-  if (COMBAT_WEAR_COMPONENTS.includes(part.type)) return true;
-  const whole = { ...part, healthPct: 100 };
-  const before = computeShipAttributes([...components.filter((c) => c.type !== part.type), whole]);
-  const after = computeShipAttributes(withExotic(components, whole));
-  return Object.keys({ ...before, ...after }).some((name) => before[name] !== after[name]);
-}
-
 /** `ExoticBlueprints` for `held` unused blueprints. */
 export const blueprintsView = (held) => ({
   held, bonus_pct: EXOTIC_BONUS_PCT, wear_pct: EXOTIC_WEAR_PCT, labour_pct: EXOTIC_LABOUR_PCT
@@ -60,7 +48,7 @@ export function exoticWork({ ship, type, receipt, terms, held, credits }) {
   const part = fittedPart(ship.components, type);
   const none = { part, labour: 0, attributesAfter: null };
   if (part.tier === 0) return { ...none, result: EXOTIC_RESULT.NOT_FITTED };
-  if (!wouldChange(ship.components, part)) return { ...none, result: EXOTIC_RESULT.NO_EFFECT };
+  if (part.quality === EXOTIC_QUALITY) return { ...none, result: EXOTIC_RESULT.NO_EFFECT };
 
   const list = exoticLabour(upgradeCost(0, part.tier, type));
   const labour = outfitPrice({
