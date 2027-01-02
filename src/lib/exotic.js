@@ -35,12 +35,13 @@ function fittedPart(components, type) {
 const withExotic = (components, part) => [...components.filter((c) => c.type !== part.type), { ...part, quality: EXOTIC_QUALITY }];
 
 // Whether making `part` exotic changes anything on it: the wear it takes in a fight, or what the parts themselves add
-// up to, before captain and crew.
+// up to, before captain and crew. Judged on the whole part: damage a repair undoes does not decide it.
 function wouldChange(components, part) {
   if (part.quality === EXOTIC_QUALITY) return false;
   if (COMBAT_WEAR_COMPONENTS.includes(part.type)) return true;
-  const before = computeShipAttributes(components);
-  const after = computeShipAttributes(withExotic(components, part));
+  const whole = { ...part, healthPct: 100 };
+  const before = computeShipAttributes([...components.filter((c) => c.type !== part.type), whole]);
+  const after = computeShipAttributes(withExotic(components, whole));
   return Object.keys({ ...before, ...after }).some((name) => before[name] !== after[name]);
 }
 
