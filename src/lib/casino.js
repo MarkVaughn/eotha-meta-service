@@ -51,10 +51,10 @@ async function debit(tx, playerId, amount, reason, referenceId) {
 const prizesPaid = async (db, playerId, day) =>
   (await db.casinoPrizeDay.findUnique({ where: { playerId_day: { playerId, day } } }))?.paidCredits ?? 0;
 
-// Inside `tx`, holding the pilot's lock: pays as much of `prize` as the day has left, and the balance can still hold, and
-// returns it.
-async function payPrize(tx, playerId, day, prize, referenceId) {
-  const left = CASINO_DAILY_PRIZE_LIMIT_CREDITS - await prizesPaid(tx, playerId, day);
+// Inside `tx`, holding the pilot's lock: pays as much of `prize` as the day has left, less `reserved`, and the balance
+// can still hold, and returns it.
+async function payPrize(tx, playerId, day, prize, referenceId, { reason = CREDIT_REASONS.CASINO_RACE_PRIZE, reserved = 0 } = {}) {
+  const left = CASINO_DAILY_PRIZE_LIMIT_CREDITS - await prizesPaid(tx, playerId, day) - reserved;
   const { credits } = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
   const paid = Math.max(0, Math.min(prize, left, MAX_REWARD_CREDITS - credits));
   if (paid === 0) return 0;
@@ -63,28 +63,60 @@ async function payPrize(tx, playerId, day, prize, referenceId) {
     create: { playerId, day, paidCredits: paid },
     update: { paidCredits: { increment: paid } }
   });
-  await credit(tx, playerId, paid, CREDIT_REASONS.CASINO_RACE_PRIZE, referenceId);
+  await credit(tx, playerId, paid, reason, referenceId);
   return paid;
+}
+
+// The prizes of the race tickets still running at `nowMs`, of those sold before `issuedBeforeMs`. A run is asked for
+// before its ticket expires and ends within the target time, so a ticket older than that ran out.
+async function runningPrizes(db, playerId, nowMs, issuedBeforeMs) {
+  const running = await db.casinoRaceTicket.aggregate({
+    _sum: { prizeCredits: true },
+    where: {
+      playerId,
+      settledAt: null,
+      expiresAt: { gte: new Date(nowMs - CASINO_RACE_TARGET_MS - CASINO_TICKET_SKEW_MS) },
+      ...(issuedBeforeMs !== undefined && { issuedAt: { lt: new Date(issuedBeforeMs) } })
+    }
+  });
+  return running._sum.prizeCredits ?? 0;
+}
+
+/** `db` is the Prisma client or an open transaction. What a prize of the card table could be paid at `nowMs`. */
+export async function tablePrizeLeft(db, playerId, nowMs) {
+  const held = await prizesPaid(db, playerId, casinoDayOf(nowMs)) + await runningPrizes(db, playerId, nowMs);
+  return Math.max(0, CASINO_DAILY_PRIZE_LIMIT_CREDITS - held);
+}
+
+/**
+ * Inside `tx`, holding the pilot's lock: pays a prize of the card table for the hand `handId` that ended on `day`, held to
+ * what that day has left less the prizes of race tickets still running, so the free table never cuts a race that cost a
+ * fee. Returns what was paid.
+ */
+export async function payTablePrize(tx, playerId, day, prize, nowMs, handId) {
+  const reserved = await runningPrizes(tx, playerId, nowMs, (day + 1) * CASINO_DAY_MS);
+  return payPrize(tx, playerId, day, prize, handId, { reason: CREDIT_REASONS.CASINO_TABLE_PRIZE, reserved });
 }
 
 // --- The race --------------------------------------------------------------------------------------------
 
 /**
  * Inside `tx`, holding the pilot's lock: sells a ticket for one run at the casino of the docked `receipt` and charges its
- * entry fee. None is sold while the day's paid prizes, those of the tickets still running and one more would pass the
- * limit. Returns the CasinoRaceTicket row.
+ * entry fee. A pilot who holds a ticket of that casino that is neither settled nor expired gets it again and is charged
+ * nothing. None is sold while the day's paid prizes, those of the tickets still running and one more would pass the
+ * limit. Returns `{ row, charged }`, `row` the CasinoRaceTicket.
  */
 export async function sellRaceTicket(tx, playerId, receipt, nowMs) {
-  const running = await tx.casinoRaceTicket.aggregate({
-    _sum: { prizeCredits: true },
-    // A run is asked for before its ticket expires and ends within the target time, so a ticket older than that ran out.
-    where: { playerId, settledAt: null, expiresAt: { gte: new Date(nowMs - CASINO_RACE_TARGET_MS - CASINO_TICKET_SKEW_MS) } }
+  const good = await tx.casinoRaceTicket.findFirst({
+    where: { playerId, stationId: receipt.dockedEntityId, settledAt: null, expiresAt: { gt: new Date(nowMs) } },
+    orderBy: { issuedAt: 'desc' }
   });
-  const held = await prizesPaid(tx, playerId, casinoDayOf(nowMs)) + (running._sum.prizeCredits ?? 0);
+  if (good) return { row: good, charged: 0 };
+  const held = await prizesPaid(tx, playerId, casinoDayOf(nowMs)) + await runningPrizes(tx, playerId, nowMs);
   if (held + CASINO_RACE_PRIZE_CREDITS > CASINO_DAILY_PRIZE_LIMIT_CREDITS) throw new CasinoRefusal(CASINO_RESULT.DAILY_PRIZE_LIMIT);
   const nonce = randomBytes(16);
   await debit(tx, playerId, CASINO_RACE_ENTRY_CREDITS, CREDIT_REASONS.CASINO_RACE_ENTRY, nonce.toString('hex'));
-  return tx.casinoRaceTicket.create({
+  const row = await tx.casinoRaceTicket.create({
     data: {
       playerId,
       nonce,
@@ -97,6 +129,7 @@ export async function sellRaceTicket(tx, playerId, receipt, nowMs) {
       expiresAt: new Date(nowMs + CASINO_TICKET_TTL_MS)
     }
   });
+  return { row, charged: row.entryFeeCredits };
 }
 
 /**

@@ -112,6 +112,7 @@ model Player {
   casinoPilot  CasinoPilot?
   casinoLoan   CasinoLoan?
   casinoLoanHails CasinoLoanHail[]
+  longTableHand   LongTableHand?
 }
 
 // The pilot's one Captain (src/config/captain.js), created at Level 1 the first time the pilot logs in
@@ -1359,4 +1360,16 @@ model CasinoLoanHail {
   createdAt DateTime @default(now())
 
   @@id([playerId, nonce])
+}
+
+// The pilot's latest hand of the Long Table (eotha-contracts 1.89.0); the next deal replaces it. `dealtDay` (days since the
+// epoch, UTC) is the day whose table it used. `state` holds every seat's cards and `seed` is the source of the hand's
+// draws: neither is ever logged or sent whole.
+model LongTableHand {
+  playerId String @id @db.Uuid
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  handId   String @db.Uuid
+  dealtDay Int
+  seed     String
+  state    Json
 }

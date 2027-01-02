@@ -50,11 +50,12 @@ export function trailClaimFrom(raw) {
     evidenceChancePct: raw.evidenceChancePct ?? 0,
     evidenceGuaranteedTry: raw.evidenceGuaranteedTry ?? 0,
     issuedAtMs: Number(raw.issuedAtMs ?? 0),
+    text: raw.text ?? '',
     signature: typeof raw.signature === 'string' ? Buffer.from(raw.signature, 'base64') : Buffer.from(raw.signature ?? [])
   };
 }
 
-/** The signed bytes of `claim` (trailClaimFrom): every field but the signature, in field order. */
+/** The signed bytes of `claim` (trailClaimFrom): every field but the signature, in field order, `text` only when set. */
 export const canonicalTrailClaimPayload = (claim) => Buffer.concat([
   TRAIL_CLAIM_DOMAIN,
   lp(claim.pilotId),
@@ -70,7 +71,8 @@ export const canonicalTrailClaimPayload = (claim) => Buffer.concat([
   f64(claim.bearingDeg),
   u32(claim.evidenceChancePct),
   u32(claim.evidenceGuaranteedTry),
-  u64(claim.issuedAtMs)
+  u64(claim.issuedAtMs),
+  ...(claim.text ? [lp(claim.text)] : [])
 ]);
 
 // Whether the fields an event uses are set, and every other is its zero value.

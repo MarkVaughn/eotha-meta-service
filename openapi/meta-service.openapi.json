@@ -2737,6 +2737,336 @@
           "nonce",
           "signature"
         ]
+      },
+      "LongTableHand": {
+        "type": "object",
+        "description": "A hand as the pilot may see it.",
+        "properties": {
+          "hand_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "LONG_TABLE_HAND_STATUS_RUNNING",
+              "LONG_TABLE_HAND_STATUS_FINISHED",
+              "LONG_TABLE_HAND_STATUS_LEFT"
+            ]
+          },
+          "round": {
+            "type": "integer"
+          },
+          "target_sign": {
+            "type": "string",
+            "enum": [
+              "LONG_TABLE_SIGN_UNSPECIFIED",
+              "LONG_TABLE_SIGN_SUN",
+              "LONG_TABLE_SIGN_GATE",
+              "LONG_TABLE_SIGN_KEY",
+              "LONG_TABLE_SIGN_LAMP",
+              "LONG_TABLE_SIGN_BLANK"
+            ],
+            "description": "The round's sign."
+          },
+          "lead_seat": {
+            "type": "integer"
+          },
+          "seats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seat": {
+                  "type": "integer"
+                },
+                "regular_id": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer"
+                },
+                "catches": {
+                  "type": "integer"
+                },
+                "cards_left": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "seat",
+                "regular_id",
+                "score",
+                "catches",
+                "cards_left"
+              ]
+            }
+          },
+          "regulars": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "regular_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "look": {
+                  "type": "string"
+                },
+                "greeting_line": {
+                  "type": "string"
+                },
+                "claim_lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "yield_line": {
+                  "type": "string"
+                },
+                "catch_line": {
+                  "type": "string"
+                },
+                "caught_line": {
+                  "type": "string"
+                },
+                "wrong_doubt_line": {
+                  "type": "string"
+                },
+                "close_line": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "regular_id",
+                "name",
+                "look",
+                "greeting_line",
+                "claim_lines",
+                "yield_line",
+                "catch_line",
+                "caught_line",
+                "wrong_doubt_line",
+                "close_line"
+              ]
+            }
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "card_no": {
+                  "type": "integer"
+                },
+                "sign": {
+                  "type": "string",
+                  "enum": [
+                    "LONG_TABLE_SIGN_UNSPECIFIED",
+                    "LONG_TABLE_SIGN_SUN",
+                    "LONG_TABLE_SIGN_GATE",
+                    "LONG_TABLE_SIGN_KEY",
+                    "LONG_TABLE_SIGN_LAMP",
+                    "LONG_TABLE_SIGN_BLANK"
+                  ],
+                  "description": "The pilot's own card."
+                }
+              },
+              "required": [
+                "card_no",
+                "sign"
+              ]
+            }
+          },
+          "flipped": {
+            "type": "object",
+            "properties": {
+              "sun": {
+                "type": "integer"
+              },
+              "gate": {
+                "type": "integer"
+              },
+              "key": {
+                "type": "integer"
+              },
+              "lamp": {
+                "type": "integer"
+              },
+              "blank": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sun",
+              "gate",
+              "key",
+              "lamp",
+              "blank"
+            ]
+          },
+          "last_step_no": {
+            "type": "integer"
+          },
+          "second": {
+            "type": "object",
+            "properties": {
+              "crew_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "class_id": {
+                "type": "string"
+              },
+              "rank_id": {
+                "type": "string"
+              },
+              "quirk_id": {
+                "type": "string"
+              },
+              "effects": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "LONG_TABLE_SECOND_EFFECT_READS_TELLS",
+                    "LONG_TABLE_SECOND_EFFECT_SKIPS_FALSE_TELLS",
+                    "LONG_TABLE_SECOND_EFFECT_SOFTENS_DOUBTS",
+                    "LONG_TABLE_SECOND_EFFECT_GIVES_PILOT_AWAY"
+                  ]
+                }
+              },
+              "effect_texts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "crew_id",
+              "name",
+              "class_id",
+              "rank_id",
+              "quirk_id",
+              "effects",
+              "effect_texts"
+            ]
+          },
+          "decision": {
+            "type": "object",
+            "description": "Present while the hand runs.",
+            "properties": {
+              "decision_no": {
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "LONG_TABLE_DECISION_KIND_PLAY",
+                  "LONG_TABLE_DECISION_KIND_ANSWER"
+                ]
+              },
+              "claimer_seat": {
+                "type": "integer",
+                "description": "ANSWER only."
+              },
+              "deadline_ms": {
+                "type": "integer"
+              },
+              "time_limit_ms": {
+                "type": "integer"
+              },
+              "time_left_ms": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "decision_no",
+              "kind",
+              "deadline_ms",
+              "time_limit_ms",
+              "time_left_ms"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "description": "Present once the hand is not running.",
+            "properties": {
+              "place": {
+                "type": "integer",
+                "description": "0 when the pilot left."
+              },
+              "tied": {
+                "type": "boolean"
+              },
+              "prize_credits": {
+                "type": "integer"
+              },
+              "paid_credits": {
+                "type": "integer"
+              },
+              "standings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "seat": {
+                      "type": "integer"
+                    },
+                    "place": {
+                      "type": "integer"
+                    },
+                    "score": {
+                      "type": "integer"
+                    },
+                    "catches": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "seat",
+                    "place",
+                    "score",
+                    "catches"
+                  ]
+                }
+              },
+              "steward_line": {
+                "type": "string"
+              },
+              "ended_at_ms": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "place",
+              "tied",
+              "prize_credits",
+              "paid_credits",
+              "standings",
+              "steward_line",
+              "ended_at_ms"
+            ]
+          }
+        },
+        "required": [
+          "hand_id",
+          "status",
+          "round",
+          "target_sign",
+          "lead_seat",
+          "seats",
+          "regulars",
+          "cards",
+          "flipped",
+          "last_step_no"
+        ]
       }
     }
   },
@@ -31745,7 +32075,7 @@
         "tags": [
           "casino"
         ],
-        "description": "Docked at a casino: charges the entry fee and answers a signed ticket to one run of the Inner Track. None is sold while the day's paid prizes, those of tickets still running and one more would pass the daily limit.",
+        "description": "Docked at a casino: charges the entry fee and answers a signed ticket to one run of the Inner Track. While the pilot holds a ticket of this casino that is neither settled nor expired, answers that ticket again and charges nothing. None is sold while the day's paid prizes, those of tickets still running and one more would pass the daily limit.",
         "requestBody": {
           "required": true,
           "content": {
@@ -33599,6 +33929,2178 @@
                       "description": "More detail; present on validation failures, internal errors and 503s."
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/table": {
+      "post": {
+        "summary": "Look at the card table",
+        "tags": [
+          "casino"
+        ],
+        "description": "Docked at a casino: this week's three regulars, the prizes, what a prize could still be paid today, whether today's table is used and the crew who may come as second. Deals nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "dockedReceipt"
+                ],
+                "properties": {
+                  "dockedReceipt": {
+                    "type": "object",
+                    "required": [
+                      "pilotId",
+                      "dockedEntityId",
+                      "systemH3",
+                      "dockedAtMs",
+                      "issuedAtMs",
+                      "nonce",
+                      "controllingFactionId",
+                      "outfittingStock",
+                      "stockedQualityMask",
+                      "artisanMaxTier",
+                      "dockClass",
+                      "dockableKind",
+                      "wealth",
+                      "securityLevel",
+                      "stationRooms",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "dockedEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "dockedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ]
+                      },
+                      "outfittingStock": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "componentType",
+                            "maxTier"
+                          ],
+                          "properties": {
+                            "componentType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "maxTier": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            }
+                          }
+                        }
+                      },
+                      "stockedQualityMask": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "artisanMaxTier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockClass": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "wealth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "securityLevel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "stationRooms": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      },
+                      "refinerYieldBp": {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 7500
+                      },
+                      "oreOffers": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "resourceType",
+                            "grade",
+                            "purityBp",
+                            "unitsMilli",
+                            "priceMillicreditsPerM3"
+                          ],
+                          "properties": {
+                            "resourceType": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "grade": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "purityBp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "unitsMilli": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 4294967295
+                            },
+                            "priceMillicreditsPerM3": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The table before sitting down. Deals nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The table before sitting down. Deals nothing.",
+                  "properties": {
+                    "regulars": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "regular_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "look": {
+                            "type": "string"
+                          },
+                          "greeting_line": {
+                            "type": "string"
+                          },
+                          "claim_lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "yield_line": {
+                            "type": "string"
+                          },
+                          "catch_line": {
+                            "type": "string"
+                          },
+                          "caught_line": {
+                            "type": "string"
+                          },
+                          "wrong_doubt_line": {
+                            "type": "string"
+                          },
+                          "close_line": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "regular_id",
+                          "name",
+                          "look",
+                          "greeting_line",
+                          "claim_lines",
+                          "yield_line",
+                          "catch_line",
+                          "caught_line",
+                          "wrong_doubt_line",
+                          "close_line"
+                        ]
+                      }
+                    },
+                    "next_regulars_at_ms": {
+                      "type": "integer"
+                    },
+                    "table_used_today": {
+                      "type": "boolean"
+                    },
+                    "hand_running": {
+                      "type": "boolean"
+                    },
+                    "first_prize_credits": {
+                      "type": "integer"
+                    },
+                    "second_prize_credits": {
+                      "type": "integer"
+                    },
+                    "daily_prize_left_credits": {
+                      "type": "integer",
+                      "description": "What a prize of the table could be paid now."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    },
+                    "seconds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "crew_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "class_id": {
+                            "type": "string"
+                          },
+                          "rank_id": {
+                            "type": "string"
+                          },
+                          "quirk_id": {
+                            "type": "string"
+                          },
+                          "effects": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "LONG_TABLE_SECOND_EFFECT_READS_TELLS",
+                                "LONG_TABLE_SECOND_EFFECT_SKIPS_FALSE_TELLS",
+                                "LONG_TABLE_SECOND_EFFECT_SOFTENS_DOUBTS",
+                                "LONG_TABLE_SECOND_EFFECT_GIVES_PILOT_AWAY"
+                              ]
+                            }
+                          },
+                          "effect_texts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "crew_id",
+                          "name",
+                          "class_id",
+                          "rank_id",
+                          "quirk_id",
+                          "effects",
+                          "effect_texts"
+                        ]
+                      }
+                    },
+                    "steward_line": {
+                      "type": "string"
+                    },
+                    "rules_text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "regulars",
+                    "next_regulars_at_ms",
+                    "table_used_today",
+                    "hand_running",
+                    "first_prize_credits",
+                    "second_prize_credits",
+                    "daily_prize_left_credits",
+                    "terms",
+                    "seconds",
+                    "steward_line",
+                    "rules_text"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "berth_fee_unpaid"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string"
+                    },
+                    "fee_credits": {
+                      "type": "integer",
+                      "description": "The berth or docking fee to pay."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "docked_receipt_invalid",
+                        "docked_receipt_expired",
+                        "station_locked_out"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string",
+                      "description": "The station entity id, lower case."
+                    },
+                    "guild_id": {
+                      "type": "string",
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
+                    },
+                    "until_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds at which the lockout ends."
+                    },
+                    "remaining_ms": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/table/sit": {
+      "post": {
+        "summary": "Sit down at the card table",
+        "tags": [
+          "casino"
+        ],
+        "description": "Docked at a casino: deals a hand, once a UTC day, and uses today's table. While a hand is running it deals nothing and answers ALREADY_APPLIED with that hand.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "dockedReceipt"
+                ],
+                "properties": {
+                  "dockedReceipt": {
+                    "type": "object",
+                    "required": [
+                      "pilotId",
+                      "dockedEntityId",
+                      "systemH3",
+                      "dockedAtMs",
+                      "issuedAtMs",
+                      "nonce",
+                      "controllingFactionId",
+                      "outfittingStock",
+                      "stockedQualityMask",
+                      "artisanMaxTier",
+                      "dockClass",
+                      "dockableKind",
+                      "wealth",
+                      "securityLevel",
+                      "stationRooms",
+                      "signature"
+                    ],
+                    "properties": {
+                      "pilotId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "dockedEntityId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "systemH3": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{15}$"
+                      },
+                      "dockedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "issuedAtMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "nonce": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{22}==$"
+                      },
+                      "controllingFactionId": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "alpha",
+                          "beta",
+                          "gamma"
+                        ]
+                      },
+                      "outfittingStock": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "componentType",
+                            "maxTier"
+                          ],
+                          "properties": {
+                            "componentType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "maxTier": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            }
+                          }
+                        }
+                      },
+                      "stockedQualityMask": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "artisanMaxTier": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockClass": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "dockableKind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "wealth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "securityLevel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "stationRooms": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      },
+                      "refinerYieldBp": {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 7500
+                      },
+                      "oreOffers": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "resourceType",
+                            "grade",
+                            "purityBp",
+                            "unitsMilli",
+                            "priceMillicreditsPerM3"
+                          ],
+                          "properties": {
+                            "resourceType": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "grade": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "purityBp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "unitsMilli": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 4294967295
+                            },
+                            "priceMillicreditsPerM3": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "signature": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]{86}==$"
+                      }
+                    }
+                  },
+                  "secondCrewId": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the request did, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "LONG_TABLE_ACTION_RESULT_OK",
+                        "LONG_TABLE_ACTION_RESULT_ALREADY_APPLIED",
+                        "LONG_TABLE_ACTION_RESULT_TABLE_USED",
+                        "LONG_TABLE_ACTION_RESULT_SECOND_UNAVAILABLE",
+                        "LONG_TABLE_ACTION_RESULT_NO_HAND",
+                        "LONG_TABLE_ACTION_RESULT_HAND_OVER",
+                        "LONG_TABLE_ACTION_RESULT_DECISION_CLOSED",
+                        "LONG_TABLE_ACTION_RESULT_WRONG_MOVE",
+                        "LONG_TABLE_ACTION_RESULT_CARD_NOT_HELD"
+                      ]
+                    },
+                    "hand": {
+                      "$ref": "#/components/schemas/LongTableHand"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step_no": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_STEP_KIND_DEAL",
+                              "LONG_TABLE_STEP_KIND_ROUND",
+                              "LONG_TABLE_STEP_KIND_CLAIM",
+                              "LONG_TABLE_STEP_KIND_YIELD",
+                              "LONG_TABLE_STEP_KIND_ACCEPT",
+                              "LONG_TABLE_STEP_KIND_STAND",
+                              "LONG_TABLE_STEP_KIND_DOUBT",
+                              "LONG_TABLE_STEP_KIND_END"
+                            ]
+                          },
+                          "round": {
+                            "type": "integer"
+                          },
+                          "seat": {
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "text"
+                              ]
+                            }
+                          },
+                          "seats": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "regular_id": {
+                                  "type": "string"
+                                },
+                                "score": {
+                                  "type": "integer"
+                                },
+                                "catches": {
+                                  "type": "integer"
+                                },
+                                "cards_left": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "regular_id",
+                                "score",
+                                "catches",
+                                "cards_left"
+                              ]
+                            }
+                          },
+                          "flipped": {
+                            "type": "object",
+                            "properties": {
+                              "sun": {
+                                "type": "integer"
+                              },
+                              "gate": {
+                                "type": "integer"
+                              },
+                              "key": {
+                                "type": "integer"
+                              },
+                              "lamp": {
+                                "type": "integer"
+                              },
+                              "blank": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "sun",
+                              "gate",
+                              "key",
+                              "lamp",
+                              "blank"
+                            ]
+                          },
+                          "claimer_seat": {
+                            "type": "integer",
+                            "description": "ACCEPT, STAND and DOUBT."
+                          },
+                          "target_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "The round's sign; absent on DEAL and END."
+                          },
+                          "revealed_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "DOUBT only: the flipped card."
+                          },
+                          "claim_was_true": {
+                            "type": "boolean",
+                            "description": "DOUBT only."
+                          },
+                          "tell_cue": {
+                            "type": "string",
+                            "description": "A regular's claim: what the pilot noticed. It may mean nothing."
+                          },
+                          "nervous_cue": {
+                            "type": "string",
+                            "description": "The pilot's claim: the second flinched."
+                          },
+                          "timed_out": {
+                            "type": "boolean",
+                            "description": "Present and true when the server took this move for the pilot at the deadline."
+                          }
+                        },
+                        "required": [
+                          "step_no",
+                          "kind",
+                          "round",
+                          "seat",
+                          "lines",
+                          "seats",
+                          "flipped"
+                        ]
+                      },
+                      "description": "In order, ending at hand.last_step_no."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "steps",
+                    "terms"
+                  ],
+                  "description": "What the request did, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "A guild shipyard or a casino ringworld does no business until its berth is paid (code berth_fee_unpaid).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "berth_fee_unpaid"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string"
+                    },
+                    "fee_credits": {
+                      "type": "integer",
+                      "description": "The berth or docking fee to pay."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The docked receipt is not this pilot's, is stale, or is not a casino ringworld's. Or the station, or the guild whose dock it is (the mercenary guild, or a casino's house), has locked the pilot out (code station_locked_out).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "A sentence, or for the older refusals the code itself."
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "docked_receipt_invalid",
+                        "docked_receipt_expired",
+                        "station_locked_out"
+                      ],
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    },
+                    "station_id": {
+                      "type": "string",
+                      "description": "The station entity id, lower case."
+                    },
+                    "guild_id": {
+                      "type": "string",
+                      "description": "Present when a guild's ban (merc-guild or casino-house), not the station's lockout, refused the pilot."
+                    },
+                    "until_ms": {
+                      "type": "integer",
+                      "description": "Unix time in milliseconds at which the lockout ends."
+                    },
+                    "remaining_ms": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The service has no engine claim public key configured (error CLAIM_KEY_NOT_CONFIGURED; there is no code).",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "CLAIM_KEY_NOT_CONFIGURED"
+                      ],
+                      "description": "The machine-readable cause."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/table/hand": {
+      "get": {
+        "summary": "The card table hand",
+        "tags": [
+          "casino"
+        ],
+        "description": "The pilot's latest hand with every step of it; passed deadlines are carried out first. NO_HAND when the pilot has none.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the request did, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "LONG_TABLE_ACTION_RESULT_OK",
+                        "LONG_TABLE_ACTION_RESULT_ALREADY_APPLIED",
+                        "LONG_TABLE_ACTION_RESULT_TABLE_USED",
+                        "LONG_TABLE_ACTION_RESULT_SECOND_UNAVAILABLE",
+                        "LONG_TABLE_ACTION_RESULT_NO_HAND",
+                        "LONG_TABLE_ACTION_RESULT_HAND_OVER",
+                        "LONG_TABLE_ACTION_RESULT_DECISION_CLOSED",
+                        "LONG_TABLE_ACTION_RESULT_WRONG_MOVE",
+                        "LONG_TABLE_ACTION_RESULT_CARD_NOT_HELD"
+                      ]
+                    },
+                    "hand": {
+                      "$ref": "#/components/schemas/LongTableHand"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step_no": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_STEP_KIND_DEAL",
+                              "LONG_TABLE_STEP_KIND_ROUND",
+                              "LONG_TABLE_STEP_KIND_CLAIM",
+                              "LONG_TABLE_STEP_KIND_YIELD",
+                              "LONG_TABLE_STEP_KIND_ACCEPT",
+                              "LONG_TABLE_STEP_KIND_STAND",
+                              "LONG_TABLE_STEP_KIND_DOUBT",
+                              "LONG_TABLE_STEP_KIND_END"
+                            ]
+                          },
+                          "round": {
+                            "type": "integer"
+                          },
+                          "seat": {
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "text"
+                              ]
+                            }
+                          },
+                          "seats": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "regular_id": {
+                                  "type": "string"
+                                },
+                                "score": {
+                                  "type": "integer"
+                                },
+                                "catches": {
+                                  "type": "integer"
+                                },
+                                "cards_left": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "regular_id",
+                                "score",
+                                "catches",
+                                "cards_left"
+                              ]
+                            }
+                          },
+                          "flipped": {
+                            "type": "object",
+                            "properties": {
+                              "sun": {
+                                "type": "integer"
+                              },
+                              "gate": {
+                                "type": "integer"
+                              },
+                              "key": {
+                                "type": "integer"
+                              },
+                              "lamp": {
+                                "type": "integer"
+                              },
+                              "blank": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "sun",
+                              "gate",
+                              "key",
+                              "lamp",
+                              "blank"
+                            ]
+                          },
+                          "claimer_seat": {
+                            "type": "integer",
+                            "description": "ACCEPT, STAND and DOUBT."
+                          },
+                          "target_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "The round's sign; absent on DEAL and END."
+                          },
+                          "revealed_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "DOUBT only: the flipped card."
+                          },
+                          "claim_was_true": {
+                            "type": "boolean",
+                            "description": "DOUBT only."
+                          },
+                          "tell_cue": {
+                            "type": "string",
+                            "description": "A regular's claim: what the pilot noticed. It may mean nothing."
+                          },
+                          "nervous_cue": {
+                            "type": "string",
+                            "description": "The pilot's claim: the second flinched."
+                          },
+                          "timed_out": {
+                            "type": "boolean",
+                            "description": "Present and true when the server took this move for the pilot at the deadline."
+                          }
+                        },
+                        "required": [
+                          "step_no",
+                          "kind",
+                          "round",
+                          "seat",
+                          "lines",
+                          "seats",
+                          "flipped"
+                        ]
+                      },
+                      "description": "In order, ending at hand.last_step_no."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "steps",
+                    "terms"
+                  ],
+                  "description": "What the request did, or why not."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/table/play": {
+      "post": {
+        "summary": "Lay a card",
+        "tags": [
+          "casino"
+        ],
+        "description": "Answers a PLAY decision: lays one card face down, claiming the round's sign or yielding. A move sent again counts once.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "handId",
+                  "decisionNo"
+                ],
+                "properties": {
+                  "handId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "decisionNo": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "cardNo": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "default": 0
+                  },
+                  "claim": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the request did, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "LONG_TABLE_ACTION_RESULT_OK",
+                        "LONG_TABLE_ACTION_RESULT_ALREADY_APPLIED",
+                        "LONG_TABLE_ACTION_RESULT_TABLE_USED",
+                        "LONG_TABLE_ACTION_RESULT_SECOND_UNAVAILABLE",
+                        "LONG_TABLE_ACTION_RESULT_NO_HAND",
+                        "LONG_TABLE_ACTION_RESULT_HAND_OVER",
+                        "LONG_TABLE_ACTION_RESULT_DECISION_CLOSED",
+                        "LONG_TABLE_ACTION_RESULT_WRONG_MOVE",
+                        "LONG_TABLE_ACTION_RESULT_CARD_NOT_HELD"
+                      ]
+                    },
+                    "hand": {
+                      "$ref": "#/components/schemas/LongTableHand"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step_no": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_STEP_KIND_DEAL",
+                              "LONG_TABLE_STEP_KIND_ROUND",
+                              "LONG_TABLE_STEP_KIND_CLAIM",
+                              "LONG_TABLE_STEP_KIND_YIELD",
+                              "LONG_TABLE_STEP_KIND_ACCEPT",
+                              "LONG_TABLE_STEP_KIND_STAND",
+                              "LONG_TABLE_STEP_KIND_DOUBT",
+                              "LONG_TABLE_STEP_KIND_END"
+                            ]
+                          },
+                          "round": {
+                            "type": "integer"
+                          },
+                          "seat": {
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "text"
+                              ]
+                            }
+                          },
+                          "seats": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "regular_id": {
+                                  "type": "string"
+                                },
+                                "score": {
+                                  "type": "integer"
+                                },
+                                "catches": {
+                                  "type": "integer"
+                                },
+                                "cards_left": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "regular_id",
+                                "score",
+                                "catches",
+                                "cards_left"
+                              ]
+                            }
+                          },
+                          "flipped": {
+                            "type": "object",
+                            "properties": {
+                              "sun": {
+                                "type": "integer"
+                              },
+                              "gate": {
+                                "type": "integer"
+                              },
+                              "key": {
+                                "type": "integer"
+                              },
+                              "lamp": {
+                                "type": "integer"
+                              },
+                              "blank": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "sun",
+                              "gate",
+                              "key",
+                              "lamp",
+                              "blank"
+                            ]
+                          },
+                          "claimer_seat": {
+                            "type": "integer",
+                            "description": "ACCEPT, STAND and DOUBT."
+                          },
+                          "target_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "The round's sign; absent on DEAL and END."
+                          },
+                          "revealed_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "DOUBT only: the flipped card."
+                          },
+                          "claim_was_true": {
+                            "type": "boolean",
+                            "description": "DOUBT only."
+                          },
+                          "tell_cue": {
+                            "type": "string",
+                            "description": "A regular's claim: what the pilot noticed. It may mean nothing."
+                          },
+                          "nervous_cue": {
+                            "type": "string",
+                            "description": "The pilot's claim: the second flinched."
+                          },
+                          "timed_out": {
+                            "type": "boolean",
+                            "description": "Present and true when the server took this move for the pilot at the deadline."
+                          }
+                        },
+                        "required": [
+                          "step_no",
+                          "kind",
+                          "round",
+                          "seat",
+                          "lines",
+                          "seats",
+                          "flipped"
+                        ]
+                      },
+                      "description": "In order, ending at hand.last_step_no."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "steps",
+                    "terms"
+                  ],
+                  "description": "What the request did, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/table/answer": {
+      "post": {
+        "summary": "Answer a claim",
+        "tags": [
+          "casino"
+        ],
+        "description": "Answers an ANSWER decision: lets another seat's claim stand, or doubts it. A move sent again counts once.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "handId",
+                  "decisionNo"
+                ],
+                "properties": {
+                  "handId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "decisionNo": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "doubt": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the request did, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "LONG_TABLE_ACTION_RESULT_OK",
+                        "LONG_TABLE_ACTION_RESULT_ALREADY_APPLIED",
+                        "LONG_TABLE_ACTION_RESULT_TABLE_USED",
+                        "LONG_TABLE_ACTION_RESULT_SECOND_UNAVAILABLE",
+                        "LONG_TABLE_ACTION_RESULT_NO_HAND",
+                        "LONG_TABLE_ACTION_RESULT_HAND_OVER",
+                        "LONG_TABLE_ACTION_RESULT_DECISION_CLOSED",
+                        "LONG_TABLE_ACTION_RESULT_WRONG_MOVE",
+                        "LONG_TABLE_ACTION_RESULT_CARD_NOT_HELD"
+                      ]
+                    },
+                    "hand": {
+                      "$ref": "#/components/schemas/LongTableHand"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step_no": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_STEP_KIND_DEAL",
+                              "LONG_TABLE_STEP_KIND_ROUND",
+                              "LONG_TABLE_STEP_KIND_CLAIM",
+                              "LONG_TABLE_STEP_KIND_YIELD",
+                              "LONG_TABLE_STEP_KIND_ACCEPT",
+                              "LONG_TABLE_STEP_KIND_STAND",
+                              "LONG_TABLE_STEP_KIND_DOUBT",
+                              "LONG_TABLE_STEP_KIND_END"
+                            ]
+                          },
+                          "round": {
+                            "type": "integer"
+                          },
+                          "seat": {
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "text"
+                              ]
+                            }
+                          },
+                          "seats": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "regular_id": {
+                                  "type": "string"
+                                },
+                                "score": {
+                                  "type": "integer"
+                                },
+                                "catches": {
+                                  "type": "integer"
+                                },
+                                "cards_left": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "regular_id",
+                                "score",
+                                "catches",
+                                "cards_left"
+                              ]
+                            }
+                          },
+                          "flipped": {
+                            "type": "object",
+                            "properties": {
+                              "sun": {
+                                "type": "integer"
+                              },
+                              "gate": {
+                                "type": "integer"
+                              },
+                              "key": {
+                                "type": "integer"
+                              },
+                              "lamp": {
+                                "type": "integer"
+                              },
+                              "blank": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "sun",
+                              "gate",
+                              "key",
+                              "lamp",
+                              "blank"
+                            ]
+                          },
+                          "claimer_seat": {
+                            "type": "integer",
+                            "description": "ACCEPT, STAND and DOUBT."
+                          },
+                          "target_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "The round's sign; absent on DEAL and END."
+                          },
+                          "revealed_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "DOUBT only: the flipped card."
+                          },
+                          "claim_was_true": {
+                            "type": "boolean",
+                            "description": "DOUBT only."
+                          },
+                          "tell_cue": {
+                            "type": "string",
+                            "description": "A regular's claim: what the pilot noticed. It may mean nothing."
+                          },
+                          "nervous_cue": {
+                            "type": "string",
+                            "description": "The pilot's claim: the second flinched."
+                          },
+                          "timed_out": {
+                            "type": "boolean",
+                            "description": "Present and true when the server took this move for the pilot at the deadline."
+                          }
+                        },
+                        "required": [
+                          "step_no",
+                          "kind",
+                          "round",
+                          "seat",
+                          "lines",
+                          "seats",
+                          "flipped"
+                        ]
+                      },
+                      "description": "In order, ending at hand.last_step_no."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "steps",
+                    "terms"
+                  ],
+                  "description": "What the request did, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/casino/table/leave": {
+      "post": {
+        "summary": "Leave the card table",
+        "tags": [
+          "casino"
+        ],
+        "description": "Leaves the running hand: the prize is forfeit and today's table stays used.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "handId"
+                ],
+                "properties": {
+                  "handId": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the request did, or why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "LONG_TABLE_ACTION_RESULT_OK",
+                        "LONG_TABLE_ACTION_RESULT_ALREADY_APPLIED",
+                        "LONG_TABLE_ACTION_RESULT_TABLE_USED",
+                        "LONG_TABLE_ACTION_RESULT_SECOND_UNAVAILABLE",
+                        "LONG_TABLE_ACTION_RESULT_NO_HAND",
+                        "LONG_TABLE_ACTION_RESULT_HAND_OVER",
+                        "LONG_TABLE_ACTION_RESULT_DECISION_CLOSED",
+                        "LONG_TABLE_ACTION_RESULT_WRONG_MOVE",
+                        "LONG_TABLE_ACTION_RESULT_CARD_NOT_HELD"
+                      ]
+                    },
+                    "hand": {
+                      "$ref": "#/components/schemas/LongTableHand"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step_no": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_STEP_KIND_DEAL",
+                              "LONG_TABLE_STEP_KIND_ROUND",
+                              "LONG_TABLE_STEP_KIND_CLAIM",
+                              "LONG_TABLE_STEP_KIND_YIELD",
+                              "LONG_TABLE_STEP_KIND_ACCEPT",
+                              "LONG_TABLE_STEP_KIND_STAND",
+                              "LONG_TABLE_STEP_KIND_DOUBT",
+                              "LONG_TABLE_STEP_KIND_END"
+                            ]
+                          },
+                          "round": {
+                            "type": "integer"
+                          },
+                          "seat": {
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "text"
+                              ]
+                            }
+                          },
+                          "seats": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "seat": {
+                                  "type": "integer"
+                                },
+                                "regular_id": {
+                                  "type": "string"
+                                },
+                                "score": {
+                                  "type": "integer"
+                                },
+                                "catches": {
+                                  "type": "integer"
+                                },
+                                "cards_left": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "seat",
+                                "regular_id",
+                                "score",
+                                "catches",
+                                "cards_left"
+                              ]
+                            }
+                          },
+                          "flipped": {
+                            "type": "object",
+                            "properties": {
+                              "sun": {
+                                "type": "integer"
+                              },
+                              "gate": {
+                                "type": "integer"
+                              },
+                              "key": {
+                                "type": "integer"
+                              },
+                              "lamp": {
+                                "type": "integer"
+                              },
+                              "blank": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "sun",
+                              "gate",
+                              "key",
+                              "lamp",
+                              "blank"
+                            ]
+                          },
+                          "claimer_seat": {
+                            "type": "integer",
+                            "description": "ACCEPT, STAND and DOUBT."
+                          },
+                          "target_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "The round's sign; absent on DEAL and END."
+                          },
+                          "revealed_sign": {
+                            "type": "string",
+                            "enum": [
+                              "LONG_TABLE_SIGN_UNSPECIFIED",
+                              "LONG_TABLE_SIGN_SUN",
+                              "LONG_TABLE_SIGN_GATE",
+                              "LONG_TABLE_SIGN_KEY",
+                              "LONG_TABLE_SIGN_LAMP",
+                              "LONG_TABLE_SIGN_BLANK"
+                            ],
+                            "description": "DOUBT only: the flipped card."
+                          },
+                          "claim_was_true": {
+                            "type": "boolean",
+                            "description": "DOUBT only."
+                          },
+                          "tell_cue": {
+                            "type": "string",
+                            "description": "A regular's claim: what the pilot noticed. It may mean nothing."
+                          },
+                          "nervous_cue": {
+                            "type": "string",
+                            "description": "The pilot's claim: the second flinched."
+                          },
+                          "timed_out": {
+                            "type": "boolean",
+                            "description": "Present and true when the server took this move for the pilot at the deadline."
+                          }
+                        },
+                        "required": [
+                          "step_no",
+                          "kind",
+                          "round",
+                          "seat",
+                          "lines",
+                          "seats",
+                          "flipped"
+                        ]
+                      },
+                      "description": "In order, ending at hand.last_step_no."
+                    },
+                    "terms": {
+                      "$ref": "#/components/schemas/CasinoTerms"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "steps",
+                    "terms"
+                  ],
+                  "description": "What the request did, or why not."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -37135,7 +39637,7 @@
     },
     {
       "name": "casino",
-      "description": "The casino ringworld's terms, race, grand leave and loan."
+      "description": "The casino ringworld's terms, race, grand leave, loan and card table."
     }
   ]
 }

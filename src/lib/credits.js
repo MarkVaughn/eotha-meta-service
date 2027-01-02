@@ -54,6 +54,7 @@ export const CREDIT_REASONS = Object.freeze({
   MEGASTRUCTURE_ARRIVAL: 'MEGASTRUCTURE_ARRIVAL', // the structure's H3 Res 5 region
   CASINO_RACE_ENTRY: 'CASINO_RACE_ENTRY', // ticket nonce
   CASINO_RACE_PRIZE: 'CASINO_RACE_PRIZE', // ticket nonce
+  CASINO_TABLE_PRIZE: 'CASINO_TABLE_PRIZE', // Long Table hand id
   CASINO_LEAVE: 'CASINO_LEAVE', // station id
   CASINO_LOAN: 'CASINO_LOAN', // station id
   CASINO_LOAN_REPAYMENT: 'CASINO_LOAN_REPAYMENT' // hail receipt or docked receipt nonce

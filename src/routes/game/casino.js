@@ -133,7 +133,7 @@ export default async function casinoRoutes(fastify) {
   }, async (request) => casinoTerms(prisma, request.user.sub, Date.now()));
 
   fastify.post('/casino/race', {
-    schema: schema('Buy a race ticket', 'Docked at a casino: charges the entry fee and answers a signed ticket to one run of the Inner Track. None is sold while the day\'s paid prizes, those of tickets still running and one more would pass the daily limit.', raceResponses, dockBody),
+    schema: schema('Buy a race ticket', 'Docked at a casino: charges the entry fee and answers a signed ticket to one run of the Inner Track. While the pilot holds a ticket of this casino that is neither settled nor expired, answers that ticket again and charges nothing. None is sold while the day\'s paid prizes, those of tickets still running and one more would pass the daily limit.', raceResponses, dockBody),
     config: { docked: 'gated' },
     preHandler: fastify.requireClaimKey
   }, async (request, reply) => {
@@ -149,8 +149,8 @@ export default async function casinoRoutes(fastify) {
     if (refused) return reply.code(refused[0]).send(refused[1]);
     const playerId = request.user.sub;
     return serve(request, async (tx) => {
-      const row = await sellRaceTicket(tx, playerId, request.body.dockedReceipt, nowMs);
-      return { charged: row.entryFeeCredits, ticket: signRaceTicket(voucherKey, row) };
+      const { row, charged } = await sellRaceTicket(tx, playerId, request.body.dockedReceipt, nowMs);
+      return { charged, ticket: signRaceTicket(voucherKey, row) };
     });
   });
 

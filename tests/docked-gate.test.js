@@ -21,7 +21,8 @@ const GATED = [
   'GET /game/intel/pool', 'POST /game/intel/gather',
   'POST /game/missions/accept', 'POST /game/missions/abandon', 'POST /game/missions/disembark', 'POST /game/missions/complete',
   'POST /ship/upgrade', 'POST /ship/repair',
-  'POST /game/casino/race', 'POST /game/casino/leave', 'POST /game/casino/loan'
+  'POST /game/casino/race', 'POST /game/casino/leave', 'POST /game/casino/loan', 'POST /game/casino/table',
+  'POST /game/casino/table/sit'
 ];
 // Only what a broke or unwelcome pilot needs to recover: selling cargo and charts, undocking, and paying its customs fines
 // and the house's loan.
