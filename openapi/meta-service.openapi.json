@@ -31306,6 +31306,16 @@
                           "required": [
                             "color"
                           ]
+                        },
+                        "species": {
+                          "type": "string",
+                          "enum": [
+                            "human",
+                            "reef",
+                            "flint",
+                            "plume"
+                          ],
+                          "description": "Cosmetic. Absent when none is saved; draw the pilot as human."
                         }
                       },
                       "required": [
@@ -31398,7 +31408,7 @@
         "tags": [
           "onboarding"
         ],
-        "description": "Sets the pilot's name, gender preference and portrait, once: they are fixed from then on, and the starter captain takes the name. Rolls the pilot's backstory and starts the story at STORY_STANCE. The answer carries a reissued token. Refused when the name or portrait is not allowed (400) or the pilot already has a name (409).",
+        "description": "Sets the pilot's name, gender preference and portrait, once: they are fixed from then on (a portrait saved without a species can be given one once, POST /game/onboarding/pilot/species), and the starter captain takes the name. Rolls the pilot's backstory and starts the story at STORY_STANCE. The answer carries a reissued token. Refused when the name or portrait is not allowed (400) or the pilot already has a name (409).",
         "requestBody": {
           "required": true,
           "content": {
@@ -31590,6 +31600,15 @@
                             ]
                           }
                         }
+                      },
+                      "species": {
+                        "type": "string",
+                        "enum": [
+                          "human",
+                          "reef",
+                          "flint",
+                          "plume"
+                        ]
                       }
                     }
                   }
@@ -31789,6 +31808,16 @@
                           "required": [
                             "color"
                           ]
+                        },
+                        "species": {
+                          "type": "string",
+                          "enum": [
+                            "human",
+                            "reef",
+                            "flint",
+                            "plume"
+                          ],
+                          "description": "Cosmetic. Absent when none is saved; draw the pilot as human."
                         }
                       },
                       "required": [
@@ -31878,6 +31907,342 @@
                     "error": {
                       "type": "string",
                       "description": "The cause, one of: pilot_already_named."
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Machine-readable cause, for example docked_receipt_required."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "More detail; present on validation failures, internal errors and 503s."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (code rate_limited) or too many requests in flight for the pilot (code too_many_requests_in_flight); see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request (code internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/onboarding/pilot/species": {
+      "post": {
+        "summary": "Save the species of a pilot without one",
+        "tags": [
+          "onboarding"
+        ],
+        "description": "Adds the species to the saved portrait of a named pilot who has none, once, for a choice made before the service kept it. It is cosmetic. The same species again answers the same and changes nothing. The answer carries a reissued token. Refused when the pilot has no name or no portrait (409 pilot_portrait_missing) or already has another species (409 pilot_species_already_set).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "species"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "species": {
+                    "type": "string",
+                    "enum": [
+                      "human",
+                      "reef",
+                      "flint",
+                      "plume"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The portrait holds the species. The token carries it to the engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "needsPilotSetup": {
+                      "type": "boolean",
+                      "description": "True until the pilot has been named (POST /game/onboarding/pilot)."
+                    },
+                    "pilotName": {
+                      "type": [
+                        "null",
+                        "string"
+                      ],
+                      "description": "The pilot's in-world name; null until named. A pilot from before pilot setup is \"Bob\"."
+                    },
+                    "gender": {
+                      "type": [
+                        "null",
+                        "string"
+                      ],
+                      "description": "The gender preference chosen at setup (female, male or nonbinary); null before it."
+                    },
+                    "portrait": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "gender": {
+                          "type": "string",
+                          "enum": [
+                            "female",
+                            "male",
+                            "nonbinary"
+                          ]
+                        },
+                        "bodyType": {
+                          "type": "string",
+                          "enum": [
+                            "slim",
+                            "average",
+                            "athletic",
+                            "heavy"
+                          ]
+                        },
+                        "age": {
+                          "type": "string",
+                          "enum": [
+                            "young",
+                            "adult",
+                            "middle",
+                            "elder"
+                          ]
+                        },
+                        "skin": {
+                          "type": "string",
+                          "enum": [
+                            "porcelain",
+                            "fair",
+                            "sand",
+                            "olive",
+                            "tan",
+                            "bronze",
+                            "umber",
+                            "ebony"
+                          ]
+                        },
+                        "eyes": {
+                          "type": "string",
+                          "enum": [
+                            "brown",
+                            "hazel",
+                            "green",
+                            "blue",
+                            "grey",
+                            "amber"
+                          ]
+                        },
+                        "hair": {
+                          "type": "object",
+                          "properties": {
+                            "style": {
+                              "type": "string",
+                              "enum": [
+                                "bald",
+                                "buzz",
+                                "short",
+                                "quiff",
+                                "curtains",
+                                "bob",
+                                "long",
+                                "ponytail",
+                                "bun",
+                                "mohawk",
+                                "afro"
+                              ]
+                            },
+                            "color": {
+                              "type": "string",
+                              "enum": [
+                                "black",
+                                "espresso",
+                                "chestnut",
+                                "auburn",
+                                "copper",
+                                "blonde",
+                                "ash",
+                                "silver",
+                                "white",
+                                "teal",
+                                "magenta",
+                                "violet"
+                              ]
+                            },
+                            "facial": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "stubble",
+                                "moustache",
+                                "goatee",
+                                "beard"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "style",
+                            "color",
+                            "facial"
+                          ]
+                        },
+                        "accessories": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "glasses",
+                              "visor",
+                              "earring",
+                              "headset",
+                              "eyepatch",
+                              "scar",
+                              "implant",
+                              "cap"
+                            ]
+                          }
+                        },
+                        "clothes": {
+                          "type": "object",
+                          "properties": {
+                            "style": {
+                              "type": "string",
+                              "enum": [
+                                "jumpsuit",
+                                "uniform",
+                                "jacket",
+                                "coat",
+                                "robe",
+                                "apron",
+                                "armor",
+                                "hood",
+                                "overalls"
+                              ],
+                              "description": "Absent when the request named none."
+                            },
+                            "color": {
+                              "type": "string",
+                              "enum": [
+                                "slate",
+                                "navy",
+                                "teal",
+                                "olive",
+                                "rust",
+                                "plum",
+                                "charcoal",
+                                "sand"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "color"
+                          ]
+                        },
+                        "species": {
+                          "type": "string",
+                          "enum": [
+                            "human",
+                            "reef",
+                            "flint",
+                            "plume"
+                          ],
+                          "description": "Cosmetic. Absent when none is saved; draw the pilot as human."
+                        }
+                      },
+                      "required": [
+                        "gender",
+                        "bodyType",
+                        "age",
+                        "skin",
+                        "eyes",
+                        "hair",
+                        "accessories",
+                        "clothes"
+                      ],
+                      "description": "The portrait saved at pilot setup; null before it, and for a pilot from before pilot setup."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "The session token re-signed with the pilot's new identity and ship attributes; use it from now on."
+                    }
+                  },
+                  "required": [
+                    "needsPilotSetup",
+                    "pilotName",
+                    "gender",
+                    "portrait",
+                    "token"
+                  ],
+                  "description": "The portrait holds the species. The token carries it to the engine."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation (code FST_ERR_VALIDATION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session token, or it no longer names a live login (code session_revoked) or the current authority revision (code token_stale).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The pilot has no saved name and portrait, or already has another species.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The pilot has no saved name and portrait, or already has another species.",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer",
+                      "description": "The HTTP status; present on Fastify errors (validation failures) and internal errors."
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "The cause, one of: pilot_portrait_missing, pilot_species_already_set."
                     },
                     "code": {
                       "type": "string",

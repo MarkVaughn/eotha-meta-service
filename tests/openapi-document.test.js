@@ -26,7 +26,7 @@ const GROUP_ROUTES = {
   captain: ['GET /game/captain', 'POST /game/captain/trait', 'POST /game/captain/rest'],
   'captain-retirement': ['GET /game/captain/retired', 'POST /game/captain/retire', 'POST /game/captain/doctrine', 'POST /game/captain/jury-rig'],
   onboarding: [
-    'GET /game/onboarding/pilot', 'POST /game/onboarding/pilot', 'GET /game/onboarding', 'POST /game/onboarding/stance',
+    'GET /game/onboarding/pilot', 'POST /game/onboarding/pilot', 'POST /game/onboarding/pilot/species', 'GET /game/onboarding', 'POST /game/onboarding/stance',
     'POST /game/onboarding/motivation', 'POST /game/onboarding/advance', 'POST /game/onboarding/skip', 'POST /game/settings/player-hails'
   ],
   dock: ['GET /game/dock/berth/permits', 'POST /game/dock/berth'],

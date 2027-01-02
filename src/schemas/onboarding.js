@@ -92,7 +92,8 @@ const portrait = nullable({
     clothes: object({
       style: enumOf(PORTRAIT_OPTIONS.clothesStyle, { description: 'Absent when the request named none.' }),
       color: enumOf(PORTRAIT_OPTIONS.clothesColor)
-    }, { required: ['color'] })
+    }, { required: ['color'] }),
+    species: enumOf(PORTRAIT_OPTIONS.species, { description: 'Cosmetic. Absent when none is saved; draw the pilot as human.' })
   }, { required: ['gender', 'bodyType', 'age', 'skin', 'eyes', 'hair', 'accessories', 'clothes'] }),
   description: 'The portrait saved at pilot setup; null before it, and for a pilot from before pilot setup.'
 });
@@ -129,6 +130,18 @@ export const namePilotResponses = {
     { validated: true }
   ),
   409: codedRefusal(['pilot_already_named'], 'The pilot already has a name; it is fixed once set.')
+};
+
+export const pilotSpeciesResponses = {
+  200: {
+    ...object({ ...pilotFields, token: tokenProperty }, { required: [...pilotRequired, 'token'] }),
+    description: 'The portrait holds the species. The token carries it to the engine.'
+  },
+  ...standardErrors({ validated: true }),
+  409: codedRefusal(
+    ['pilot_portrait_missing', 'pilot_species_already_set'],
+    'The pilot has no saved name and portrait, or already has another species.'
+  )
 };
 
 export const onboardingResponses = {

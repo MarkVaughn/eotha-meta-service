@@ -10,8 +10,8 @@ import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
 import { closeExpiredMissions } from '../../lib/mission-abandon.js';
 import { addSharedSchemas } from '../../schemas/index.js';
 import {
-  advanceResponses, motivationResponses, namePilotResponses, onboardingResponses, pilotResponses, playerHailsResponses, skipResponses,
-  stanceResponses
+  advanceResponses, motivationResponses, namePilotResponses, onboardingResponses, pilotResponses, pilotSpeciesResponses,
+  playerHailsResponses, skipResponses, stanceResponses
 } from '../../schemas/onboarding.js';
 import { SECURITY } from '../../schemas/shared.js';
 
@@ -20,7 +20,7 @@ const oneOf = (values) => ({ type: 'string', enum: values });
 const pilotSchema = {
   tags: ['onboarding'],
   summary: 'Name the pilot',
-  description: 'Sets the pilot\'s name, gender preference and portrait, once: they are fixed from then on, and the starter captain takes the name. Rolls the pilot\'s backstory and starts the story at STORY_STANCE. The answer carries a reissued token. Refused when the name or portrait is not allowed (400) or the pilot already has a name (409).',
+  description: 'Sets the pilot\'s name, gender preference and portrait, once: they are fixed from then on (a portrait saved without a species can be given one once, POST /game/onboarding/pilot/species), and the starter captain takes the name. Rolls the pilot\'s backstory and starts the story at STORY_STANCE. The answer carries a reissued token. Refused when the name or portrait is not allowed (400) or the pilot already has a name (409).',
   security: SECURITY,
   response: namePilotResponses,
   body: {
@@ -53,7 +53,8 @@ const pilotSchema = {
             type: 'object',
             required: ['color'],
             properties: { style: oneOf(PORTRAIT_OPTIONS.clothesStyle), color: oneOf(PORTRAIT_OPTIONS.clothesColor) }
-          }
+          },
+          species: oneOf(PORTRAIT_OPTIONS.species)
         }
       }
     }
@@ -65,6 +66,11 @@ const bodyOf = (properties, docs) => ({
   security: SECURITY,
   ...docs,
   body: { type: 'object', required: Object.keys(properties), additionalProperties: false, properties }
+});
+const speciesSchema = bodyOf({ species: oneOf(PORTRAIT_OPTIONS.species) }, {
+  summary: 'Save the species of a pilot without one',
+  description: 'Adds the species to the saved portrait of a named pilot who has none, once, for a choice made before the service kept it. It is cosmetic. The same species again answers the same and changes nothing. The answer carries a reissued token. Refused when the pilot has no name or no portrait (409 pilot_portrait_missing) or already has another species (409 pilot_species_already_set).',
+  response: pilotSpeciesResponses
 });
 const stanceSchema = bodyOf({ stance: oneOf(STANCES) }, {
   summary: 'Take a stance on the pilot\'s story',
@@ -115,6 +121,8 @@ const MESSAGES = {
   pilot_name_profane: 'That name is not allowed.',
   pilot_portrait_invalid: 'The portrait needs the same gender as the pilot.',
   pilot_already_named: 'This pilot already has a name.',
+  pilot_portrait_missing: 'This pilot has no saved name and portrait yet.',
+  pilot_species_already_set: 'This pilot already has a species.',
   onboarding_wrong_step: 'That is not the current step of your onboarding.',
   onboarding_step_incomplete: 'That step is not done yet.',
   onboarding_crew_roster_full: 'No berth and no Harbor Standby place is free for your navigator. Make room and retry.',
@@ -182,6 +190,26 @@ export default async function onboardingRoutes(fastify, opts) {
       onboarding: await onboardingOf(prisma, playerId),
       token: await tokenFor(request, outcome.ship)
     };
+  });
+
+  // Adds a species to a portrait saved without one; one already saved never changes.
+  fastify.post('/onboarding/pilot/species', { schema: speciesSchema, config: { docked: 'none' } }, async (request, reply) => {
+    const { species } = request.body;
+    const playerId = request.user.sub;
+    const outcome = await prisma.$transaction(async (tx) => {
+      // Under the pilot's lock, so of two requests at once the second reads what the first saved.
+      const ship = await lockActiveShip(tx, request.user);
+      const { pilotNamedAt, pilotPortrait } = await tx.player.findUnique({ where: { id: playerId }, select: PILOT_FIELDS });
+      if (!pilotNamedAt || !pilotPortrait) return { refused: 'pilot_portrait_missing' };
+      if (!pilotPortrait.species) {
+        await tx.player.update({ where: { id: playerId }, data: { pilotPortrait: { ...pilotPortrait, species } } });
+      } else if (pilotPortrait.species !== species) {
+        return { refused: 'pilot_species_already_set' };
+      }
+      return { ship };
+    });
+    if (outcome.refused) return refuse(reply, 409, outcome.refused);
+    return { ...pilotView(await readPilot(playerId)), token: await tokenFor(request, outcome.ship) };
   });
 
   // The token of `ship` as it now stands (lockActiveShip's result, its factions claim read again).

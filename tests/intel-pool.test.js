@@ -148,7 +148,7 @@ describe('GET /game/intel/pool: standing sets the clearance band', () => {
       const { res, body } = await atFaction(-600);
       assert.equal(res.statusCode, 200);
       assert.equal(body.clearance, 'INTEL_CLEARANCE_SYNDICATE_TAP');
-      assert.equal(body.clearance_banner, '[UNREGISTERED SYNDICATE TAP]');
+      assert.equal(body.clearance_banner, '[UNREGISTERED TITHE TAP]');
     } finally {
       stationServices.isLowSecDock = original;
     }
@@ -193,7 +193,7 @@ describe('GET /game/intel/pool: standing sets the clearance band', () => {
     assert.equal((await call(pilot, 'POST', '/game/intel/gather', gatherBody(receipt, 4, 250))).statusCode, 404);
   });
 
-  test('sends the Syndicate backchannel\'s terms at a low-security dock', async () => {
+  test('sends the Velvet backchannel\'s terms at a low-security dock', async () => {
     const original = stationServices.isLowSecDock;
     stationServices.isLowSecDock = () => true;
     try {
