@@ -77,6 +77,22 @@ describe('a trail', () => {
     assert.deepEqual([book.arrival_reward_credits, book.trails.length, book.trails[0].evidence_chance_pct], [1000, 1, 25]);
   });
 
+  test('keeps the line of each clue that carried one, oldest first', async () => {
+    const pilot = await newPilot('Trail');
+    const at = Date.now() - 60_000;
+    await relay(pilot, trailClaim(pilot, EVIDENCE, { issuedAtMs: at + 2, text: 'A transit tag.' }));
+    await relay(pilot, trailClaim(pilot, NO_EVIDENCE, { issuedAtMs: at + 1 }));
+    const rumour = trailClaim(pilot, RUMOUR, { issuedAtMs: at, text: 'A dark system.' });
+    await relay(pilot, rumour);
+    await relay(pilot, rumour);
+    assert.deepEqual((await journal(pilot)).trails[0].clues, [
+      { event: 'MEGASTRUCTURE_TRAIL_EVENT_RUMOUR', text: 'A dark system.', issued_at_ms: at },
+      { event: 'MEGASTRUCTURE_TRAIL_EVENT_EVIDENCE', text: 'A transit tag.', issued_at_ms: at + 2 }
+    ]);
+    const changed = { ...trailClaim(pilot, BEARING, { text: 'Signed.' }), text: 'Changed.' };
+    assert.equal((await relay(pilot, changed)).result, result('REJECTED'));
+  });
+
   test('pays when a clue from before the arrival is delivered after it, and not for one from after', async () => {
     const late = await newPilot('Trail');
     const at = Date.now() - 60_000;

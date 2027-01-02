@@ -50,7 +50,8 @@ export function trailClaim(pilot, event, overrides = {}, signer = rtseKey) {
     Buffer.from('EOTHA_MEGASTRUCTURE_TRAIL_V1', 'ascii'),
     str(claim.pilotId), u32(claim.kind), str(claim.regionH3), u32(claim.event), str(claim.sourceRef), str(claim.cellH3),
     str(claim.systemH3), str(claim.bearingSystemH3), f64(claim.bearingLatitude), f64(claim.bearingLongitude),
-    f64(claim.bearingDeg), u32(claim.evidenceChancePct), u32(claim.evidenceGuaranteedTry), u64(claim.issuedAtMs)
+    f64(claim.bearingDeg), u32(claim.evidenceChancePct), u32(claim.evidenceGuaranteedTry), u64(claim.issuedAtMs),
+    ...(claim.text ? [str(claim.text)] : [])
   ]);
   return { ...claim, signature: sign(null, payload, signer).toString('base64') };
 }

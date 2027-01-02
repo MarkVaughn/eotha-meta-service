@@ -15,8 +15,8 @@ CONTRACTS_SHIP_STATE_ENTRY="eotha/internal/v1/ship_state.js"
 CONTRACTS_CALLSIGN_ENTRY="callsigns.js"
 # The hand-written TypeScript (eotha-contracts src/, copied to gen/ts/) vendored beside the generated bindings.
 CONTRACTS_HAND_WRITTEN="callsigns factions"
-# DockedReceipt golden fixtures, ship state and call sign vectors in eotha-contracts testdata/, vendored byte for byte under tests/fixtures/contracts/.
-CONTRACTS_GOLDEN_FIXTURES="docked_receipt_v5_golden.json docked_receipt_body.schema.json ship_state_vectors.json callsign_vectors.json relay/megastructure_trail_claim_golden.json relay/casino_race_claim_golden.json relay/casino_race_ticket_golden.json relay/station_hail_receipt_golden.json"
+# DockedReceipt and relay record golden fixtures, ship state and call sign vectors in eotha-contracts testdata/, vendored byte for byte under tests/fixtures/contracts/.
+CONTRACTS_GOLDEN_FIXTURES="docked_receipt_v5_golden.json docked_receipt_body.schema.json ship_state_vectors.json callsign_vectors.json relay/away_team_claim_golden.json relay/away_crew_manifest_golden.json relay/megastructure_trail_claim_golden.json relay/casino_race_claim_golden.json relay/casino_race_ticket_golden.json relay/station_hail_receipt_golden.json"
 # The base price of every commodity, vendored byte for byte as src/lib/contracts/commodities.json.
 CONTRACTS_COMMODITIES="commodities.json"
 

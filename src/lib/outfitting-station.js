@@ -1,6 +1,6 @@
 import { DockClass, DockableKind, SecurityLevel, Wealth } from './contracts/penalty/eotha/common/v1/sector.js';
 import { ComponentType, QualityGrade } from './contracts/penalty/eotha/common/v1/ship.js';
-import { UNSOLD_QUALITY_GRADES } from '../config/outfitting.js';
+import { EXOTIC_QUALITY, UNSOLD_QUALITY_GRADES } from '../config/outfitting.js';
 
 // The enum numbers this service knows, UNSPECIFIED excluded. A signed number outside these (a value a newer engine
 // signs) is read as unknown, so it grants nothing that depends on it.
@@ -142,7 +142,8 @@ export function landerStockRefusal(receipt, { targetTier, qualityGrade }) {
  * type with no entry is not stocked), `stockedQualityMask` (bit n for QualityGrade n) and `artisanMaxTier` (the
  * tier Artisan work stops at, 0 for no cap of its own). The engine's catalog has no lander entry (landers have
  * their own stock, see `landerStockRefusal`), and tier 0 removes a part rather than buying one, so neither is
- * checked here. At a casino ringworld a lander is checked like any other purchase, and refused.
+ * checked here. At a casino ringworld a lander is checked like any other purchase, and refused. No dock stocks
+ * EXOTIC: the workshop of a dock that handles the type at the tier works on an exotic part, so its grades are not read.
  */
 export function upgradeStockRefusal(receipt, { componentType, targetTier, qualityGrade }) {
   // A casino ringworld sells exactly what it lists, landers included.
@@ -163,7 +164,7 @@ export function upgradeStockRefusal(receipt, { componentType, targetTier, qualit
       maxTier: entry.maxTier
     };
   }
-  if (!(receipt.stockedQualityMask & (1 << QualityGrade[`QUALITY_GRADE_${qualityGrade}`]))) {
+  if (qualityGrade !== EXOTIC_QUALITY && !(receipt.stockedQualityMask & (1 << QualityGrade[`QUALITY_GRADE_${qualityGrade}`]))) {
     return { error: `This dock does not stock ${qualityGrade} grade components.`, code: 'quality_not_stocked', componentType, qualityGrade };
   }
   if (qualityGrade === 'ARTISAN' && receipt.artisanMaxTier > 0 && targetTier > receipt.artisanMaxTier) {
@@ -177,3 +178,18 @@ export function upgradeStockRefusal(receipt, { componentType, targetTier, qualit
   }
   return null;
 }
+
+/**
+ * The coded 403 body when the dock `receipt` vouches for does not sell a `componentType` of `targetTier` and
+ * `qualityGrade`, or null: the lander by the lander stock (a casino ringworld's catalog apart), everything else by
+ * the signed outfitting catalog.
+ */
+export const stockRefusal = (receipt, { componentType, targetTier, qualityGrade }) => (
+  componentType === 'LANDER' && !isCasinoDock(receipt)
+    ? landerStockRefusal(receipt, { targetTier, qualityGrade })
+    : upgradeStockRefusal(receipt, { componentType, targetTier, qualityGrade })
+);
+
+/** Whether the workshop of the dock `receipt` vouches for handles a `componentType` at `tier`, whatever its grades. */
+export const dockHandles = (receipt, componentType, tier) =>
+  stockRefusal(receipt, { componentType, targetTier: tier, qualityGrade: EXOTIC_QUALITY }) === null;

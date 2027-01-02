@@ -39,9 +39,9 @@ const quote = (from, to, extra = {}) => quoteOutfit({ from, to, tierCost: upgrad
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
 
 describe('quality grades', () => {
-  test('price and effectiveness multipliers: cheap 0.60x/0.85x, basic 1.0x, artisan 2.5x/1.18x', () => {
-    assert.deepEqual({ ...QUALITY_PRICE_MULT }, { CHEAP: 0.6, BASIC: 1.0, ARTISAN: 2.5 });
-    assert.deepEqual({ ...QUALITY_EFFECTIVENESS }, { CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18 });
+  test('price and effectiveness multipliers: cheap 0.60x/0.85x, basic 1.0x, artisan 2.5x/1.18x, exotic 1.15x/1.35x', () => {
+    assert.deepEqual({ ...QUALITY_PRICE_MULT }, { CHEAP: 0.6, BASIC: 1.0, ARTISAN: 2.5, EXOTIC: 1.15 });
+    assert.deepEqual({ ...QUALITY_EFFECTIVENESS }, { CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18, EXOTIC: 1.35 });
   });
 
   test('a missing or unknown grade is BASIC', () => {

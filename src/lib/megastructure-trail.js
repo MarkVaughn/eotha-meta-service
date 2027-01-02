@@ -110,7 +110,8 @@ export async function applyTrailClaim(tx, user, claim) {
           bearingDeg: claim.bearingDeg
         }),
         evidenceChancePct: claim.evidenceChancePct,
-        evidenceGuaranteedTry: claim.evidenceGuaranteedTry
+        evidenceGuaranteedTry: claim.evidenceGuaranteedTry,
+        text: claim.text
       }
     });
     const paid = await payArrival(tx, user, trail);

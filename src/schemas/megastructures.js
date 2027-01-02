@@ -1,7 +1,7 @@
 import { MEGASTRUCTURE_KINDS } from '../config/megastructure.js';
 import { megastructureKindToJSON } from '../lib/contracts/penalty/eotha/common/v1/sector.js';
 import { tokenProperty } from './common.js';
-import { array, claimKeyUnavailable, enumOf, integer, number, object, standardErrors } from './shared.js';
+import { array, claimKeyUnavailable, enumOf, integer, number, object, standardErrors, string } from './shared.js';
 
 // Answer schemas of the megastructure routes (src/routes/game/megastructures.js; see src/schemas/shared.js for the rules).
 
@@ -22,10 +22,16 @@ export const MegastructureTrail = {
       bearing_deg: { type: 'number', description: 'Degrees clockwise from true north.' }
     }, { required: ['system_h3', 'latitude', 'longitude', 'bearing_deg'] }), { description: 'At most 2, each from another system, oldest first.' }),
     evidence_chance_pct: { type: 'integer', description: 'As signed on the rumour; 0 when no rumour is recorded.' },
-    evidence_guaranteed_try: { type: 'integer', description: 'As signed on the rumour; 0 when no rumour is recorded.' }
+    evidence_guaranteed_try: { type: 'integer', description: 'As signed on the rumour; 0 when no rumour is recorded.' },
+    clues: array(object({
+      event: enumOf(['RUMOUR', 'EVIDENCE', 'NO_EVIDENCE', 'BEARING', 'LOCATED', 'ARRIVED'].map((event) => `MEGASTRUCTURE_TRAIL_EVENT_${event}`)),
+      text: string,
+      issued_at_ms: integer
+    }, { required: ['event', 'text', 'issued_at_ms'] }), { description: 'The journal lines of the clues so far, oldest first: one for each applied claim that carried one.' })
   }, {
     required: [
-      'kind', 'region_h3', 'step', 'tries', 'cell_h3', 'system_h3', 'bearings', 'evidence_chance_pct', 'evidence_guaranteed_try'
+      'kind', 'region_h3', 'step', 'tries', 'cell_h3', 'system_h3', 'bearings', 'evidence_chance_pct', 'evidence_guaranteed_try',
+      'clues'
     ]
   })
 };
@@ -60,4 +66,19 @@ export const trailClaimResponses = {
   },
   ...standardErrors({ validated: true }),
   503: claimKeyUnavailable
+};
+
+export const shellworldTermsResponses = {
+  200: {
+    ...object({
+      region_h3: { type: 'string', description: 'The shellworld\'s H3 Res 5 region, as asked.' },
+      week: { type: 'integer', description: 'This week, as a run permit numbers it.' },
+      run_used: { type: 'boolean', description: 'This week\'s run on this shellworld has started: no permit is signed.' },
+      next_week_at_ms: { type: 'integer', description: 'When the shells turn: Monday 00:00 UTC, in Unix ms.' },
+      core_cleared_before: { type: 'boolean', description: 'The pilot has cleared a core, on any shellworld.' },
+      blueprints_held: { type: 'integer', description: 'Unused exotic blueprints the pilot holds.' }
+    }, { required: ['region_h3', 'week', 'run_used', 'next_week_at_ms', 'core_cleared_before', 'blueprints_held'] }),
+    description: 'The shellworld as it stands for the pilot. Changes nothing.'
+  },
+  ...standardErrors({ validated: true })
 };

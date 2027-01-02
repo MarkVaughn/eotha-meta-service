@@ -10,11 +10,14 @@ import {
   EXPEDITION_MIN_CREW,
   EXPEDITION_OUTCOME_TIERS
 } from '../config/expedition.js';
+import { SHELLWORLD_END_CORE_CLEARED, SHELLWORLD_RUN_ENDS, SHELLWORLD_RUN_ID_BYTES, SHELLWORLD_SHELLS } from '../config/shellworld.js';
 import { CARGO_MAX_LOTS } from '../config/cargo.js';
 import { H3_PATTERN } from '../config/patterns.js';
 import { CARGO_LOT_RESOURCE_TYPE_MAX_LENGTH, ORIGIN_FACTION_IDS, lotsPayload } from './cargo.js';
 
 export const AWAY_TEAM_CLAIM_DOMAIN = Buffer.from('EOTHA_AWAY_TEAM_CLAIM_V1', 'utf8'); // 24 bytes
+// The domain of a claim that carries `shellworld` (eotha-contracts 1.88.0), the one result of a shellworld run.
+export const AWAY_TEAM_CLAIM_SHELLWORLD_DOMAIN = Buffer.from('EOTHA_AWAY_TEAM_CLAIM_V2', 'utf8'); // 24 bytes
 
 const U32_MAX = 0xffff_ffff;
 const I32_MIN = -0x8000_0000;
@@ -70,6 +73,8 @@ function integer(value) {
 // lp(crew_id) || i32le morale_delta || u32le seniority_xp_earned || u8 suffered_trauma || lp(trauma_type), then the
 // recovered lots in the CargoLot layout (src/lib/cargo.js lotsPayload, provenance included), u64le completed_at_ms and
 // the 16 nonce bytes. `class_id`, `rank_id` and the signature are not signed.
+// A claim with `shellworld` is signed under the V2 domain, with lp(region_h3), u32le week, the 16 run_id bytes, u32le
+// shells_cleared, u32le end and u8 core_draw_won after the V1 bytes.
 // `claim` is the camelCase proto-JSON of an AwayTeamClaim, `nonce` base64; proto-JSON omits a default value, so an
 // absent string, number, bool or list reads as empty, 0, false or []. Throws on a malformed field;
 // `awayTeamClaimIsAuthentic` is the caller that never does.
@@ -77,8 +82,22 @@ export function canonicalAwayTeamClaimPayload(claim) {
   const nonce = base64Bytes(claim.nonce, NONCE_BYTES);
   if (!nonce) throw new Error('nonce must be 16 bytes.');
   const crewStates = claim.crewStates ?? [];
+  const run = claim.shellworld;
+  let shellworld = [];
+  if (run !== undefined) {
+    const runId = base64Bytes(run.runId, SHELLWORLD_RUN_ID_BYTES);
+    if (!runId) throw new Error('shellworld.runId must be 16 bytes.');
+    shellworld = [
+      lenPrefixed(run.regionH3 ?? ''),
+      u32(run.week ?? 0),
+      runId,
+      u32(run.shellsCleared ?? 0),
+      u32(run.end ?? 0),
+      Buffer.from([run.coreDrawWon ? 1 : 0])
+    ];
+  }
   return Buffer.concat([
-    AWAY_TEAM_CLAIM_DOMAIN,
+    run === undefined ? AWAY_TEAM_CLAIM_DOMAIN : AWAY_TEAM_CLAIM_SHELLWORLD_DOMAIN,
     lenPrefixed(claim.pilotId),
     lenPrefixed(claim.systemH3),
     lenPrefixed(claim.planetId),
@@ -99,7 +118,8 @@ export function canonicalAwayTeamClaimPayload(claim) {
     ]),
     lotsPayload(claim.recoveredLots ?? []),
     u64(claim.completedAtMs),
-    nonce
+    nonce,
+    ...shellworld
   ]);
 }
 
@@ -134,6 +154,19 @@ function lotProblem(lot) {
   if (typeof origin !== 'string' || (origin !== '' && !H3.test(origin))) return 'originSystemH3 is not a system cell';
   if (!ORIGIN_FACTION_IDS.includes(lot.originFactionId ?? '')) return 'originFactionId is not a faction';
   if (!isString(lot.customsStatus ?? '', { max: EXPEDITION_MAX_LABEL_LENGTH })) return 'customsStatus is too long';
+  return null;
+}
+
+function shellworldProblem(run, missionId) {
+  if (typeof run.regionH3 !== 'string' || !H3.test(run.regionH3)) return 'shellworld.regionH3 is not a region cell';
+  if (!inRange(run.week, 0, U32_MAX)) return 'shellworld.week is out of bounds';
+  if (!base64Bytes(run.runId, SHELLWORLD_RUN_ID_BYTES)) return 'shellworld.runId is not 16 bytes of base64';
+  if (!inRange(run.shellsCleared, 0, SHELLWORLD_SHELLS)) return 'shellworld.shellsCleared is out of bounds';
+  if (!SHELLWORLD_RUN_ENDS.includes(run.end)) return 'shellworld.end is out of bounds';
+  const cleared = run.end === SHELLWORLD_END_CORE_CLEARED;
+  if (cleared !== (Number(run.shellsCleared ?? 0) === SHELLWORLD_SHELLS)) return 'shellworld.end and shellsCleared disagree';
+  if (run.coreDrawWon && !cleared) return 'shellworld.coreDrawWon is set without a cleared core';
+  if (missionId) return 'a shellworld claim names a mission';
   return null;
 }
 
@@ -172,7 +205,7 @@ export function awayTeamClaimProblem(claim) {
   if (completedAtMs === null || completedAtMs < 0n || completedAtMs > U64_MAX) return 'completedAtMs is out of bounds';
   if (!base64Bytes(claim.nonce, NONCE_BYTES)) return 'nonce is not 16 bytes of base64';
   if (!base64Bytes(claim.signature, SIGNATURE_BYTES)) return 'signature is not 64 bytes of base64';
-  return null;
+  return claim.shellworld === undefined ? null : shellworldProblem(claim.shellworld, claim.missionId);
 }
 
 const MALFORMED = Symbol('malformed');
@@ -189,6 +222,18 @@ const signedNumber = (value, min, max) => Number(signedInteger(value, min, max))
 const signedBool = (value) => (value === undefined ? false : typeof value === 'boolean' ? value : malformed());
 const signedList = (value) => (value === undefined ? [] : Array.isArray(value) ? value : malformed());
 const signedObject = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : malformed());
+
+const signedShellworld = (run) => {
+  if (!base64Bytes(run.runId, SHELLWORLD_RUN_ID_BYTES)) malformed();
+  return {
+    regionH3: signedString(run.regionH3),
+    week: signedNumber(run.week, 0, U32_MAX),
+    runId: run.runId,
+    shellsCleared: signedNumber(run.shellsCleared, 0, U32_MAX),
+    end: signedNumber(run.end, 0, U32_MAX),
+    coreDrawWon: signedBool(run.coreDrawWon)
+  };
+};
 
 /**
  * The signed fields of `raw` (any JSON value: the camelCase proto-JSON of an AwayTeamClaim, as relayed) read strictly
@@ -232,7 +277,9 @@ export function normalizeAwayTeamClaim(raw) {
       })),
       completedAtMs: signedInteger(claim.completedAtMs, 0, U64_MAX),
       nonce: claim.nonce,
-      signature: claim.signature
+      signature: claim.signature,
+      // Set only when the relayed claim carries it: its presence decides the signing domain.
+      ...(claim.shellworld !== undefined && { shellworld: signedShellworld(signedObject(claim.shellworld)) })
     };
   } catch (err) {
     if (err === MALFORMED) return null;
@@ -242,7 +289,7 @@ export function normalizeAwayTeamClaim(raw) {
 
 /**
  * Whether the RTSE signed `claim` (a `normalizeAwayTeamClaim` result, or null): a valid Ed25519 signature by
- * `publicKey` over its EOTHA_AWAY_TEAM_CLAIM_V1 payload. This is authenticity alone, whatever the fields hold: a claim
+ * `publicKey` over its EOTHA_AWAY_TEAM_CLAIM_V1 payload, or V2 for a claim with `shellworld`. This is authenticity alone, whatever the fields hold: a claim
  * the engine signed with a field out of bounds is authentic and still cannot be settled (`awayTeamClaimProblem`).
  * Never throws.
  */

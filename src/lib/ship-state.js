@@ -9,6 +9,7 @@ import { findDeparture, recordDeparture } from './departure.js';
 import { trailClaimFrom, verifyTrailClaim } from './megastructure-claim.js';
 import { applyTrailClaim } from './megastructure-trail.js';
 import { lockActiveShip, lockPilot } from './ship.js';
+import { recordRunStarts } from './shellworld.js';
 import { undockReceiptNonceKey, verifyUndockReceipt } from './undock-receipt.js';
 
 export const SHIP_RESUME_DOMAIN = Buffer.from('EOTHA_SHIP_RESUME_V1', 'ascii'); // 20 bytes
@@ -77,20 +78,23 @@ export function decodeShipStateReport(body) {
   }
 }
 
-// The trail claims, race ends and collector visit of a report (eotha-contracts 1.87.0) that this service can verify.
-// One it cannot is dropped without changing the report's status.
+// The trail claims, race ends and collector visit of a report (eotha-contracts 1.87.0) that this service can verify,
+// and its shellworld run starts (1.88.0), which are not signed. One it cannot verify or did not issue is dropped
+// without changing the report's status.
 function casinoAndTrailRecords(report, claimKey) {
   const check = { pilotId: report.pilotId, publicKey: claimKey };
   const collectorAtMs = Number(report.casinoCollectorCameAtMs);
   return {
     trails: report.megastructureClaims.map(trailClaimFrom).filter((claim) => verifyTrailClaim(claim, check)),
     races: report.casinoRaceClaims.map(raceClaimFrom).filter((claim) => verifyRaceClaim(claim, check)),
-    collectorAtMs: Number.isSafeInteger(collectorAtMs) && collectorAtMs > 0 ? collectorAtMs : null
+    collectorAtMs: Number.isSafeInteger(collectorAtMs) && collectorAtMs > 0 ? collectorAtMs : null,
+    runStarts: report.shellworldRunStarts
   };
 }
 
 // Inside the report's transaction: applies them, each once. A claim this service may not apply changes nothing.
-async function applyRecords(tx, user, { trails, races, collectorAtMs }) {
+async function applyRecords(tx, user, { trails, races, collectorAtMs, runStarts }, nowMs) {
+  await recordRunStarts(tx, user.sub, runStarts, nowMs);
   for (const claim of trails) await applyTrailClaim(tx, user, claim);
   for (const claim of races) {
     try {
@@ -104,7 +108,8 @@ async function applyRecords(tx, user, { trails, races, collectorAtMs }) {
 }
 
 // Applies one report under the pilot's lock, in one transaction: the departure of its `undock_receipt` once per nonce
-// (however old: the relay's freshness window does not apply), its trail claims, race ends and collector visit, then the
+// (however old: the relay's freshness window does not apply), its trail claims, race ends, collector visit and
+// shellworld run starts, then the
 // state, only if its `state_order` is above the stored one (the rest is applied either way). Returns 'applied', 'superseded', 'rejected' (it can never be accepted; nothing is committed) or
 // 'retry' (no claim key to verify its receipt or claims with). Throws when nothing could be committed.
 export async function applyShipStateReport(prisma, report, { claimKey, nowMs = Date.now() }) {
@@ -134,7 +139,7 @@ export async function applyShipStateReport(prisma, report, { claimKey, nowMs = D
       // Routine position reports take the lock alone, not the whole ship.
       await lockPilot(tx, pilotId);
     }
-    await applyRecords(tx, user, records);
+    await applyRecords(tx, user, records, nowMs);
     const stored = await tx.pilotShipState.findUnique({ where: { playerId: pilotId }, select: { stateOrder: true } });
     if (stored && stored.stateOrder >= row.stateOrder) return 'superseded';
     await tx.pilotShipState.upsert({ where: { playerId: pilotId }, create: { playerId: pilotId, ...row }, update: row });

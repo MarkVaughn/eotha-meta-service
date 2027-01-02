@@ -13,6 +13,7 @@ import {
 } from '../../config/expedition.js';
 import { DETENTION_MS } from '../../config/customs.js';
 import { MAX_REWARD_CREDITS } from '../../config/missions.js';
+import { SHELLWORLD_SHELLS } from '../../config/shellworld.js';
 import { H3_PATTERN } from '../../config/patterns.js';
 import { awardCaptainXp } from '../../lib/captain.js';
 import { currentLease, toStoredLots, cargoLotSchema } from '../../lib/cargo.js';
@@ -25,6 +26,7 @@ import {
 } from '../../lib/reputation.js';
 import { isCovert } from '../../lib/mission-offer.js';
 import { lockActiveShip, reissueToken, toLoadout } from '../../lib/ship.js';
+import { runOfResult, runPermit, settleRun, settlementOfClaim } from '../../lib/shellworld.js';
 import { SETTLEMENT_TRANSACTION } from '../../config/database.js';
 import { recordOnboardingExpedition } from '../../lib/onboarding.js';
 import { CREDIT_REASONS, changeCredits } from '../../lib/credits.js';
@@ -82,14 +84,28 @@ const awayTeamClaimSchema = {
     recoveredLots: { type: 'array', maxItems: CARGO_MAX_LOTS, items: cargoLotSchema, default: [] },
     completedAtMs: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
     nonce: { type: 'string', pattern: NONCE_B64_PATTERN },
-    signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN }
+    signature: { type: 'string', pattern: SIGNATURE_B64_PATTERN },
+    // The result of a shellworld run, on that run's claim only. No default: its presence decides the signed layout.
+    shellworld: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['regionH3', 'week', 'runId', 'end'],
+      properties: {
+        regionH3: { type: 'string', pattern: H3_PATTERN },
+        week: uint32,
+        runId: { type: 'string', pattern: NONCE_B64_PATTERN },
+        shellsCleared: { type: 'integer', minimum: 0, maximum: SHELLWORLD_SHELLS },
+        end: uint32,
+        coreDrawWon: { type: 'boolean' }
+      }
+    }
   }
 };
 
 const settleSchema = {
   tags: ['expeditions'],
   summary: 'Settle an expedition',
-  description: 'Settles an away team claim the engine signed, once. A repeat is refused with the first settlement (409 away_team_claim_replayed). A claim naming a member customs are holding is refused whole (409 away_team_crew_detained, with crew_ids) and can be relayed after the hold ends, unless its completedAtMs is at or before the seizure.',
+  description: 'Settles an away team claim the engine signed, once; the claim of a shellworld run once per run too, and never once per site. Its answer adds `shellworld`. A repeat is refused with the first settlement (409 away_team_claim_replayed). A claim naming a member customs are holding is refused whole (409 away_team_crew_detained, with crew_ids) and can be relayed after the hold ends, unless its completedAtMs is at or before the seizure.',
   security: SECURITY,
   response: settleResponses,
   body: { type: 'object', required: ['claim'], additionalProperties: false, properties: { claim: awayTeamClaimSchema } }
@@ -139,12 +155,28 @@ const settlementOf = (record) => ({
   settled_at: record.createdAt.toISOString()
 });
 
+// What a claim settled before is answered with; `shellworld` is the settlement of a shellworld claim.
+const replayOf = (record, shellworld) => ({
+  error: 'This away team claim was already settled.',
+  code: 'away_team_claim_replayed',
+  ...settlementOf(record),
+  ...(shellworld && { shellworld }),
+  recorded: true,
+  replayed: true
+});
+
 const crewManifestSchema = {
   tags: ['expeditions'],
   summary: 'Sign a crew manifest',
-  description: 'Signs the crew manifest the client presents to the engine before an expedition. Each call signs a fresh one.',
+  description: 'Signs the crew manifest the client presents to the engine before an expedition. Each call signs a fresh one. With `shellworldRegionH3` the manifest carries the permit of the pilot\'s run of this week on that shellworld, and none is signed once that run is used.',
   security: SECURITY,
-  response: crewManifestResponses
+  response: crewManifestResponses,
+  // A ShellworldManifestRequest, or no body for an ordinary landing.
+  body: {
+    type: ['object', 'null'],
+    additionalProperties: false,
+    properties: { shellworldRegionH3: { type: 'string', pattern: `^$|${H3_PATTERN}` } }
+  }
 };
 
 /**
@@ -153,6 +185,10 @@ const crewManifestSchema = {
  * the engine's signed AwayTeamClaim: credits, experience, morale, trauma, cargo and standing in one transaction under
  * the pilot's lock, once per claim nonce and once per site for each pilot. A replay changes nothing and is refused with
  * the first result.
+ *
+ * A shellworld run (eotha-contracts 1.88.0) is the same expedition: its manifest carries the week's run permit, and its
+ * one claim is settled once per run rather than once per site, with the core's exotic blueprint in the same transaction
+ * (src/lib/shellworld.js).
  *
  * Which claims count as a recorded result (eotha-contracts 1.22.0, `AwayCrewManifest.last_claim_nonce`):
  *   - Only an authentic claim is ever recorded or has its nonce consumed: one whose signature verifies under the claim
@@ -184,10 +220,20 @@ export default async function expeditionRoutes(fastify) {
       return reply.code(503).send({ error: 'This service cannot sign crew manifests.', code: 'crew_manifest_key_not_configured' });
     }
     const playerId = request.user.sub;
-    const { ship, last, nowMs } = await prisma.$transaction(async (tx) => {
+    const regionH3 = request.body?.shellworldRegionH3;
+    const { ship, last, nowMs, permit } = await prisma.$transaction(async (tx) => {
       const locked = await lockActiveShip(tx, request.user);
-      return { ship: locked, last: await lastExpeditionResult(tx, playerId), nowMs: Date.now() };
+      const at = Date.now();
+      return {
+        ship: locked,
+        last: await lastExpeditionResult(tx, playerId),
+        nowMs: at,
+        permit: regionH3 ? await runPermit(tx, playerId, regionH3, at) : undefined
+      };
     });
+    if (permit === null) {
+      return reply.code(409).send({ error: 'This week\'s run on this shellworld is used.', code: 'shellworld_run_used' });
+    }
     // The engine refuses a manifest issued less than the clock skew allowance after the pilot's last expedition ended,
     // so none is signed before then: the client waits and asks again.
     const notBeforeMs = last ? last.completedAt.getTime() + CREW_MANIFEST_CLOCK_SKEW_MS : 0;
@@ -204,7 +250,8 @@ export default async function expeditionRoutes(fastify) {
       pilotId: playerId,
       ship,
       lastClaimNonce: last ? Buffer.from(last.nonceHex, 'hex') : Buffer.alloc(0),
-      nowMs
+      nowMs,
+      shellworldRun: permit
     });
     return { manifest: signCrewManifest(key, manifest) };
   });
@@ -235,15 +282,7 @@ export default async function expeditionRoutes(fastify) {
       ?? (claim.rewardCredits > MAX_REWARD_CREDITS ? 'rewardCredits is above the credit cap' : null);
     if (problem) {
       const refused = await recordExpeditionRefusal(prisma, { playerId, nonceHex, completedAt, problem });
-      if (refused.settled) {
-        return reply.code(409).send({
-          error: 'This away team claim was already settled.',
-          code: 'away_team_claim_replayed',
-          ...settlementOf(refused.settled),
-          recorded: true,
-          replayed: true
-        });
-      }
+      if (refused.settled) return reply.code(409).send(replayOf(refused.settled, await settlementOfClaim(prisma, nonceHex)));
       request.log.warn({ nonceHex, problem }, 'An authentic away team claim can never be settled; recorded as refused.');
       return reply.code(409).send(refusalOf(refused.refusal, refused.replayed));
     }
@@ -257,17 +296,24 @@ export default async function expeditionRoutes(fastify) {
         let ship = await lockActiveShip(tx, request.user);
         // The pilot lock serialises this lookup with every other apply of the pilot's, so a nonce is applied once.
         const previous = await tx.expeditionRecord.findUnique({ where: { nonceHex } });
-        if (previous) return { replayed: previous };
+        if (previous) return { replayed: previous, shellworld: await settlementOfClaim(tx, nonceHex) };
         // A nonce recorded as refused for good is consumed: it is answered with that refusal, never settled later.
         const refusedBefore = await tx.expeditionRefusal.findUnique({ where: { nonceHex } });
         if (refusedBefore) return { refusedForGood: refusedBefore, replayed: true };
 
-        // A site is landed once per pilot. A settled record is never withdrawn, so this claim can never be settled:
-        // it is judged before anything transient and recorded as refused, with nothing applied.
+        // A site is landed once per pilot, and a shellworld run, which is not held to the site, is settled once. A
+        // settled record is never withdrawn, so such a claim can never be settled: it is judged before anything
+        // transient and recorded as refused, with nothing applied.
         const { systemH3, planetId, siteNodeH3 } = claim;
-        const landed = await tx.expeditionRecord.findFirst({ where: { playerId, systemH3, planetId, siteNodeH3 }, select: { id: true } });
-        if (landed) {
-          const refusal = await tx.expeditionRefusal.create({ data: { playerId, nonceHex, completedAt, problem: SITE_ALREADY_LANDED } });
+        let run = null;
+        let unsettleable = null;
+        if (claim.shellworld) {
+          ({ run = null, problem: unsettleable = null } = await runOfResult(tx, playerId, claim.shellworld));
+        } else if (await tx.expeditionRecord.findFirst({ where: { playerId, systemH3, planetId, siteNodeH3 }, select: { id: true } })) {
+          unsettleable = SITE_ALREADY_LANDED;
+        }
+        if (unsettleable) {
+          const refusal = await tx.expeditionRefusal.create({ data: { playerId, nonceHex, completedAt, problem: unsettleable } });
           return { refusedForGood: refusal, replayed: false };
         }
 
@@ -401,6 +447,9 @@ export default async function expeditionRoutes(fastify) {
           }
         });
 
+        // The run's settlement and the core's blueprint commit with the rest of the claim, or not at all.
+        const shellworld = run && await settleRun(tx, playerId, run, claim.shellworld, nonceHex, new Date(nowMs));
+
         // A site settled during onboarding M7 is the one it asked for.
         await recordOnboardingExpedition(tx, playerId);
 
@@ -426,6 +475,7 @@ export default async function expeditionRoutes(fastify) {
             lots: (recovered ?? lease)?.lots ?? [],
             recorded: true,
             replayed: false,
+            ...(shellworld && { shellworld }),
             token
           }
         };
@@ -437,15 +487,7 @@ export default async function expeditionRoutes(fastify) {
 
     if (outcome.refusal) return reply.code(409).send({ ...outcome.refusal, recorded: false });
     if (outcome.refusedForGood) return reply.code(409).send(refusalOf(outcome.refusedForGood, outcome.replayed));
-    if (outcome.replayed) {
-      return reply.code(409).send({
-        error: 'This away team claim was already settled.',
-        code: 'away_team_claim_replayed',
-        ...settlementOf(outcome.replayed),
-        recorded: true,
-        replayed: true
-      });
-    }
+    if (outcome.replayed) return reply.code(409).send(replayOf(outcome.replayed, outcome.shellworld));
     return outcome.body;
   });
 }
