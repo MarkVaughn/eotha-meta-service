@@ -159,8 +159,8 @@ export default async function onboardingRoutes(fastify, opts) {
     return pilotView(player);
   });
 
-  // Names the pilot, once: the name, gender preference and portrait are fixed from then on. The starter captain takes the
-  // name too.
+  // Names the pilot, once: the name, gender preference and portrait are fixed from then on, apart from a missing species
+  // (below). The starter captain takes the name too.
   fastify.post('/onboarding/pilot', { schema: pilotSchema, config: { docked: 'none' } }, async (request, reply) => {
     const { gender } = request.body;
     const pilotName = normalizePilotName(request.body.pilotName);
