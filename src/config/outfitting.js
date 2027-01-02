@@ -57,13 +57,23 @@ export const QUALITY_LANDER_SEATS_BY_TIER = Object.freeze({
 });
 // What the harvester's grade multiplies the ship's extraction_rate_mult by, on top of the captain and crew.
 export const QUALITY_MINING_SPEED_MULT = Object.freeze({ CHEAP: 0.85, BASIC: 1.0, ARTISAN: 1.18 });
+// How long a used hyper jump takes to come back, by engine tier (ShipAttributes `hyper_jump_return_ms`, eotha-contracts
+// 1.87.0): 10 hours with an Artisan tier 5 engine. 0 sets nothing, and the engine's 12 hours stand.
+export const ARTISAN_HYPER_JUMP_RETURN_MS = 36_000_000;
+const NO_RETURN = Object.freeze([0, 0, 0, 0, 0]);
+export const QUALITY_HYPER_JUMP_RETURN_MS_BY_TIER = Object.freeze({
+  CHEAP: NO_RETURN,
+  BASIC: NO_RETURN,
+  ARTISAN: Object.freeze([0, 0, 0, 0, ARTISAN_HYPER_JUMP_RETURN_MS])
+});
 // The grades no dock sells any more, by component type. A fitted part of one keeps its values.
 export const UNSOLD_QUALITY_GRADES = Object.freeze({ LANDER: Object.freeze(['CHEAP']) });
 
 // The tables above by the attribute each sets: a value per tier that replaces TIER_TABLE's (which is the Basic one),
 export const QUALITY_TIER_ATTRIBUTES = Object.freeze({
   LIFE_SUPPORT: Object.freeze({ passenger_capacity: QUALITY_BERTHS_BY_TIER }),
-  LANDER: Object.freeze({ lander_capacity: QUALITY_LANDER_SEATS_BY_TIER })
+  LANDER: Object.freeze({ lander_capacity: QUALITY_LANDER_SEATS_BY_TIER }),
+  ENGINES: Object.freeze({ hyper_jump_return_ms: QUALITY_HYPER_JUMP_RETURN_MS_BY_TIER })
 });
 // and a multiplier on one no tier sets (BASE_ATTRIBUTES).
 export const QUALITY_BASE_ATTRIBUTE_MULTS = Object.freeze({

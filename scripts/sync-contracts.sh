@@ -88,6 +88,7 @@ echo "sync-contracts: wrote $VENDOR/$CONTRACTS_COMMODITIES"
 
 mkdir -p "$ROOT/tests/fixtures/contracts"
 for fixture in $CONTRACTS_GOLDEN_FIXTURES; do
+  mkdir -p "$(dirname "$ROOT/tests/fixtures/contracts/$fixture")"
   cp "$CONTRACTS/testdata/$fixture" "$ROOT/tests/fixtures/contracts/$fixture"
   echo "sync-contracts: wrote tests/fixtures/contracts/$fixture"
 done

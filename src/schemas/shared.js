@@ -117,20 +117,20 @@ export const claimKeyUnavailable = Object.freeze(errorBody(
 /** 403: no receipt sent, a receipt that is not this pilot's or fails its signature, or one that is stale (or whose docking has ended). */
 export const DOCKED_RECEIPT_CODES = Object.freeze(['docked_receipt_required', 'docked_receipt_invalid', 'docked_receipt_expired']);
 
-/** 403: the station (or, at the guild shipyard, the mercenary guild) has locked the pilot out. */
+/** 403: the station (or the guild whose dock it is) has locked the pilot out. */
 export const STATION_LOCKOUT_CODE = 'station_locked_out';
 export const stationLockoutProps = Object.freeze({
   station_id: { type: 'string', description: 'The station entity id, lower case.' },
-  guild_id: { type: 'string', description: 'Present when the mercenary guild\'s ban, not the station\'s lockout, refused the pilot.' },
+  guild_id: { type: 'string', description: 'Present when a guild\'s ban (merc-guild or casino-house), not the station\'s lockout, refused the pilot.' },
   until_ms: { type: 'integer', description: 'Unix time in milliseconds at which the lockout ends.' },
   remaining_ms: { type: 'integer' }
 });
 
-/** 402: the guild shipyard does no business until the berth fee is paid (POST /game/dock/berth). */
+/** 402: a guild shipyard or a casino ringworld does no business until the berth is paid (POST /game/dock/berth). */
 export const BERTH_UNPAID_CODE = 'berth_fee_unpaid';
 export const berthUnpaidProps = Object.freeze({
   station_id: { type: 'string' },
-  fee_credits: { type: 'integer', description: 'The berth fee to pay.' }
+  fee_credits: { type: 'integer', description: 'The berth or docking fee to pay.' }
 });
 
 /** 402 without a code: the balance does not cover `cost`. */

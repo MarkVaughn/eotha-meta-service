@@ -27,7 +27,9 @@ export const OPENAPI_TAGS = Object.freeze([
   { name: 'expeditions', description: 'Planetary expeditions.' },
   { name: 'combat', description: 'Combat outcome settlement.' },
   { name: 'intel', description: 'The station intel terminal and guild shipyard leads.' },
-  { name: 'customs', description: 'Customs fines.' }
+  { name: 'customs', description: 'Customs fines.' },
+  { name: 'megastructures', description: 'Megastructure trails: the journal and the engine\'s trail claims.' },
+  { name: 'casino', description: 'The casino ringworld\'s terms, race, grand leave and loan.' }
 ]);
 
 export const swaggerOptions = {

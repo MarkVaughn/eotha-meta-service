@@ -1,4 +1,4 @@
-import { GUILD_BAN_REPEAT_WINDOW_MS, MERC_GUILD_ID, guildBanLengthMs } from '../config/guild.js';
+import { CASINO_GUILD_ID, GUILD_BAN_REPEAT_WINDOW_MS, MERC_GUILD_ID, guildBanLengthMs } from '../config/guild.js';
 
 // Guild bans (merc-shipyard design §4.7, eotha-contracts 1.47.0). A fight the pilot opens on a guild shipyard's neutral
 // ground bans it from every shipyard of the guild, for a time that climbs with its offences (src/config/guild.js). One
@@ -40,17 +40,23 @@ export async function imposeGuildBan(tx, playerId, { guildId, offenceAtMs }) {
 export const activeGuildBans = (db, playerId, nowMs) =>
   db.guildBan.findMany({ where: { playerId, until: { gt: new Date(nowMs) } }, orderBy: { guildId: 'asc' } });
 
+const BAN_MESSAGES = Object.freeze({
+  [MERC_GUILD_ID]: 'The mercenary guild has banned you from its shipyards.',
+  [CASINO_GUILD_ID]: 'The house has banned you from its casinos.'
+});
+
 /**
- * `db` is the Prisma client or an open transaction. The 403 body refusing `playerId` the services of the guild shipyard
- * `rawStationId` while the mercenary guild's ban of the pilot runs at `nowMs`, or null. Only a dock the engine signed as
- * a guild shipyard may be checked with it. The body is a station lockout's, as the engine refuses a banned pilot's hail
- * and docking with its station lockout reasons, and also names the guild.
+ * `db` is the Prisma client or an open transaction. The 403 body refusing `playerId` the services of the dock
+ * `rawStationId` of `guildId` (the mercenary guild's shipyard, or the house's casino ringworld) while that guild's ban of
+ * the pilot runs at `nowMs`, or null. Only a dock the engine signed as one of the guild's may be checked with it. The
+ * body is a station lockout's, as the engine refuses a banned pilot's hail and docking with its station lockout reasons,
+ * and also names the guild.
  */
-export async function guildBanRefusal(db, playerId, rawStationId, nowMs) {
-  const row = await db.guildBan.findUnique({ where: { playerId_guildId: { playerId, guildId: MERC_GUILD_ID } } });
+export async function guildBanRefusal(db, playerId, rawStationId, nowMs, guildId = MERC_GUILD_ID) {
+  const row = await db.guildBan.findUnique({ where: { playerId_guildId: { playerId, guildId } } });
   if (!row || row.until.getTime() <= nowMs) return null;
   return {
-    error: 'The mercenary guild has banned you from its shipyards.',
+    error: BAN_MESSAGES[guildId],
     code: 'station_locked_out',
     station_id: String(rawStationId ?? '').toLowerCase(),
     guild_id: row.guildId,

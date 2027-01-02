@@ -105,6 +105,12 @@ model Player {
   captain      Captain?
   crewMembers  CrewMember[]
   retiredCaptains RetiredCaptain[]
+  megastructureTrails MegastructureTrail[]
+  casinoRaceTickets CasinoRaceTicket[]
+  casinoPrizeDays CasinoPrizeDay[]
+  casinoPilot  CasinoPilot?
+  casinoLoan   CasinoLoan?
+  casinoLoanHails CasinoLoanHail[]
 }
 
 // The pilot's one Captain (src/config/captain.js), created at Level 1 the first time the pilot logs in
@@ -927,6 +933,9 @@ model CombatLedger {
   citationIssuedAtMs    BigInt?
   citationUntil         DateTime?
   summaryJson           Json
+  // The bounty mission whose fugitive this fight captured (the claim's bounty_mission_id), or null. A casino waives its
+  // docking fee for the pilot who comes to hand that bounty in.
+  bountyMissionId       String?
   createdAt             DateTime @default(now())
 
   @@unique([pilotId, combatId])
@@ -1243,4 +1252,109 @@ model PlayerOnboarding {
   m7SiteClaimedAt     DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
+}
+
+// A megastructure trail (eotha-contracts 1.87.0), one per pilot and structure, kept for good. The structure's id is its
+// H3 Res 5 region. The trail itself is the union of its records; this row holds what decides the arrival's reward.
+model MegastructureTrail {
+  playerId        String                     @db.Uuid
+  player          Player                     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  regionH3        String                     @db.VarChar(15)
+  kind            Int                        // eotha.common.v1.MegastructureKind
+  // The earliest issued_at_ms of a clue's claim, and of the ARRIVED claim; each null until one is applied.
+  firstClueAtMs   BigInt?
+  foundAtMs       BigInt?
+  // What the arrival paid, and when. A trail is paid once.
+  rewardCredits   Int                        @default(0)
+  rewardCaptainXp Int                        @default(0)
+  rewardedAt      DateTime?
+  createdAt       DateTime                   @default(now())
+  records         MegastructureTrailRecord[]
+
+  @@id([playerId, regionH3])
+}
+
+// One applied trail claim. `sourceKey` names the thing it records, so the same thing never counts twice
+// (src/lib/megastructure-trail.js).
+model MegastructureTrailRecord {
+  playerId              String             @db.Uuid
+  sourceKey             String
+  regionH3              String             @db.VarChar(15)
+  trail                 MegastructureTrail @relation(fields: [playerId, regionH3], references: [playerId, regionH3], onDelete: Cascade)
+  event                 Int                // eotha.rtse.v1.MegastructureTrailEvent
+  issuedAtMs            BigInt
+  cellH3                String?            @db.VarChar(15)
+  systemH3              String?            @db.VarChar(15)
+  bearingSystemH3       String?            @db.VarChar(15)
+  bearingLatitude       Float?
+  bearingLongitude      Float?
+  bearingDeg            Float?
+  evidenceChancePct     Int                @default(0)
+  evidenceGuaranteedTry Int                @default(0)
+  // What applying this claim paid.
+  creditsAwarded        Int                @default(0)
+  captainXpAwarded      Int                @default(0)
+  createdAt             DateTime           @default(now())
+
+  @@id([playerId, sourceKey])
+  @@index([playerId, regionH3])
+}
+
+// A ticket to one run of a casino's Inner Track, as sold and signed. It is settled once.
+model CasinoRaceTicket {
+  id              String    @id @default(uuid()) @db.Uuid
+  playerId        String    @db.Uuid
+  player          Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  nonce           Bytes     @unique
+  stationId       String
+  systemH3        String    @db.VarChar(15)
+  entryFeeCredits Int
+  prizeCredits    Int
+  targetMs        Int
+  issuedAt        DateTime
+  expiresAt       DateTime
+  settledAt       DateTime?
+  outcome         Int?      // eotha.rtse.v1.CasinoRaceOutcome
+  paidCredits     Int       @default(0)
+
+  @@index([playerId, settledAt, expiresAt])
+}
+
+// What the house has paid a pilot in prizes in one UTC day (days since the epoch): the one record every game of the house
+// counts its daily limit in.
+model CasinoPrizeDay {
+  playerId    String @db.Uuid
+  player      Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  day         Int
+  paidCredits Int
+
+  @@id([playerId, day])
+}
+
+// A pilot's standing with the house beside the loan: the last grand leave and the collector's last visit.
+model CasinoPilot {
+  playerId          String  @id @db.Uuid
+  player            Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  leaveDay          Int?
+  leaveDockedAtMs   BigInt?
+  collectorCameAtMs BigInt?
+}
+
+// The house's outstanding loan, one a pilot at most. Deleted when repaid.
+model CasinoLoan {
+  playerId      String   @id @db.Uuid
+  player        Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  amountCredits Int
+  takenAt       DateTime
+  dueAt         DateTime
+}
+
+// A hail receipt that repaid a loan, by its nonce (hex): each pays once.
+model CasinoLoanHail {
+  playerId  String   @db.Uuid
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  nonce     String
+  createdAt DateTime @default(now())
+
+  @@id([playerId, nonce])
 }

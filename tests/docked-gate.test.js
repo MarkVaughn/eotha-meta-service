@@ -7,7 +7,8 @@ import dockedGatePlugin from '../src/plugins/docked-gate.js';
 before(async () => { await app.ready(); });
 after(closeApp);
 
-// The docked services: each refuses a locked-out pilot and, at the guild shipyard, a docking no berth permit covers.
+// The docked services: each refuses a locked-out pilot and, at the guild shipyard or a casino, a docking no berth permit
+// covers.
 const GATED = [
   'POST /game/captain/trait', 'POST /game/captain/rest', 'POST /game/captain/retire', 'POST /game/captain/doctrine',
   'POST /game/captain/jury-rig',
@@ -19,10 +20,15 @@ const GATED = [
   'POST /game/factions/colors', 'POST /game/factions/renounce-paragon', 'POST /game/factions/mining-permit',
   'GET /game/intel/pool', 'POST /game/intel/gather',
   'POST /game/missions/accept', 'POST /game/missions/abandon', 'POST /game/missions/disembark', 'POST /game/missions/complete',
-  'POST /ship/upgrade', 'POST /ship/repair'
+  'POST /ship/upgrade', 'POST /ship/repair',
+  'POST /game/casino/race', 'POST /game/casino/leave', 'POST /game/casino/loan'
 ];
-// Only what a broke or unwelcome pilot needs to recover: selling cargo and charts, undocking, and paying its customs fines.
-const EXEMPT = ['POST /game/cargo/sell', 'POST /game/charts/sell', 'POST /game/ship/undock', 'POST /game/customs/settle'];
+// Only what a broke or unwelcome pilot needs to recover: selling cargo and charts, undocking, and paying its customs fines
+// and the house's loan.
+const EXEMPT = [
+  'POST /game/cargo/sell', 'POST /game/charts/sell', 'POST /game/ship/undock', 'POST /game/customs/settle',
+  'POST /game/casino/loan/repay'
+];
 
 const routesOf = (docked) => app.dockedRoutes.filter((route) => route.docked === docked).map(({ method, url }) => `${method} ${url}`).sort();
 

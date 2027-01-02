@@ -59,7 +59,12 @@ const GROUP_ROUTES = {
     'GET /game/intel/pool', 'POST /game/intel/gather', 'POST /game/intel/guild-yard-lead',
     'GET /game/intel/guild-yards'
   ],
-  customs: ['GET /game/customs/fines', 'POST /game/customs/settle']
+  customs: ['GET /game/customs/fines', 'POST /game/customs/settle'],
+  megastructures: ['GET /game/megastructures', 'POST /game/megastructures/claim'],
+  casino: [
+    'GET /game/casino', 'POST /game/casino/race', 'POST /game/casino/race/settle', 'POST /game/casino/leave',
+    'POST /game/casino/loan', 'POST /game/casino/loan/repay'
+  ]
 };
 // The auth routes routed under test are public: the session they open is their answer.
 

@@ -82,6 +82,7 @@ const captainTables = object({
   branches: strings,
   tier2BranchPrereq: int,
   tier3BranchPrereq: int,
+  megastructureArrivalXp: int,
   traits: array(object({
     id: str, name: str, branch: str, tier: int, summary: str, ship: shipEffects, hullBudgetBonus: num, crew: crewTerms
   })),

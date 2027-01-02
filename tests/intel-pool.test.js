@@ -63,7 +63,7 @@ describe('GET /game/intel/pool: the pilot\'s side of the terminal', () => {
     assert.deepEqual(body.readable_categories, [
       'INTEL_CATEGORY_OUTFITTER_TIP', 'INTEL_CATEGORY_MISSION_LEAD', 'INTEL_CATEGORY_AWAY_TEAM_SITE', 'INTEL_CATEGORY_PLAYER_SIGHTING',
       'INTEL_CATEGORY_RESOURCE_DEPOSIT', 'INTEL_CATEGORY_DRIFTING_BODY', 'INTEL_CATEGORY_PIRATE_WARNING', 'INTEL_CATEGORY_RAIDER_HIDEOUT',
-      'INTEL_CATEGORY_GUILD_YARD_LEAD'
+      'INTEL_CATEGORY_GUILD_YARD_LEAD', 'INTEL_CATEGORY_MEGASTRUCTURE_RUMOUR'
     ]);
     assert.deepEqual(body.free_readable_categories, ['INTEL_CATEGORY_DRIFTING_BODY']);
     assert.deepEqual(body.gathered_intel_ids, []);
@@ -171,7 +171,7 @@ describe('GET /game/intel/pool: standing sets the clearance band', () => {
   test('sends each band\'s terms, and an Unfriendly pilot is charged the surcharge it names', async () => {
     const all = Object.keys(INTEL_CATEGORIES);
     const expected = [
-      [-300, 25, ['INTEL_CATEGORY_OUTFITTER_TIP']],
+      [-300, 25, ['INTEL_CATEGORY_OUTFITTER_TIP', 'INTEL_CATEGORY_MEGASTRUCTURE_RUMOUR']],
       [200, 0, all],
       [450, 0, all],
       [800, 0, all]
@@ -198,7 +198,7 @@ describe('GET /game/intel/pool: standing sets the clearance band', () => {
     stationServices.isLowSecDock = () => true;
     try {
       const { body } = await atFaction(-600);
-      assert.deepEqual([body.surcharge_pct, body.readable_categories], [0, ['INTEL_CATEGORY_OUTFITTER_TIP', 'INTEL_CATEGORY_MISSION_LEAD']]);
+      assert.deepEqual([body.surcharge_pct, body.readable_categories], [0, ['INTEL_CATEGORY_OUTFITTER_TIP', 'INTEL_CATEGORY_MISSION_LEAD', 'INTEL_CATEGORY_MEGASTRUCTURE_RUMOUR']]);
     } finally {
       stationServices.isLowSecDock = original;
     }

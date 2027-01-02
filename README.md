@@ -611,12 +611,20 @@ All Protected. See [Customs](#customs).
 - `POST /game/customs/settle`
   - Body `{ hailReceipt }` or `{ dockedReceipt }`, exactly one (eotha-contracts `CustomsSettleRequest`; neither or both is a schema `400`). `hailReceipt` is an engine-signed `StationHailReceipt` for a settle hail (`hailIntent` 6), relayed within 60 s of `issuedAtMs`; `dockedReceipt` is a current docked receipt. Pays, in full, the pilot's unpaid fines of the receipt's station and, when the receipt names a governing faction, of every station of that faction, and ends the customs lockout of each station paid. Returns `{ success, paid_credits, credits, station_ids, token }`; with nothing to pay it answers `paid_credits: 0` and `station_ids: []` and changes nothing, so a receipt can be sent again. `402 { code: "customs_fine_unaffordable", owed_credits, credits }` when the balance is short of the whole sum (nothing changes), `403` with `code` `hail_receipt_invalid` / `hail_receipt_wrong_intent` / `hail_receipt_expired` / `docked_receipt_invalid` / `docked_receipt_expired`, `503 CLAIM_KEY_NOT_CONFIGURED`. A station lockout, a guild ban, an unpaid berth, standing and colors never refuse it.
 
+### Megastructures and casino
+All Protected. See [Megastructures and the casino ringworld](#megastructures-and-the-casino-ringworld).
+- `GET /game/megastructures`, `POST /game/megastructures/claim` (`{ claim }`)
+- `GET /game/casino`
+- `POST /game/casino/race`, `POST /game/casino/leave`, `POST /game/casino/loan` (`{ dockedReceipt }` of a casino)
+- `POST /game/casino/race/settle` (`{ claim }`)
+- `POST /game/casino/loan/repay` (`{ hailReceipt }` or `{ dockedReceipt }`, exactly one)
+
 ### Catalog
 - `GET /game/catalog` (Protected; needs no docked receipt)
   - The tables a client would otherwise copy out of `src/config`, built by `src/lib/catalog.js` from those modules alone: the service stays the one owner of every value, and a value changes in `src/config` and nowhere else.
   - Answers `{ schemaVersion, hash, ship, captain, crew, combat, factions, portrait }`:
     - `ship`: the component types, tiers and hull budgets; the standing a faction's dock asks to sell a part at a tier (`partStandingRequirement`: `{ tier, minStanding }`, and for the hull also `hullStandingRequirement`: `{ hullTier, minStanding }`); the credits to reach each tier (`tierUpgradeCost`, with its own `landerTierUpgradeCost`); the quality grades' price and effectiveness multipliers, the values each grade sets instead (`quality.tierAttributes`: berths and lander seats by tier; `quality.baseAttributeMults`: the harvester's mining speed) and the grades no dock sells (`quality.unsoldGrades`); the outfitting price rules and repair prices; and the inputs of the derived ship statistics (`tierTable`, the attribute each tier of each component sets, `baseAttributes`, `zeroTierOverrides`, the ceilings and floors the effects are held to).
-    - `captain`: the level curve (`levelXp`, cumulative XP, index 0 is level 1), the 18 traits (each with its `ship` and `crew` effects and `hullBudgetBonus`), the Legacy Doctrines and the retirement terms.
+    - `captain`: the level curve (`levelXp`, cumulative XP, index 0 is level 1), the 18 traits (each with its `ship` and `crew` effects and `hullBudgetBonus`), the captain XP of closing a megastructure trail (`megastructureArrivalXp`), the Legacy Doctrines and the retirement terms.
     - `crew`: the ranks, wage and signing terms, morale bands with the shore pay terms (`morale.shorePay`), the eleven classes with their per-rank effects, resistances, perks and capability bits, the twenty quirks Q01 to Q20 with every effect the service applies, the eight motivations and the starter pilot quirks.
     - `combat`: `beatSeconds`, the simulated time of one combat beat (round) in seconds, which turns a rate per second into one per round (not the 15 seconds a pilot has to decide), and `orders`, one entry for each combat crew order a class can give, `{ orderId, crewClass, energyCost, cooldownBeats }`: `orderId` is the `CombatOrderId` number, and `energyCost` is keyed by the rank of the member who gives the order, before captain traits (see [Combat claims](#combat-claims)). An order two classes grant has an entry for each.
     - `factions`: the faction ids, rivals and standing caps, the seven standing tiers (`min` is `null` for the lowest, which has no lower bound), the outfitting bands with their thresholds and discounts, and the mining permit and export toll prices by tier (a permit cost of `null` means none is sold).
@@ -994,13 +1002,14 @@ Until the docking is covered, every gated docked service at the yard answers `40
 Each installed component has a quality grade (`ShipComponentRecord.quality`: `CHEAP`, `BASIC`, `ARTISAN`; rows that predate the column are `BASIC`). `GET /ship/loadout` lists it per component. What a dock stocks is enforced from the signed docked receipt (see [Docked upgrades](#docked-upgrades)); the rules below are in `src/config/outfitting.js`.
 
 - **Effectiveness**: `computeShipAttributes` scales a component's performance attributes (hull and shield points, ranges, capacities, speed, ...) by `CHEAP` 0.85, `BASIC` 1.0, `ARTISAN` 1.18; a sensor cooldown is divided by it. Tiers, masses, `hull_tier` and `sensor_tier` are structural and never scale. Speed stays at or below 343 m/s. Quality does not change the hull budget.
-- **Berths, lander seats and mining speed** come from their own tables, one per effect:
+- **Berths, lander seats, mining speed and the hyper jump's return** come from their own tables, one per effect:
 
   | Effect | `CHEAP` | `BASIC` | `ARTISAN` |
   |---|---|---|---|
   | Life support berths, Tiers 1 to 5 | 2, 5, 10, 18, 42 | 3, 6, 12, 22, 50 | 4, 7, 14, 26, 59 |
   | Lander seats, Tiers 1 to 3 (`CHEAP` is no longer sold) | 2, 4, 6 | 2, 4, 6 | 3, 5, 7 |
   | Harvester: `extraction_rate_mult` times, on top of captain and crew | 0.85 | 1.0 | 1.18 |
+  | A used hyper jump comes back after, with a Tier 5 engine (`hyper_jump_return_ms`, unset for 12 h) | 12 h | 12 h | 10 h |
 
 - **Price**: `max(floor, round(qualityBase x wealth x (1 - min(0.70, discount)) x hostile) + surcharge)`, floor = max(25, 25% of the list price). `qualityBase` is the new part's value (`CHEAP` 0.6x, `BASIC` 1x, `ARTISAN` 2.5x the tier prices from tier 0, so a tier-1 part is worth 250 cr) less the value of the part replaced, so buying cheap and regrading never undercuts the grade outright. Wealth is 1.0: no price multiplier reads the receipt's signed `wealth` yet.
 - **Regrade**: a better grade over a fitted part (same tier or on the way up) adds a labor surcharge of 15% of the replaced part's value (Basic to Artisan: 15% of its Basic value). A lower grade is refused with `400 quality_downgrade_refused`, so omitting `qualityGrade` (Basic) on an Artisan part is refused too; the one exception is an essential component's free tier-1 Basic starter part, which may become a Cheap part as its tier rises (the Cheap tier steps cost 0.6x). A tier-1 part regrades like any other (Basic to Artisan: 375 + 38 cr).
@@ -1327,6 +1336,28 @@ The engine knows where a ship mines and what the ore is; this service owns the w
 **Domestic sales and the amnesty.** The sale record signs each lot's provenance but not the station's system or faction, so those come from a docked receipt for the sale's own station. Ore mined in the station's system under its faction sold as `DOMESTIC_OR_FREE` earns the faction one standing per 50 units, at most 6 a sale; the part short of a point is kept in `PlayerReputation.domesticOreRemainder` and what a capped sale exceeds is dropped (ledger reason `DOMESTIC_ORE_SALE`, no crew or colors multiplier). Bought ore earns none: the units bought of a resource type (`BoughtOre`, per pilot) are left out of the next such ore sold that would earn it, refined or not. `UNLICENSED_POACHED` ore (or any status this service does not know) sold at home is not seized: twice the permit the pilot should have bought plus a 10 % surcharge on the permit's price comes off the proceeds, so settling late always costs more than buying the permit up front (Friendly 315, Neutral 840, Unfriendly 1890; the denied tier goes by standing only, so Hostile and Nemesis pay the Unfriendly price; a pilot flying the rival's colors pays the 2700 credit [rival colors fine](#rival-colors-enforcement) instead, whatever its standing), never more than the proceeds, and nothing if the pilot holds a running permit for the system. The amnesty comes off before the Quartermaster bonus and the crew share. Poached ore of a faction's system sold without a docked receipt for that station is refused (`403 docked_receipt_required` / `docked_receipt_wrong_station`), so leaving the receipt out cannot dodge the fee; a replay of a credited sale needs none and answers the first sale's amnesty and standing.
 
 **Schema.** `SystemMiningPermit`, `MiningPermitRedemption` and `MiningViolation` tables, `Player.customsFlaggedFactionId` / `customsFlaggedUntil`, `PlayerReputation.domesticOreRemainder`, `CargoSale.amnestyCredits` / `domesticReputation`: additions only. `prisma/migrations/20261029000000_mining_permits/migration.sql` is the same change as idempotent SQL, as for Customs; `20261029010000_mining_permit_redemptions` adds the redemption table and `20261213020000_bought_ore` the `BoughtOre` table.
+
+## Megastructures and the casino ringworld
+
+eotha-contracts 1.87.0 ("Megastructures and the casino ringworld") is the contract; this is the meta-service's side. The engine places the structures, draws every clue and runs the race. Amounts, chances and limits of this service are in `src/config/megastructure.js`, `src/config/casino.js` and `src/config/intel.js`, and reach the client through `GET /game/casino`, the journal, a signed record or the catalog (`captain.megastructureArrivalXp`).
+
+### Trails
+
+- A trail is one per pilot and structure (the structure's id is its H3 Res 5 region), kept for good. It is the union of the engine's signed `MegastructureTrailClaim`s, which arrive in the ship state report and from `POST /game/megastructures/claim`. Each thing is recorded once (one rumour per `source_ref`; per structure one outcome per deed, one line and one location per system, one arrival), and the trail is derived from the records, so the order of delivery changes nothing. A clue whose `source_ref` is `mission-<id>` needs a mission the pilot holds or finished.
+- `ARRIVED` pays 1,000 credits and 200 captain XP, once, when a clue of the trail was issued before it, even if that clue is delivered later. With no such clue the structure counts as found and is no trail.
+- `GET /game/megastructures` is the journal.
+- The rumour a mess bar sells is intel category 11 at slot `pool_size + 4`: 200 credits at every clearance that opens the terminal, with no surcharge, and no budget point.
+
+### The casino
+
+- **Docking fee.** 500 credits as a berth permit (`POST /game/dock/berth` with the casino's hail receipt, `dockableKind` 6), 0 for a pilot holding one of that casino's bounties with the fugitive captured. The docked gate and the `casino-house` guild ban apply as at a guild shipyard.
+- **Workshop.** A casino's docked receipt sells only the parts it lists, each at exactly its `maxTier` and in its stocked grades. Removing a part (tier 0) is not a purchase.
+- **Race** (`POST /game/casino/race`, `/race/settle`). 250 credits buy a ticket signed with the voucher key; a won run pays 1,000 once. A UTC day pays a pilot at most 5,000 in prizes (`CasinoPrizeDay`, which every game of the house counts in): no ticket is sold while the day's prizes, those of running tickets and one more would pass it.
+- **Grand leave** (`POST /game/casino/leave`). 50 credits for each crew member aboard below 100, who all go to 100; once a docking and once a UTC day. Held and resigned members take no part.
+- **Loan** (`POST /game/casino/loan`, `/loan/repay`). 2,000 credits, one at a time, repaid whole and with no interest, at the desk or with a `SETTLE_CASINO_LOAN` hail receipt (`hailIntent` 8). Past three days no berth permit is sold (403 `casino_loan_overdue`). The loan is the pilot's: it outlasts ships and captains and goes only with a player reset. Unpaid customs fines are taken out of it as out of any other payment to the pilot.
+- `GET /game/casino` gives the terms and the pilot's standing with the house. Every casino POST answers `{ result, terms, credits_charged, credits_received }` (and `ticket`); only `CASINO_SERVICE_RESULT_OK` changes anything.
+
+The session token carries `megastructure_trails`, `megastructures_found`, `onboarding_active`, `casino_loan_due_ms` and `casino_collector_came_ms` at every issue and reissue.
 
 ## Retirement, succession and Legacy Doctrines (phase 4)
 
