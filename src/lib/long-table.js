@@ -89,11 +89,11 @@ export function secondOf(member) {
   };
 }
 
-// The crew who may come: aboard the active ship, active, not incapacitated and not detained.
+// The crew who may come: aboard the active ship, active, not resigned (morale 0), not incapacitated and not detained.
 async function availableSeconds(db, playerId, nowMs) {
   const ship = await db.spaceship.findFirst({ where: { playerId, active: true }, orderBy: { createdAt: 'asc' }, select: { id: true } });
   const crew = ship ? await activeCrewOf(db, ship.id) : [];
-  return crew.filter((member) => !member.detained && !isTraumatized(member, nowMs));
+  return crew.filter((member) => member.morale > 0 && !member.detained && !isTraumatized(member, nowMs));
 }
 
 // --- The stored hand -------------------------------------------------------------------------------------

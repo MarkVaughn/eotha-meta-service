@@ -77,6 +77,7 @@ describe('before sitting down', () => {
     const charming = await addCrew(table.pilot, { name: 'Ilse', quirkId: 'Q13', morale: 70 });
     const detained = await addCrew(table.pilot, { detainedUntil: new Date(Date.now() + DAY_MS) });
     const hurt = await addCrew(table.pilot, { traumaUntil: new Date(Date.now() + DAY_MS) });
+    const resigned = await addCrew(table.pilot, { morale: 0 });
     const seen = await info(table);
     assert.deepEqual(seen.regulars.map((regular) => regular.regular_id), weeklyRegulars(table.stationId, Date.now()).regulars);
     assert.deepEqual(
@@ -84,7 +85,7 @@ describe('before sitting down', () => {
       [false, false, 1000, 300, 5000]
     );
     assert.deepEqual(seen.seconds.map((second) => second.crew_id), [charming.id]);
-    assert.ok(!seen.seconds.some((second) => [detained.id, hurt.id].includes(second.crew_id)));
+    assert.ok(!seen.seconds.some((second) => [detained.id, hurt.id, resigned.id].includes(second.crew_id)));
     assert.deepEqual(seen.seconds[0].effects, ['LONG_TABLE_SECOND_EFFECT_READS_TELLS', 'LONG_TABLE_SECOND_EFFECT_SOFTENS_DOUBTS']);
     assert.deepEqual(seen.seconds[0].effect_texts, ['Notices more of the regulars\' habits.', 'Makes your claims easier to believe.']);
     assert.match(seen.rules_text, /thirty-two-card deck/);
@@ -146,7 +147,8 @@ describe('sitting down', () => {
   test('refuses a second who may not come, using nothing', async () => {
     const table = await docked();
     const detained = await addCrew(table.pilot, { detainedUntil: new Date(Date.now() + DAY_MS) });
-    for (const id of [detained.id, randomUUID()]) {
+    const resigned = await addCrew(table.pilot, { morale: 0 });
+    for (const id of [detained.id, resigned.id, randomUUID()]) {
       const refused = await sit(table, id);
       assert.deepEqual([refused.result, refused.hand], [ACTION('SECOND_UNAVAILABLE'), undefined]);
     }
