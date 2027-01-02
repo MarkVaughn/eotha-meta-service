@@ -240,7 +240,7 @@ export const LONG_TABLE_REGULARS_BY_ID = Object.freeze(Object.fromEntries(LONG_T
 
 // --- The house's texts -----------------------------------------------------------------------------------
 
-export const LONG_TABLE_RULES_TEXT = 'Each of the four players gets six cards from a thirty-two-card deck: six Sun, six Gate, six Key, six Lamp, and eight Blank cards. Each of the six rounds names one Target Sign, and on your turn you lay one card face down and either claim it matches that Sign for three points or yield for zero. After any match claim, the other players in turn may accept it or doubt it and flip the card. If a doubted card matches the Target Sign, the claimer keeps three points and the doubter loses two; if it does not match, the claimer scores zero and the doubter scores two. Highest score after six rounds wins 1,000 credits, and second place wins 300 credits, with catches breaking ties.';
+export const LONG_TABLE_RULES_TEXT = 'Each of the four players gets six cards from a thirty-two-card deck: six Sun, six Gate, six Key, six Lamp, and eight Blank cards. Each of the six rounds names one Target Sign, and on your turn you lay one card face down and either claim it matches that Sign for three points or yield for zero. After any match claim, the other players in turn may accept it or doubt it and flip the card. If a doubted card matches the Target Sign, the claimer keeps three points and the doubter loses two; if it does not match, the claimer scores zero and the doubter scores two. Highest score after six rounds wins 1,000 credits, and second place wins 300 credits, with catches breaking ties. Seats still level share the place and its prize.';
 
 const first = LONG_TABLE_PRIZE_FIRST_CREDITS.toLocaleString('en-US');
 const second = LONG_TABLE_PRIZE_SECOND_CREDITS.toLocaleString('en-US');
@@ -248,7 +248,7 @@ const second = LONG_TABLE_PRIZE_SECOND_CREDITS.toLocaleString('en-US');
 export const LONG_TABLE_INTRO_LINES = Object.freeze([
   `Table Steward: Pull up an open chair, pilot. Six rounds, thirty-two plates, and nothing put down on the cloth—just your word, your eyes, and a ${first}-credit purse for first or ${second} for second.`,
   `Table Steward: The Long Table opens once a day to any docked captain, no coin asked at the door. Bring one crew hand as your second, read the three regulars sitting this week, and claim up to ${first} credits.`,
-  `Table Steward: Welcome to the baize, captain. Here nobody asks for a berth stamp or puts coin on the wood—only six cards each, clean claims, and ${first} credits waiting at the top of the tally.`
+  "Table Steward: The Long Table takes no stakes. Nobody here puts coin on the wood, and the cards are the house's own."
 ]);
 
 export const LONG_TABLE_USED_LINES = Object.freeze([
