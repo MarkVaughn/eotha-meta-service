@@ -576,8 +576,7 @@ export default async function missionsRoutes(fastify) {
         }
       });
       if (unlock) await tx.playerMissionUnlock.update({ where: { id: unlock.id }, data: { isAccepted: true, missionId: offer.mission_id } });
-      // The stored count, not the attributes': a ship over its berths keeps its passengers (and boards no more).
-      const passengersAboard = ship.passengersAboard + offer.required_berths;
+      const passengersAboard = attributes.passengers_aboard + offer.required_berths;
       await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
       // The crew as it now stands: a covert contract costs the By-the-Book their morale, and a Loyalist
       // sent against its home faction loses its capabilities for as long as the mission is held.

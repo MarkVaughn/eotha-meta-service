@@ -5,6 +5,7 @@ import {
   MAX_TIER,
   maxTierOf,
   maxComponentTierForHull,
+  clampPassengers,
   repairQuote,
   computeShipAttributes,
   upgradeCost,
@@ -326,11 +327,16 @@ export default async function shipRoutes(fastify, opts) {
         await tx.shipComponentRecord.create({ data: { spaceshipId: ship.id, type: componentType, tier: targetTier, quality: qualityGrade } });
       }
 
-      // A ship over its berths keeps its passengers: the attributes report only the ones that fit.
+      // A component change can lower the passenger capacity; persist the clamped count with it.
       const components = await tx.shipComponentRecord.findMany({ where: { spaceshipId: ship.id } });
+      const capacity = computeShipAttributes(components, 0, ship.traits, ship.crew).passenger_capacity;
+      const passengersAboard = clampPassengers(ship.passengersAboard, capacity - ship.crew.length);
+      if (passengersAboard !== ship.passengersAboard) {
+        await tx.spaceship.update({ where: { id: ship.id }, data: { passengersAboard } });
+      }
 
       const player = await tx.player.findUnique({ where: { id: playerId }, select: { credits: true } });
-      return { shipId: ship.id, components, passengersAboard: ship.passengersAboard, traits: ship.traits, crew: ship.crew, factions: ship.factions, cost, credits: player.credits, qualityGrade, standingBand: band, blackMarket: hostileMult > 1 };
+      return { shipId: ship.id, components, passengersAboard, traits: ship.traits, crew: ship.crew, factions: ship.factions, cost, credits: player.credits, qualityGrade, standingBand: band, blackMarket: hostileMult > 1 };
     });
 
     if (outcome.failure) return reply.code(outcome.failure.status).send(outcome.failure.body);

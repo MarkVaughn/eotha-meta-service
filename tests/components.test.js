@@ -486,14 +486,14 @@ describe('ship components over HTTP', () => {
     assert.equal(app.jwt.verify(up.token).ship_attributes.passengers_aboard, 2);
   });
 
-  test('a count above the passenger capacity is clamped in the attributes and kept through a component change', async () => {
+  test('a count above the passenger capacity is clamped in the loadout and persisted by a component change', async () => {
     const pilot = await newPilot('PaxClamp');
     await setCredits(pilot, 100_000);
     await loadout(pilot);
-    // Capacity is 3 at life support Tier 1; 40 is a ship whose capacity has dropped under its passengers.
+    // Capacity is 3 at life support Tier 1; 40 is the state left behind if capacity ever drops.
     await app.prisma.spaceship.updateMany({ where: { playerId: pilot.id }, data: { passengersAboard: 40 } });
     assert.equal((await loadout(pilot)).ship_attributes.passengers_aboard, 3);
-    // Only what is reported is clamped; the stored count is untouched.
+    // The loadout only clamps what it reports; the stored count is untouched until a component changes.
     assert.equal((await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id } })).passengersAboard, 40);
 
     assert.equal((await upgrade(pilot, 'HULL', 2)).statusCode, 200); // Tier 1 hull budget is full
@@ -501,7 +501,7 @@ describe('ship components over HTTP', () => {
     assert.equal(up.ship_attributes.passengers_aboard, 3);
     assert.equal(app.jwt.verify(up.token).ship_attributes.passengers_aboard, 3);
     const stored = await app.prisma.spaceship.findFirst({ where: { playerId: pilot.id } });
-    assert.equal(stored.passengersAboard, 40);
+    assert.equal(stored.passengersAboard, 3);
   });
 
   test('POST /ship/dev/passengers sets the count within capacity and reissues the token', async () => {
