@@ -106,6 +106,7 @@ model Player {
   crewMembers  CrewMember[]
   retiredCaptains RetiredCaptain[]
   megastructureTrails MegastructureTrail[]
+  megastructureTrailRecords MegastructureTrailRecord[]
   casinoRaceTickets CasinoRaceTicket[]
   casinoPrizeDays CasinoPrizeDay[]
   casinoPilot  CasinoPilot?
@@ -1278,6 +1279,7 @@ model MegastructureTrail {
 // (src/lib/megastructure-trail.js).
 model MegastructureTrailRecord {
   playerId              String             @db.Uuid
+  player                Player             @relation(fields: [playerId], references: [id], onDelete: Cascade)
   sourceKey             String
   regionH3              String             @db.VarChar(15)
   trail                 MegastructureTrail @relation(fields: [playerId, regionH3], references: [playerId, regionH3], onDelete: Cascade)

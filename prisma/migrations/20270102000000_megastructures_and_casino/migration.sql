@@ -117,6 +117,12 @@ END $$;
 
 -- AddForeignKey
 DO $$ BEGIN
+    ALTER TABLE "MegastructureTrailRecord" ADD CONSTRAINT "MegastructureTrailRecord_playerId_fkey" FOREIGN KEY ("playerId") REFERENCES "Player"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- AddForeignKey
+DO $$ BEGIN
     ALTER TABLE "MegastructureTrailRecord" ADD CONSTRAINT "MegastructureTrailRecord_playerId_regionH3_fkey" FOREIGN KEY ("playerId", "regionH3") REFERENCES "MegastructureTrail"("playerId", "regionH3") ON DELETE CASCADE ON UPDATE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
