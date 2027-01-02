@@ -99,6 +99,9 @@ export const ZERO_TIER_OVERRIDES = {
   sensor_cooldown_mult: 1.0
 };
 
+// Attributes that follow the fitted part's own tier, never the one an overdrive lifts it to.
+const FITTED_TIER_ATTRIBUTES = ['hyper_jump_return_ms'];
+
 // Attribute values indexed by tier (index 0 = Tier 1), of a Basic part where the grade has its own table
 // (QUALITY_TIER_ATTRIBUTES).
 export const TIER_TABLE = {
@@ -269,7 +272,8 @@ export function computeShipAttributes(components = [], passengersAboard = 0, tra
     const tier = storedTier > 0 && overdrive.has(type) ? Math.min(storedTier + 1, MAX_TIER) : storedTier;
     for (const [attr, basicValues] of Object.entries(TIER_TABLE[type])) {
       const values = QUALITY_TIER_ATTRIBUTES[type]?.[attr]?.[quality[type] ?? DEFAULT_QUALITY] ?? basicValues;
-      attributes[attr] = tier === 0 ? (ZERO_TIER_OVERRIDES[attr] ?? 0) : values[tier - 1];
+      const attrTier = FITTED_TIER_ATTRIBUTES.includes(attr) ? storedTier : tier;
+      attributes[attr] = attrTier === 0 ? (ZERO_TIER_OVERRIDES[attr] ?? 0) : values[attrTier - 1];
       if (tier > 0) {
         const effectiveness = QUALITY_EFFECTIVENESS[quality[type] ?? 'BASIC'];
         if (QUALITY_SCALED_ATTRIBUTES[type]?.includes(attr)) attributes[attr] *= effectiveness;

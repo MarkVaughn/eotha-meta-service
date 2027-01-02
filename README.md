@@ -1009,7 +1009,7 @@ Each installed component has a quality grade (`ShipComponentRecord.quality`: `CH
   | Life support berths, Tiers 1 to 5 | 2, 5, 10, 18, 42 | 3, 6, 12, 22, 50 | 4, 7, 14, 26, 59 |
   | Lander seats, Tiers 1 to 3 (`CHEAP` is no longer sold) | 2, 4, 6 | 2, 4, 6 | 3, 5, 7 |
   | Harvester: `extraction_rate_mult` times, on top of captain and crew | 0.85 | 1.0 | 1.18 |
-  | A used hyper jump comes back after, with a Tier 5 engine (`hyper_jump_return_ms`, unset for 12 h) | 12 h | 12 h | 10 h |
+  | A used hyper jump comes back after, with a Tier 5 engine (`hyper_jump_return_ms`, unset for 12 h; by the engine's own tier and grade, never the tier an overdrive lifts it to) | 12 h | 12 h | 10 h |
 
 - **Price**: `max(floor, round(qualityBase x wealth x (1 - min(0.70, discount)) x hostile) + surcharge)`, floor = max(25, 25% of the list price). `qualityBase` is the new part's value (`CHEAP` 0.6x, `BASIC` 1x, `ARTISAN` 2.5x the tier prices from tier 0, so a tier-1 part is worth 250 cr) less the value of the part replaced, so buying cheap and regrading never undercuts the grade outright. Wealth is 1.0: no price multiplier reads the receipt's signed `wealth` yet.
 - **Regrade**: a better grade over a fitted part (same tier or on the way up) adds a labor surcharge of 15% of the replaced part's value (Basic to Artisan: 15% of its Basic value). A lower grade is refused with `400 quality_downgrade_refused`, so omitting `qualityGrade` (Basic) on an Artisan part is refused too; the one exception is an essential component's free tier-1 Basic starter part, which may become a Cheap part as its tier rises (the Cheap tier steps cost 0.6x). A tier-1 part regrades like any other (Basic to Artisan: 375 + 38 cr).

@@ -156,6 +156,16 @@ describe('the workshop', () => {
     assert.equal(returnOf(5, 'ARTISAN'), 36_000_000);
     for (const [tier, quality] of [[4, 'ARTISAN'], [5, 'BASIC'], [5, 'CHEAP']]) assert.equal(returnOf(tier, quality), undefined);
   });
+
+  test('an overdrive does not change how soon a hyper jump comes back', () => {
+    const engineer = { crewClass: 'ENGINEER', rank: 'MASTER', morale: 75, status: 'ACTIVE', quirkId: 'Q01', juryRigComponentTypes: ['ENGINES'] };
+    const overdriven = (tier) => computeShipAttributes([{ type: 'ENGINES', tier, quality: 'ARTISAN' }], 0, [], [engineer]);
+    const four = overdriven(4);
+    // The overdrive does lift the engine: it flies as a tier 5 one.
+    assert.equal(four.max_speed_mps, overdriven(5).max_speed_mps);
+    assert.equal(four.hyper_jump_return_ms, undefined);
+    assert.equal(overdriven(5).hyper_jump_return_ms, 36_000_000);
+  });
 });
 
 describe('the race', () => {
